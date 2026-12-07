@@ -114,6 +114,31 @@ entry and at least one dead entry also reads STALE. Its one verdict line names e
 entry, as `scope entry '<entry>' matches no tracked file`. An entry that matches only files
 inside the atlas directory gets the atlas-directory diagnosis instead.
 
+### How the checker lists files
+
+Every `git ls-files` listing is read with `-z`, and carries no `:(exclude)` pathspec. The
+checker removes atlas paths from each listing itself. Each `git diff` keeps the
+`:(exclude)<atlas dir>` pathspec. Two defects made this necessary:
+
+- Without `-z`, git quotes a path that has a non-ASCII or special character. The coverage
+  sweep then reported a top-level path named `"src`, and a STALE line named the quoted path.
+- `git ls-files -- <entries> :(exclude)<atlas dir>` can return no file. On git
+  2.49.0.windows.1 this occurs when the exclusion follows the entries and is shorter, in
+  bytes, than the literal directory prefix that the entries share. An example is
+  `lib/MyFolder/**`, a 13-byte prefix, with the atlas at `docs/atlas`, 10 bytes. A prefix of
+  7 bytes or more failed against every shorter exclusion. A shorter prefix failed only
+  against an exclusion one byte shorter. One entry or several can trigger it, in any letter
+  case. The same entries without the exclusion match, and `git diff` is not affected. Other
+  git versions are not tested.
+
+A digest-backed section in that second shape had a digest over an empty listing. It read
+STALE as `scope matches only the atlas directory`, and no stamp could make it FRESH. It now
+reads STALE as `0 scoped path(s) changed`, because the stored digest covers no file, until
+it is stamped again. Then it reads FRESH. Stamp each such section again after
+you read its scoped files. No other section changes: a listing with no atlas path is
+byte-identical to the earlier one, so its `verifiedDigest` still matches. A section with no
+digest was not affected.
+
 ## Checker modes
 
 `scripts/atlas-check.mjs` is vendored into `plugins/code-ops-suite/scripts/`, because it
