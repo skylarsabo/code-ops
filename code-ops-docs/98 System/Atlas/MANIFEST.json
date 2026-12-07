@@ -8,7 +8,7 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -441,7 +441,7 @@
           "anchor": "function workspaceLine(setup) {"
         }
       ],
-      "verifiedDigest": "5fc91daf745ce4c098ee611c2de30b77ee045968d0c909cff3d158e0536d95ca"
+      "verifiedDigest": "e4ed59a35bd7cf480237e88cdd53352208ac390f8318518962cbbf9fe7821b7f"
     },
     {
       "slug": "gate-scripts",
@@ -450,42 +450,47 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 156,
+          "line": 157,
           "anchor": "function sourceEntries(entries) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 198,
-          "anchor": "function deadSourceErrors(snap, hub, domain, inputs) {"
+          "line": 199,
+          "anchor": "no longer lists, so a deletion still puts its domain in scope."
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 427,
-          "anchor": "if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));"
+          "line": 428,
+          "anchor": "if (domain.status === 'not-applicable' && (!domain.evidence || domain.evidence.l"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 676,
-          "anchor": "const planDomain = (domain) => {"
+          "line": 77,
+          "anchor": "function workingSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 129,
+          "line": 677,
+          "anchor": "documentation manifest invalid:\\n${structuralErrors.map((error) =>"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 130,
           "anchor": "function indexSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 508,
-          "anchor": "export function runRetentionTier(path, mtimeMs, nowMs = Date.now()) {"
+          "line": 509,
+          "anchor": "const dayOf = (ms) => Math.floor(ms / MS_PER_DAY);"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 225,
-          "anchor": "const ATLAS_STAMP_FIELDS = new Set(['verifiedAt', 'verifiedDigest', 'claims']);"
+          "line": 226,
+          "anchor": "for (const name of names) { hash.update(name); hash.update('\\0'); }"
         },
         {
           "file": "scripts/lint-plugins.mjs",
@@ -539,8 +544,8 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 292,
-          "anchor": "// Manifest v3 profile blocks. This function validates their shape. Only"
+          "line": 293,
+          "anchor": "function standardVersion(root, hub) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
@@ -564,8 +569,8 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 438,
-          "anchor": ".filter((collection) => collection && typeof collection === 'object' && !Array.i"
+          "line": 439,
+          "anchor": "const { sourceDigest: expectedSource, contentDigest: expectedContent } = digests"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
@@ -579,22 +584,22 @@
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 565,
+          "line": 566,
           "anchor": "for (const [status, entries] of groups) {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 601,
+          "line": 602,
           "anchor": "if (docsManifestVersion !== 3) { console.log('(vault) render skipped: DOCS_MANIF"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 608,
+          "line": 609,
           "anchor": "const { readRunIndex, renderRunIndex } = await import('./docs-manifest.mjs');"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 616,
+          "line": 617,
           "anchor": "if (mode === 'stamp') {"
         },
         {
@@ -1258,7 +1263,7 @@
           "anchor": "function isUntrackedScratch(parent, name, dir) {"
         }
       ],
-      "verifiedDigest": "99702961c4137a3e05db3b590831c6b02eec559ae353f1641293122325a0faec"
+      "verifiedDigest": "7ed9cc93147015d4bf6b02be9312534d691fed01b6d5f5e1c97c74a115111d27"
     },
     {
       "slug": "evals-and-calibration",
@@ -1266,8 +1271,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
-      "verifiedDigest": "4c85bae6593e56cc02fec1df540bc245ebb553f7fe6bb084306a41c47918aae2",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
+      "verifiedDigest": "3f220423520329f6b981cd89dc4d795448a174177fa5b00f095c02389f825f7f",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1306,13 +1311,18 @@
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 840,
-          "anchor": "// Pinned digest: a domain that uses no exclusion or path-only entry hashes the"
+          "line": 888,
+          "anchor": "check('deleted content: sync --base restamps cleanly and check then passes', r.s"
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 846,
-          "anchor": "// Scope precision: per-entry dead checks, exclusions"
+          "line": 894,
+          "anchor": "}"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 896,
+          "anchor": "// Pinned digest: a domain that uses no exclusion or path-only entry hashes the"
         },
         {
           "file": "evals/vault-standard/run.mjs",
@@ -1802,7 +1812,7 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -1935,7 +1945,7 @@
           "anchor": "const creditsOf = (row) => {"
         }
       ],
-      "verifiedDigest": "e30986cea44e3b247bd85d405ae477e3a45e6cdcc42f7f28489b3fd47b9ae5c1"
+      "verifiedDigest": "b4eef04ec659b9de88b243f2aaea0057fc8414d4dda65da0330460f26e59e4b1"
     },
     {
       "slug": "ci-workflows",
@@ -2069,7 +2079,7 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
@@ -2157,7 +2167,7 @@
           "anchor": "Version-4 checkpoint, resume, replan, and verification reconcile active dispatch"
         }
       ],
-      "verifiedDigest": "01372cb3fc30b86301a9a76813a7eb8156438b694b7d7f608f9c6d001eb38540"
+      "verifiedDigest": "4d0f3c880d4bac45d5f54f3564ec8c07fb6c17d9ddfe880e65b6758b59433bb5"
     },
     {
       "slug": "root-contracts",

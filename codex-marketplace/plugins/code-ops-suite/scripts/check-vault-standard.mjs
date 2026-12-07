@@ -543,7 +543,8 @@ async function pageDigest(path, patterns) {
   const { repoFiles, matchSources, hashPaths } = await import('./docs-manifest.mjs');
   const root = dirname(vault);
   const self = `${basename(vault)}/${path}`;
-  const paths = matchSources(repoFiles(root), patterns, (file) => file === self);
+  // The git file list keeps a tracked file deleted on disk until the deletion is staged.
+  const paths = matchSources(repoFiles(root), patterns, (file) => file === self || !existsSync(resolve(root, file)));
   return { count: paths.length, digest: paths.length ? hashPaths(root, paths) : null };
 }
 if (draftRules && mode === 'check') for (const page of sourcePages) {
