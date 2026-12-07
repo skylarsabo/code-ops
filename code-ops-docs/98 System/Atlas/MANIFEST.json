@@ -8,7 +8,7 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -441,7 +441,7 @@
           "anchor": "function workspaceLine(setup) {"
         }
       ],
-      "verifiedDigest": "5fc91daf745ce4c098ee611c2de30b77ee045968d0c909cff3d158e0536d95ca"
+      "verifiedDigest": "b3f4d168101ffaba3cf03e496dc459d14c0d0efa906411e30733f6f4c9ca61c8"
     },
     {
       "slug": "gate-scripts",
@@ -450,7 +450,7 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
@@ -999,22 +999,22 @@
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 409,
+          "line": 439,
           "anchor": "function classifyClaims(root, sections) {"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 424,
+          "line": 454,
           "anchor": "out = execFileSync(process.execPath, [script, registerPath, '--root', root, '--r"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 440,
+          "line": 470,
           "anchor": "// A stamped directory path is exact evidence, so a missing file cannot become F"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 762,
+          "line": 792,
           "anchor": "if (deadEntries.length > 0) {"
         },
         {
@@ -1024,23 +1024,28 @@
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 241,
+          "line": 271,
           "anchor": "scope mismatch: '${entry}' — git pathspec matches ${gitPaths.length} file(s), th"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 892,
+          "line": 924,
           "anchor": "--gate: ${mismatches} scope mismatch(es) — git and the context tools read those"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 608,
+          "line": 638,
           "anchor": "const root = repoRootOf(atlasDir, f['--root']);"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 614,
+          "line": 644,
           "anchor": "x ${mismatch} — rewrite the entry so both read the same files"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 249,
+          "anchor": "const atlasPathTest = ({ atlasRel, exclude }) =>"
         },
         {
           "file": "scripts/symbol-lib.mjs",
@@ -1229,12 +1234,12 @@
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 315,
+          "line": 345,
           "anchor": "function atlasRefs(prose, root) {"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 444,
+          "line": 474,
           "anchor": "statuses.set(item.id, { status: 'GONE', note:"
         },
         {
@@ -1258,7 +1263,7 @@
           "anchor": "function isUntrackedScratch(parent, name, dir) {"
         }
       ],
-      "verifiedDigest": "99702961c4137a3e05db3b590831c6b02eec559ae353f1641293122325a0faec"
+      "verifiedDigest": "5b6b0ed19988d6f9c30af5490feea82c2ec5c11b6084f300a9f8c6bfb828baa0"
     },
     {
       "slug": "evals-and-calibration",
@@ -1266,8 +1271,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
-      "verifiedDigest": "4c85bae6593e56cc02fec1df540bc245ebb553f7fe6bb084306a41c47918aae2",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
+      "verifiedDigest": "9bebde712c05c0351eb57151d807c0270077483d0770624f969dff17d28c63e0",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1684,17 +1689,17 @@
         },
         {
           "file": "evals/atlas-check/run.mjs",
-          "line": 664,
+          "line": 665,
           "anchor": "// Whole dot-led and spaced paths must win over plausible suffix decoys."
         },
         {
           "file": "evals/atlas-check/run.mjs",
-          "line": 838,
+          "line": 839,
           "anchor": "// ============================================================ L. per-entry dea"
         },
         {
           "file": "evals/atlas-check/run.mjs",
-          "line": 934,
+          "line": 935,
           "anchor": "// ae9. add --root reads the scope against the code repository, not the atlas's"
         },
         {
@@ -1802,7 +1807,7 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -1935,7 +1940,7 @@
           "anchor": "const creditsOf = (row) => {"
         }
       ],
-      "verifiedDigest": "e30986cea44e3b247bd85d405ae477e3a45e6cdcc42f7f28489b3fd47b9ae5c1"
+      "verifiedDigest": "ca9ac917eef56463f41e17e5eaf83729be2bae508a250508989ebb11a79cfe58"
     },
     {
       "slug": "ci-workflows",
@@ -2069,7 +2074,7 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
@@ -2157,7 +2162,7 @@
           "anchor": "Version-4 checkpoint, resume, replan, and verification reconcile active dispatch"
         }
       ],
-      "verifiedDigest": "01372cb3fc30b86301a9a76813a7eb8156438b694b7d7f608f9c6d001eb38540"
+      "verifiedDigest": "e94c0b6ae1f24cb163f3ad6ce580c0703940850c04e11fbf636814a97fefd23a"
     },
     {
       "slug": "root-contracts",
