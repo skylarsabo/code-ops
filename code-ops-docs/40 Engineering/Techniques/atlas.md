@@ -42,7 +42,7 @@ An assess-only run leaves no lint error in a file it created.
 {
   "version": 1,
   "sections": [
-    { "slug": "<kebab>", "file": "sections/<slug>.md", "scope": ["<glob>"],
+    { "slug": "<kebab>", "file": "sections/<slug>.md", "scope": ["<pathspec>"],
       "verifiedAt": "<7-40 char lowercase git sha, or \"unverified\">",
       "verifiedDigest": "<sha256, optional>",
       "claims": [ { "file": "<repo-relative>", "line": 42,
@@ -53,9 +53,9 @@ An assess-only run leaves no lint error in a file it created.
 
 - `slug`: unique, kebab-case.
 - `file`: must exist, relative to the atlas directory.
-- `scope`: non-empty git-pathspec-style globs, relative to the repo root rather than the
+- `scope`: a non-empty list of git pathspecs, relative to the repo root rather than the
   atlas directory. Scope is what the section claims to be about, and therefore what can
-  invalidate it.
+  invalidate it. [Scope entries](#scope-entries) states how each entry is read.
 - `verifiedAt`: an immutable object name, lowercase hex, 7 to 40 characters. The single
   exception is the placeholder `"unverified"`, which `add` writes for a section nobody has
   stamped yet. Anything else is a schema violation and fails the manifest closed: `HEAD`,
@@ -83,6 +83,37 @@ An assess-only run leaves no lint error in a file it created.
 The manifest is the only place a stamp or a scope lives. Sections carry no metadata of
 their own, so there is no second copy to drift.
 
+### Scope entries
+
+A scope entry is a git pathspec, and git is authoritative. The digest and the staleness diff
+are computed from the entry as git reads it. The context tools read the same entry through
+a simpler glob, `pathMatchesGlob` in `context-index-lib.mjs`. That reading differs from git
+in four ways:
+
+- `*` and `?` stop at `/`. Only `**` crosses it. In git, `*` crosses `/`.
+- Brackets are literal. In git, `[...]` is a character class.
+- An entry with no `*` or `?` matches that exact path or any path under it. A trailing `/`
+  therefore matches nothing, while git reads `src/app/` as the whole tree.
+- Case is folded. Git pathspec matching is case-sensitive.
+
+`check` reads every entry both ways on the tracked tree, with the atlas directory left out
+of both readings. When the two file sets differ, it prints a `scope mismatch` line beneath
+the section verdict. The line names the entry, the two file counts, and the first path that
+only one reading matches. A mismatch does not change the verdict. The summary line adds a
+`scope mismatch(es)` count when there is at least one. Plain `check` still exits 0.
+`check --gate` exits 1. `add` refuses an entry whose two readings differ before it writes anything. When git
+cannot read the tree, `add` makes no comparison and `check` makes it later.
+
+Write a directory as `src/app` or `src/app/**`. Both readings agree on these forms. Do not
+write `src/app/`, which git reads as the tree and the context tools read as nothing. Do not
+write `src/*.js` to mean the top level of `src`, because git also matches `.js` files in
+subdirectories.
+
+A scope with no live entry reads STALE as a dead scope. A section with at least one live
+entry and at least one dead entry also reads STALE. Its one verdict line names every dead
+entry, as `scope entry '<entry>' matches no tracked file`. An entry that matches only files
+inside the atlas directory gets the atlas-directory diagnosis instead.
+
 ## Checker modes
 
 `scripts/atlas-check.mjs` is vendored into `plugins/code-ops-suite/scripts/`, because it
@@ -94,8 +125,8 @@ violation or gated, and `2` usage.
 | Mode | Behavior and exit contract |
 | --- | --- |
 | `init --atlas <dir>` | scaffolds an empty `MANIFEST.json`, `INBOX.md`, and `sections/`. **Refuses to overwrite** an existing manifest |
-| `add --atlas <dir> --section <slug> --scope <pathspec> [--scope ...]` | registers a new section: appends a manifest entry pinned to `"unverified"` and writes a `sections/<slug>.md` stub with its title and a charter placeholder. `--scope` is repeatable. Refuses a duplicate slug, a non-kebab slug, a scope using pathspec magic, or an existing prose file. The section is **STALE until stamped**, which is the point: `add` registers the intent, `stamp` asserts the verification |
-| `check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--stats]` | A matching `verifiedDigest` is FRESH, even when a squash or branch deletion makes `verifiedAt` unreachable. A mismatched or unavailable digest is always STALE. The checker uses `verifiedAt` only for changed-path diagnostics. Legacy sections without a digest retain commit-diff freshness. A dead scope is STALE. The atlas tree stays outside the diff and sweep. Each section's claim report prints beneath its verdict. Exit 0 is report-only. `--gate` exits 1 on STALE. `--claims-gate` exits 1 on any claim the classifier did not call FRESH. `--stats` adds the git subprocess count, for measuring the check's own cost. Malformed manifest data always exits 1 |
+| `add --atlas <dir> --section <slug> --scope <pathspec> [--scope ...] [--root <dir>]` | registers a new section: appends a manifest entry pinned to `"unverified"` and writes a `sections/<slug>.md` stub with its title and a charter placeholder. `--scope` is repeatable. Give `--root <dir>` when the atlas sits outside the repository it describes, so `add` reads each scope entry against that repository. Refuses a duplicate slug, a non-kebab slug, a scope using pathspec magic, an entry that git and the context tools read differently, an entry git cannot read, or an existing prose file. The section is **STALE until stamped**, which is the point: `add` registers the intent, `stamp` asserts the verification |
+| `check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--stats]` | A matching `verifiedDigest` is FRESH, even when a squash or branch deletion makes `verifiedAt` unreachable. A mismatched or unavailable digest is always STALE. The checker uses `verifiedAt` only for changed-path diagnostics. Legacy sections without a digest retain commit-diff freshness. A dead scope is STALE, and so is a section with one dead entry beside live ones. The atlas tree stays outside the diff and sweep. Each section's claim report and any `scope mismatch` line print beneath its verdict. Exit 0 is report-only. `--gate` exits 1 on STALE or on a scope mismatch. `--claims-gate` exits 1 on any claim the classifier did not call FRESH. `--stats` adds the git subprocess count, for measuring the check's own cost. Malformed manifest data always exits 1 |
 | `stamp --atlas <dir> --section <slug> [--root <dir>] [--at <sha>]` | The default writes `verifiedAt` and `verifiedDigest`. It requires no scoped unstaged changes. It rejects unmerged, assume-unchanged, skip-worktree, and submodule checkout ambiguity. Scoped diffs override `diff.ignoreSubmodules`. `--at` is historical mode. It writes `verifiedAt` and clears `verifiedDigest`. Both modes rewrite `claims` from the section's current prose. The tool is the only stamp writer |
 | `retarget --atlas <dir> [--section <slug>] [--root <dir>] [--dry-run]` | Rewrites a `path:line` citation when its recorded anchor sits on exactly one other line of that file. A deleted anchor, an anchor on several lines, or a missing citation stays for judgment and the command exits 1. It does not edit the manifest and it does not stamp. Run it before hand-editing citations, because it rewrites every remaining copy of an old `path:line`. `--dry-run` prints the same report and writes nothing |
 | `scope <slug> --atlas <dir> --suggest [--root <dir>]` | prints the tracked files that import the section's current scope at depth 1, read from `context-query.mjs blast --json`, as a pathspec list for `add --scope`. It writes nothing. Suggesting is its only mode. A missing symbol index exits 1 naming the refresh command |
@@ -113,6 +144,25 @@ edit it needs: registering a section, and asserting a verification. So there is 
 remaining reason to open it by hand. Hand-editing a stamp is the one edit that turns the
 artifact from a cache into a liability. The section then reads as verified against a
 commit nobody verified it against, and no check downstream can tell.
+
+When the documentation manifest registers the atlas directory as a domain with the id
+`atlas`, that domain's content digest reads `MANIFEST.json` without the per-section stamp fields
+`verifiedAt`, `verifiedDigest`, and `claims`. A `stamp` therefore needs no manifest restamp.
+Adding a section, or editing prose or scope, still changes the content digest and needs one.
+
+The derived-file merge driver (`scripts/derived-merge.mjs`, group `atlas`) merges
+`MANIFEST.json` when two branches both changed it. It matches sections by `slug`. A field
+that only one side changed takes that side. A field that both sides changed differently stays
+a conflict, and so does an unreadable side. The stamp fields `verifiedAt`, `verifiedDigest`,
+and `claims` move together per section. A section that only one side stamped keeps that stamp,
+unless the other side changed its `scope` or its prose `file`. A section that both sides gave
+the same stamp keeps it, unless either side changed its scope or prose file. A stacked or
+squashed branch carries one re-read on both sides this way, so keeping it picks no side. A
+section that both sides stamped differently, or that one side stamped while the other changed
+its scope or prose file, resets to `verifiedAt: "unverified"` with no digest and no claims.
+Nobody read that merged result, so the driver keeps no stamp from either side.
+The gate then names the section STALE. A person re-reads it and stamps it. The reset changes
+no authored field, so the documentation manifest stays fresh.
 
 ## Trust doctrine
 

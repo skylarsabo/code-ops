@@ -32,7 +32,31 @@ A profile may add domain folders in the `10` through `79` band. It may declare a
 
 Authored explanations, procedures, decisions, and references live in the hub. Source code, schemas, migrations, workflows, and configuration remain canonical for executable behavior. They feed documentation extraction but do not form a competing documentation tree. Host-required files such as `README.md`, `AGENTS.md`, and a package README may summarize or point into the hub.
 
-`98 System/DOCS_MANIFEST.json` is the sole registry for topic ownership and source coverage. It names each domain's canonical target, status, evidence paths, source digest, and content digest. Under `"digestStore": "files"` the two digests live outside the JSON, one file per digest under `98 System/Digests/`, so branches that restamp the same domain merge without a conflict. Manifest v2 also declares record collections, legacy paths, and explicit run tracking. Manifest v3 adds run retention, draft policy, and state surfaces. `docs-manifest.mjs check` fails when required domains are absent, a target is missing, a digest is stale, or substantive authored Markdown remains under the legacy `docs/` tree without registered ownership.
+`98 System/DOCS_MANIFEST.json` is the sole registry for topic ownership and source coverage. It names each domain's canonical target, status, evidence paths, source digest, and content digest. Under `"digestStore": "files"` the two digests live outside the JSON, one file per digest under `98 System/Digests/`, so branches that restamp the same domain merge without a conflict. Manifest v2 also declares record collections, legacy paths, and explicit run tracking. Manifest v3 adds run retention, draft policy, and state surfaces. `docs-manifest.mjs check` fails when required domains are absent, a target is missing, a source entry matches nothing, a digest is stale, or substantive authored Markdown remains under the legacy `docs/` tree without registered ownership.
+
+### Domain sources
+
+A domain's `sources` array holds string entries of three forms:
+
+| Entry | Selects | Digests |
+| --- | --- | --- |
+| `<glob>` | Every repository file outside the hub that the glob matches. | The path and bytes of each selected file. |
+| `!<glob>` | Every file the glob matches, removed from the include matches. | Nothing of its own. |
+| `paths:<prefix>@<depth>` | The names under `<prefix>/`, outside the hub. | The names only, never file bytes. |
+
+Globs use the context tools' matcher. `*` and `?` stop at `/`, and `**` crosses it. An entry with no `*` or `?` matches that exact path or any path under it. Matching folds case. Brackets are literal. The order of entries does not matter. A domain needs at least one include or path-only entry.
+
+A path-only entry names, for every file under `<prefix>/`, each ancestor directory from 1 to `<depth>` segments below the prefix, with a trailing `/`, and the file's own path when it sits within `<depth>` segments. The names are de-duplicated and sorted. A content edit changes no name, so it leaves the digest alone. An addition, a rename, or a deletion within the depth changes the digest. `<prefix>` is a safe relative directory path with no `*` or `?` and no trailing `/`. `<depth>` is an integer from 1 to 32 with no leading zero. Any other `paths:` entry is a structural error: `<id> has a malformed path-only source entry '<entry>'`. The prefix match is case-sensitive. Exclusions do not apply to path-only names.
+
+The source digest hashes each selected file as its path and its bytes, from the snapshot `check` reads: the working tree by default, or the index blobs under `--index`. Path-only entries then append their names, in array order, after the file records. A domain with no path-only entry hashes exactly what it hashed before these forms existed, so the digests of a manifest that uses neither form are unchanged. No manifest version changed. These forms are valid in every manifest version.
+
+Every entry must select something. An include must match at least one file outside the hub. An exclusion must remove at least one included file. A path-only entry must yield at least one name. Each entry that fails gives one error, `<id> source pattern '<entry>' matches no repository files`. The error is structural, not digest drift, so it blocks `check`, `sync`, `plan`, and `migrate`.
+
+In `plan` output, a domain that declares exclusions gains `exclusions`, the globs without `!`, and `excludedSources`, the changed files an exclusion left out. A domain with path-only entries gains `pathSources`, the literal entries. A changed path under a path-only prefix counts in `affectedSources` at any depth, because a deeper file can still add or remove an ancestor name. A domain stays listed when an exclusion left out every changed file, so a reader sees why no restamp is due. A domain that declares neither form keeps its existing plan shape. `sync --base` counts a domain in scope when a changed path lies under a path-only prefix at any depth, even when the file no longer exists.
+
+A state page's `sources:` frontmatter takes plain globs only. The exclusion and path-only forms apply to manifest domains.
+
+When a domain has the id `atlas`, its content digest reads the `MANIFEST.json` at the top of the domain's folder without the per-section stamp fields `verifiedAt`, `verifiedDigest`, and `claims`. An atlas `stamp` therefore needs no manifest restamp. Adding a section, or editing prose or scope, still does.
 
 ## Durable record collections
 

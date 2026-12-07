@@ -2155,8 +2155,18 @@ when that exact path is missing, preventing a same-tail file from satisfying the
 This missing-path rule is Atlas-local; other classifications retain the register result. A
 section citing nothing reports `claims: none`. The digest verdict and `--gate` keep their
 existing meaning. `--claims-gate` is separate, and exits 1 on any claim the classifier did
-not call FRESH, an unclassifiable one included. Evidence: `scripts/atlas-check.mjs:360-401`,
-`scripts/atlas-check.mjs:567-590`, and `scripts/atlas-check.mjs:721-729`.
+not call FRESH, an unclassifiable one included. Evidence: `scripts/atlas-check.mjs:333-459`
+and `scripts/atlas-check.mjs:635-893`.
+
+An atlas scope entry is a git pathspec, and git is authoritative for the digest and the
+staleness diff. `check` also reads each entry through `pathMatchesGlob`, the context tools'
+matcher, on the tracked tree with the atlas directory left out of both readings. When the
+two file sets differ, `check` prints a `scope mismatch` line beneath the section verdict
+with both counts and the first differing path. The verdict does not change, plain `check`
+exits 0, and `--gate` exits 1. `add` refuses a mismatching entry and an entry git cannot
+read. A section with one dead entry beside live ones reads STALE and names every dead entry
+on its one verdict line. Evidence: `scripts/atlas-check.mjs:207-245`,
+`scripts/atlas-check.mjs:584-634`, and `scripts/atlas-check.mjs:741-770`.
 
 `atlas-check.mjs scope <slug> --suggest` reads `context-query.mjs blast --json` over the
 section's scoped files and prints the depth-1 importers that the current scope does not
@@ -2164,7 +2174,7 @@ already cover, as a pathspec list for `add --scope`. It writes nothing. `blast` 
 importer direction only, so the suggestion never names what the scope itself imports. A
 missing symbol index exits 1 naming the refresh command rather than building one, and the
 query is capped at 200 scoped files with an explicit advisory. Evidence:
-`scripts/atlas-check.mjs:786-864`.
+`scripts/atlas-check.mjs:959-1028`.
 
 ## Documentation manifest
 
@@ -2176,6 +2186,8 @@ Each record collection declares `id`, permanent `collectionUuid`, `identityVersi
 
 Legacy paths contain `path`, `disposition`, hub-owned `target`, and qualifying `requiredBy` evidence. Manifest synchronization updates domain digests only. It never creates pointers, tombstones, inventories, citation baselines, or curation events.
 A v2 or v3 manifest may set the top-level `digestStore` to `"files"`. Domains then carry no `sourceDigest` or `contentDigest` key. Each digest lives in `<hub>/98 System/Digests/<id>.<source|content>.<first 16 hex>`, which holds the full SHA-256 digest and a newline. Synchronization adds the new file and deletes the old one. `check` fails a missing digest or two digests for one domain as stale. It fails a malformed name, an unknown domain, a name that does not match its content, or a leftover digest key as a structural error. `migrate` moves a fresh JSON-mode manifest to files mode. Evidence: `scripts/docs-manifest.mjs`.
+
+A domain `sources` entry is an include glob, an exclusion `!<glob>`, or a path-only entry `paths:<prefix>@<depth>` with a depth from 1 to 32. An include digests the path and bytes of each matched file outside the hub. An exclusion removes matched files from the includes. A path-only entry digests the sorted directory and file names within the depth, appended after the file records, and reads no bytes. A domain without a path-only entry hashes the same input as before. Each entry that selects nothing is a structural error, `<id> source pattern '<entry>' matches no repository files`, that blocks `check`, `sync`, `plan`, and `migrate`. A malformed `paths:` entry is a structural error that names the entry. `plan` adds `exclusions` and `excludedSources`, or `pathSources`, only to a domain that declares those forms. The manifest version and its top-level keys are unchanged. The `atlas` domain's content digest omits the per-section `verifiedAt`, `verifiedDigest`, and `claims` of its `MANIFEST.json`. Evidence: `scripts/docs-manifest.mjs:151-239` and `scripts/docs-manifest.mjs:673-685`.
 
 ## Record operations
 
