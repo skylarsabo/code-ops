@@ -351,10 +351,11 @@ try {
     cachedPinCheck.status === 0 && /ok\s+FRESH\s+odd\b/.test(cachedPinCheck.out), cachedPinCheck.out);
   check('o. repeated verifiedAt pins keep every section FRESH',
     cachedPin[0].verifiedAt === cachedPin[1].verifiedAt && /ok\s+FRESH\s+ordinary\b/.test(cachedPinCheck.out), cachedPinCheck.out);
-  // 13 before the scope-mismatch check, plus one tracked-tree listing per run and one
+  // 12 before the scope-mismatch check (the coverage sweep reuses the tracked-tree listing
+  // instead of running its own), plus one tracked-tree listing per run and one
   // `ls-files` per scope entry (two entries here).
   check('o. digest liveness and repeated pins stay inside the Git-process budget',
-    /git subprocesses: 16\b/.test(cachedPinCheck.out), cachedPinCheck.out);
+    /git subprocesses: 15\b/.test(cachedPinCheck.out), cachedPinCheck.out);
 
   // A scope dead only because of the atlas exclusion must name that cause rather than suggest
   // a typo — both for a scope inside the atlas dir and for one a level up whose only tracked
@@ -982,9 +983,91 @@ try {
   check('ae. two sections sharing an entry each print one verdict and one mismatch line',
     verdictLines(ae11.out, 'one').length === 1 && verdictLines(ae11.out, 'two').length === 1
     && /ok\s+FRESH\s+one\b/.test(ae11.out) && /ok\s+FRESH\s+two\b/.test(ae11.out) && sharedMismatch.length === 2, ae11.out);
-  // 13 for two digest-backed sections, one tracked-tree listing, and one `ls-files` for the one
-  // distinct entry; a reading per section would make it 16.
-  check('ae. a shared entry costs one per-entry git call', /git subprocesses: 15\b/.test(ae11.out), ae11.out.match(/git subprocesses: \d+/)?.[0] ?? ae11.out);
+  // 12 for two digest-backed sections, one tracked-tree listing that the sweep reuses, and one
+  // `ls-files` for the one distinct entry; a reading per section would make it 15.
+  check('ae. a shared entry costs one per-entry git call', /git subprocesses: 14\b/.test(ae11.out), ae11.out.match(/git subprocesses: \d+/)?.[0] ?? ae11.out);
+
+  // ============================================================ AF. listings read with -z, atlas filtered in JS
+  // Two listing defects. (1) Without `-z`, git C-quotes a path with a non-ASCII character, so the
+  // sweep saw a top-level segment named `"src` and a STALE line named a quoted path. (2) `git
+  // ls-files -- <entries> :(exclude)<atlas>` can return no file when the exclusion is shorter, in
+  // bytes, than the literal directory prefix the entries share (confirmed on git 2.49.0.windows.1), so a
+  // live stamped scope read "matches only the atlas directory". Every listing is now `-z` with no
+  // exclusion, and atlas paths are removed in JavaScript.
+  const CAFE = 'src/café dir/a b.js';
+  const LS = newRepo('listing');
+  g(LS, ['config', 'core.autocrlf', 'false']);
+  put(LS, 'src/plain.js', 'export const plain = 1;\n');
+  put(LS, CAFE, 'export const cafe = 1;\n');
+  put(LS, 'top/plain.js', 'export const top = 1;\n');
+  put(LS, 'top/naïve.js', 'export const naive = 1;\n');
+  put(LS, 'lib/MyFolder/a.js', 'export const a = 1;\n');
+  put(LS, 'lib/MyFolder/sub/b.js', 'export const b = 1;\n');
+  commit(LS, 'init');
+  const atlasLS = join(LS, 'docs', 'atlas');
+  run(['init', '--atlas', atlasLS]);
+  const lsAdds = [
+    ['plain', ['src/plain.js']],
+    ['top', ['top/plain.js']],              // covers segment `top`; no entry matches its non-ASCII sibling
+    ['cafedir', ['src/café dir']],     // short shared prefix (`src/`): isolates the quoting defect
+    ['cafeglob', ['src/café dir/**']], // 14-byte prefix against the 10-byte `docs/atlas`
+    ['single', ['lib/MyFolder/**']],        // the single-entry shape, 13-byte prefix
+    ['shared', ['lib/MyFolder/a.js', 'lib/MyFolder/sub/**']], // two entries sharing that prefix
+  ].map(([slug, scope]) => run(['add', '--atlas', atlasLS, '--section', slug, ...scope.flatMap((e) => ['--scope', e])]));
+  check('af. add accepts every listing-fixture scope', lsAdds.every((r) => r.status === 0), lsAdds.map((r) => r.out).join('\n'));
+  commit(LS, 'atlas');
+  const lsStamps = ['plain', 'top', 'cafedir', 'cafeglob', 'single', 'shared'].map((slug) => run(['stamp', '--atlas', atlasLS, '--section', slug]));
+  check('af. every listing-fixture section stamps', lsStamps.every((r) => r.status === 0), lsStamps.map((r) => r.out).join('\n'));
+  commit(LS, 'stamp');
+  const af1 = run(['check', '--atlas', atlasLS, '--gate']);
+  const freshDigest = (out, slug) => new RegExp(`ok\\s+FRESH\\s+${slug}\\s+\\(verified digest `).test(out);
+  check('af. a stamped scope over a non-ASCII spaced directory reads FRESH', freshDigest(af1.out, 'cafedir') && freshDigest(af1.out, 'cafeglob'), af1.out);
+  check('af. a single-entry scope with a long literal prefix reads FRESH, not atlas-only', freshDigest(af1.out, 'single') && !/matches only the atlas directory/.test(af1.out), af1.out);
+  check('af. two entries sharing a long literal prefix read FRESH', freshDigest(af1.out, 'shared'), af1.out);
+  // `top` is covered through top/plain.js. Read without `-z`, the unscoped sibling arrived in
+  // git's quoted form, so the sweep saw a second, uncovered segment named `"top`.
+  check('af. the sweep reports no quoted top-level segment', !/unmapped top-level path '"/.test(af1.out) && /, 0 unmapped\./.test(af1.out), af1.out.split(/\r?\n/).filter((l) => /advisory|section\(s\)/.test(l)).join('\n'));
+  check('af. the listing fixture passes --gate with nothing stale', af1.status === 0 && /6 section\(s\), 0 stale, 0 unmapped\./.test(af1.out), af1.out);
+  // The digest and the staleness diff must cover the scoped files: an edit under each scope is
+  // STALE, and the line names the real path, not git's quoted form.
+  put(LS, CAFE, 'export const cafe = 2;\n');
+  put(LS, 'lib/MyFolder/sub/b.js', 'export const b = 2;\n');
+  const af2 = run(['check', '--atlas', atlasLS]);
+  const staleNaming = (out, slug, path) => verdictLines(out, slug).some((l) => /!!\s+STALE/.test(l) && l.includes(`1 scoped path(s) changed since`) && l.endsWith(`: ${path}`));
+  check('af. a STALE line names a non-ASCII path unquoted', staleNaming(af2.out, 'cafedir', CAFE), verdictLines(af2.out, 'cafedir').join('\n'));
+  check('af. an edit under the long-prefix non-ASCII scope is STALE and names the path', staleNaming(af2.out, 'cafeglob', CAFE), verdictLines(af2.out, 'cafeglob').join('\n'));
+  check('af. an edit under the long-prefix scopes is STALE and names the path', staleNaming(af2.out, 'single', 'lib/MyFolder/sub/b.js') && staleNaming(af2.out, 'shared', 'lib/MyFolder/sub/b.js'), af2.out);
+  check('af. a section the edits do not touch stays FRESH', freshDigest(af2.out, 'plain'), af2.out);
+
+  // ---- ag. a digest stamped by the tool before this change still matches --------
+  // Both digests below were written by `stamp` from scripts/atlas-check.mjs at b918ae22, the commit
+  // before the listings changed, over exactly this fixture. Neither scope is in the affected
+  // region: `src/**` matches no atlas file, and `docs/**` covers the atlas directory, which git's
+  // exclusion removed then and the JavaScript filter removes now. Byte-identical input, same digest.
+  const PIN = newRepo('digest-pin');
+  g(PIN, ['config', 'core.autocrlf', 'false']);
+  put(PIN, 'src/app.js', 'export const app = 1;\n');
+  put(PIN, 'src/util.js', 'export const util = 1;\n');
+  put(PIN, 'docs/guide.md', '# guide\n');
+  commit(PIN, 'init');
+  const atlasPIN = join(PIN, 'docs', 'atlas');
+  run(['init', '--atlas', atlasPIN]);
+  run(['add', '--atlas', atlasPIN, '--section', 'core', '--scope', 'src/**']);
+  run(['add', '--atlas', atlasPIN, '--section', 'documentation', '--scope', 'docs/**']);
+  commit(PIN, 'atlas');
+  const BASE_DIGESTS = {
+    core: '27b36e43851b2ac990e1a02bc780aa2a2763b4898089c368ac25d396efd29a86',
+    documentation: 'd4f6ff36f51806c6226b04cf594455e112d768a687ae5e38fb730cfa221a776f',
+  };
+  const pinned = readManifest(PIN);
+  const pinHead = g(PIN, ['rev-parse', 'HEAD']).trim();
+  for (const s of pinned.sections) { s.verifiedAt = pinHead; s.verifiedDigest = BASE_DIGESTS[s.slug]; }
+  writeManifest(PIN, pinned);
+  const ag1 = run(['check', '--atlas', atlasPIN, '--gate']);
+  check('ag. digests stamped at the base commit still read FRESH', ag1.status === 0 && freshDigest(ag1.out, 'core') && freshDigest(ag1.out, 'documentation'), ag1.out);
+  const restamp = ['core', 'documentation'].map((slug) => run(['stamp', '--atlas', atlasPIN, '--section', slug]));
+  const restamped = Object.fromEntries(readManifest(PIN).sections.map((s) => [s.slug, s.verifiedDigest]));
+  check('ag. a restamp writes the same digests the base commit wrote', restamp.every((r) => r.status === 0) && restamped.core === BASE_DIGESTS.core && restamped.documentation === BASE_DIGESTS.documentation, JSON.stringify(restamped));
 
   // ============================================================ D. usage errors
   check('n. no subcommand exits 2', run([]).status === 2);

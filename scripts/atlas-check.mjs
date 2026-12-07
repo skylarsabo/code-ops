@@ -58,9 +58,9 @@
 // sections are FRESH only when the framed raw index and worktree state matches exactly; a
 // default stamp therefore requires scoped work to be staged. Legacy sections without a digest
 // use `git diff --name-only <verifiedAt> -- <scope...>`. Coverage uses `git ls-files`.
-// `check` adds one internal
-// pathspec of its own — `:(exclude)<atlas dir>` — so the atlas cannot invalidate itself; see
-// the note on it in cmdCheck.
+// The atlas cannot invalidate itself: `check` adds one internal pathspec of its own to each
+// `git diff`, `:(exclude)<atlas dir>`, and removes atlas paths from each `git ls-files -z` listing
+// in JavaScript; see the notes in cmdCheck and on atlasPathTest.
 //
 // A scope that matches no tracked file at all is a DEAD scope (a typo, or a tree that moved),
 // reported STALE: it silently reports FRESH forever otherwise, since nothing can ever change
@@ -188,11 +188,36 @@ function indexedPaths(output) {
   }
   return paths;
 }
-function scopeDigest(root, scope, excludeAtlas) {
-  const index = gitBuffer(['ls-files', '-s', '-z', '--', ...scope, ...excludeAtlas], root);
-  const dirty = gitBuffer(['diff', '--ignore-submodules=none', '--binary', '--full-index', '--no-ext-diff', '--no-textconv', '--no-renames', '--', ...scope, ...excludeAtlas], root);
-  const unmerged = gitBuffer(['ls-files', '-u', '-z', '--', ...scope, ...excludeAtlas], root);
-  const flags = gitBuffer(['ls-files', '-v', '-z', '--', ...scope, ...excludeAtlas], root);
+// A `-z` listing with the atlas's own records removed. Every kept record keeps its exact bytes,
+// its NUL terminator, and git's order, so a listing with no atlas record comes back byte-identical
+// and a digest stamped over it still matches. `pathStart` is where the path begins in one record.
+function dropAtlasRecords(out, inAtlas, pathStart) {
+  const kept = [];
+  let start = 0;
+  for (let end = out.indexOf(0, start); end !== -1; end = out.indexOf(0, start)) {
+    const text = out.toString('utf8', start, end);
+    if (!inAtlas(text.slice(pathStart(text)))) kept.push(out.subarray(start, end + 1));
+    start = end + 1;
+  }
+  if (start < out.length) kept.push(out.subarray(start));
+  return Buffer.concat(kept);
+}
+const afterTab = (record) => record.indexOf('\t') + 1; // `ls-files -s` and `-u`: "<mode> <sha> <stage>\t<path>"
+const afterTag = () => 2; // `ls-files -v`: "<tag> <path>"
+
+// The three `ls-files` listings carry no `:(exclude)`: the atlas records are removed here instead
+// (see atlasPathTest for why). `git diff` keeps the exclusion, because a binary diff cannot be
+// filtered after the fact and diff does not have the listing defect.
+function scopeDigest(root, scope, exclusion) {
+  const inAtlas = atlasPathTest(exclusion);
+  const listing = (flag, pathStart) => {
+    const r = gitBuffer(['ls-files', flag, '-z', '--', ...scope], root);
+    return r.ok ? { ok: true, out: dropAtlasRecords(r.out, inAtlas, pathStart) } : r;
+  };
+  const index = listing('-s', afterTab);
+  const dirty = gitBuffer(['diff', '--ignore-submodules=none', '--binary', '--full-index', '--no-ext-diff', '--no-textconv', '--no-renames', '--', ...scope, ...exclusion.exclude], root);
+  const unmerged = listing('-u', afterTab);
+  const flags = listing('-v', afterTag);
   if (!index.ok || !dirty.ok || !unmerged.ok || !flags.ok || unmerged.out.length) return null;
   for (const entry of flags.out.toString('utf8').split('\0')) if (entry && (/^[a-z]/.test(entry) || /^[SM]/.test(entry))) return null;
   const paths = indexedPaths(index.out);
@@ -205,17 +230,22 @@ function scopeDigest(root, scope, excludeAtlas) {
   };
 }
 
-// Tracked paths matching `pathspec`, or null when git fails. `-z` because git C-quotes a path with
-// a non-ASCII or special character, and a quoted path would fail every glob.
+// The paths of a `-z` listing. `-z` because git C-quotes a path with a non-ASCII or special
+// character, and a quoted path fails every glob and splits wrongly on '/'.
+const nulPaths = (out) => out.split('\0').filter(Boolean);
+
+// Tracked paths matching `pathspec`, or null when git fails.
 function lsFilesZ(root, pathspec) {
   const r = gitBuffer(['ls-files', '-z', '--', ...pathspec], root);
-  return r.ok ? r.out.toString('utf8').split('\0').filter(Boolean) : null;
+  return r.ok ? nulPaths(r.out.toString('utf8')) : null;
 }
 
-// The atlas exclusion as a path test, for the per-entry readings. WHY not `:(exclude)`: git 2.49
-// drops every match for some single-entry lists such as `lib/MyFolder/** :(exclude)docs/atlas`
-// while the same entry alone, or beside a second entry, matches. A per-entry reading that carried
-// the exclusion would then call a live entry dead.
+// The atlas exclusion as a path test, for every `git ls-files` listing. WHY not `:(exclude)`:
+// `git ls-files` (confirmed on 2.49.0.windows.1) can return no file when the exclusion follows the
+// entries and is shorter, in bytes, than the literal directory prefix the entries share, such as
+// `lib/MyFolder/** :(exclude)docs/atlas`. The same entries without the exclusion match. One entry
+// or several, and any letter case; `git diff` is not affected. A listing that carried the
+// exclusion would then call a live scope dead.
 const atlasPathTest = ({ atlasRel, exclude }) =>
   (path) => exclude.length > 0 && (path === atlasRel || path.startsWith(`${atlasRel}/`));
 
@@ -728,7 +758,7 @@ function cmdCheck(args) {
       console.log('\n1 manifest schema violation(s) — fix the manifest before trusting any section.');
       process.exit(1);
     }
-    const digestState = s.verifiedDigest ? scopeDigest(root, s.scope, excludeAtlas) : null;
+    const digestState = s.verifiedDigest ? scopeDigest(root, s.scope, { atlasRel, exclude: excludeAtlas }) : null;
     const digestMatches = digestState !== null && digestState.digest === s.verifiedDigest;
     if (!pinned && !digestMatches) {
       stale++;
@@ -749,8 +779,8 @@ function cmdCheck(args) {
       // is lifted, the exclusion is the cause — the scope only covers the atlas's own tree,
       // which freshness tracking deliberately does not cover — not a typo. This catches both a
       // scope inside the atlas dir and one a level up whose only tracked content is the atlas.
-      const woExclude = excludeAtlas.length > 0 ? git(['ls-files', '--', ...s.scope], root) : null;
-      if (woExclude?.ok && lines(woExclude.out).length > 0)
+      const woExclude = excludeAtlas.length > 0 ? lsFilesZ(root, s.scope) : null;
+      if (woExclude?.length > 0)
         console.log(`  !!  STALE  ${s.slug}  — scope matches only the atlas directory ('${atlasRel}'), which is excluded from freshness tracking: the atlas does not describe itself; re-scope it at the code`);
       else
         console.log(`  !!  STALE  ${s.slug}  — scope matches no tracked file (dead scope: a typo or a moved tree; re-scope and re-stamp)`);
@@ -777,8 +807,8 @@ function cmdCheck(args) {
     if (s.verifiedDigest) {
       stale++;
       if (pinned) {
-        const diagnostic = git(['diff', '--ignore-submodules=none', '--name-only', pinned, '--', ...s.scope, ...excludeAtlas], root);
-        const hits = diagnostic.ok ? lines(diagnostic.out) : [];
+        const diagnostic = git(['diff', '--ignore-submodules=none', '--name-only', '-z', pinned, '--', ...s.scope, ...excludeAtlas], root);
+        const hits = diagnostic.ok ? nulPaths(diagnostic.out) : [];
         const shown = hits.slice(0, MAX_LISTED_PATHS).join(', '); const more = hits.length > MAX_LISTED_PATHS ? `, +${hits.length - MAX_LISTED_PATHS} more` : '';
         console.log(`  !!  STALE  ${s.slug}  — ${hits.length} scoped path(s) changed since ${pinned.slice(0, 7)}: ${shown}${more}`);
       } else console.log(`  !!  STALE  ${s.slug}  — scoped tracked-state digest changed and verifiedAt '${s.verifiedAt}' does not resolve`);
@@ -790,13 +820,13 @@ function cmdCheck(args) {
       return;
     }
     const baseline = pinned;
-    const d = git(['diff', '--ignore-submodules=none', '--name-only', baseline, '--', ...s.scope, ...excludeAtlas], root);
+    const d = git(['diff', '--ignore-submodules=none', '--name-only', '-z', baseline, '--', ...s.scope, ...excludeAtlas], root);
     if (!d.ok) {
       stale++;
       console.log(`  !!  STALE  ${s.slug}  — cannot diff since ${baseline.slice(0, 7)}: ${d.err.trim().split('\n')[0]}`);
       return;
     }
-    const hits = lines(d.out);
+    const hits = nulPaths(d.out);
     if (hits.length === 0) {
       console.log(`  ok  FRESH  ${s.slug}  (verified at ${baseline.slice(0, 7)}; scope: ${s.scope.join(', ')})`);
       return;
@@ -822,7 +852,8 @@ function cmdCheck(args) {
   // keeps one verdict line per slug, and the section's freshness does not depend on it.
   // deferred(entries x tracked files pathMatchesGlob calls, prefilter candidates by the entry's literal prefix if a large atlas measures slow)
   const inAtlas = atlasPathTest({ atlasRel, exclude: excludeAtlas });
-  const tracked = lsFilesZ(root, [])?.filter((path) => !inAtlas(path)) ?? null;
+  const trackedListing = git(['ls-files', '-z', '--'], root);
+  const tracked = trackedListing.ok ? nulPaths(trackedListing.out).filter((path) => !inAtlas(path)) : null;
   let mismatches = 0;
   const readingCache = new Map();
   for (const [idx, s] of manifest.sections.entries()) {
@@ -845,28 +876,29 @@ function cmdCheck(args) {
   // ---- coverage sweep (advisory, even under --gate) --------------------------
   // Same exclusion on both sides of the sweep: the atlas's own tree neither needs coverage nor
   // grants it, so it is neither reported unmapped nor able to mark a segment mapped.
-  const sweepTracked = git(['ls-files', '--', ...excludeAtlas], root);
+  // Both sides are `-z` listings filtered through `inAtlas`; the tracked side is the listing the
+  // per-entry readings already paid for.
   const unmapped = [];
   let sweepRan = true;
-  if (!sweepTracked.ok) {
+  if (tracked === null) {
     sweepRan = false;
-    console.log(`  advisory: coverage sweep skipped — git ls-files failed in ${root}: ${sweepTracked.err.trim().split('\n')[0]}`);
+    console.log(`  advisory: coverage sweep skipped — git ls-files failed in ${root}: ${trackedListing.err.trim().split('\n')[0]}`);
   } else {
     const topOf = (p) => p.split('/')[0]; // git always reports forward slashes, on every platform
-    const allTop = new Set(lines(sweepTracked.out).map(topOf));
+    const allTop = new Set(tracked.map(topOf));
     const allScopes = manifest.sections.flatMap((s) => s.scope);
     // Covered = a top-level segment that some scope matches a TRACKED FILE under. A scope of
     // `src/auth/**` therefore covers segment `src` only if such a file actually exists — a
     // scope pointing at nothing may not launder a whole top-level tree as mapped.
     const covered = new Set();
     if (allScopes.length) {
-      const m = git(['ls-files', '--', ...allScopes, ...excludeAtlas], root);
+      const m = git(['ls-files', '-z', '--', ...allScopes], root);
       if (!m.ok) {
         console.log(`  !!  MALFORMED  a scope pathspec was rejected by git: ${m.err.trim().split('\n')[0]}`);
         console.log('\n1 manifest schema violation(s) — fix the manifest before trusting any section.');
         process.exit(1);
       }
-      for (const p of lines(m.out)) covered.add(topOf(p));
+      for (const p of nulPaths(m.out)) if (!inAtlas(p)) covered.add(topOf(p));
     }
     for (const t of [...allTop].sort()) if (!covered.has(t)) unmapped.push(t);
     for (const t of unmapped)
@@ -932,7 +964,7 @@ function cmdStamp(args) {
   }
   target.verifiedAt = sha;
   if (!('--at' in f)) {
-    const digestState = scopeDigest(root, target.scope, atlasExclusion(root, atlasDir).exclude);
+    const digestState = scopeDigest(root, target.scope, atlasExclusion(root, atlasDir));
     if (!digestState) { console.error('x cannot calculate scoped tracked-state digest; refusing to stamp'); process.exit(1); }
     target.verifiedDigest = digestState.digest;
   } else delete target.verifiedDigest;
@@ -997,9 +1029,10 @@ function cmdScope(args) {
     process.exit(1);
   }
 
-  const scoped = git(['ls-files', '--', ...target.scope, ...atlasExclusion(root, atlasDir).exclude], root);
+  const scoped = git(['ls-files', '-z', '--', ...target.scope], root);
   if (!scoped.ok) { console.error(`x cannot list the scope of '${slug}': ${scoped.err.trim().split('\n')[0]}`); process.exit(1); }
-  const files = lines(scoped.out);
+  const inAtlas = atlasPathTest(atlasExclusion(root, atlasDir));
+  const files = nulPaths(scoped.out).filter((path) => !inAtlas(path));
   const inScope = new Set(files);
   const queried = files.slice(0, MAX_SCOPE_BLAST);
   const neighbors = new Map();
