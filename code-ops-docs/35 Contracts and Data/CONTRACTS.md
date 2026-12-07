@@ -2187,6 +2187,17 @@ Each record collection declares `id`, permanent `collectionUuid`, `identityVersi
 Legacy paths contain `path`, `disposition`, hub-owned `target`, and qualifying `requiredBy` evidence. Manifest synchronization updates domain digests only. It never creates pointers, tombstones, inventories, citation baselines, or curation events.
 A v2 or v3 manifest may set the top-level `digestStore` to `"files"`. Domains then carry no `sourceDigest` or `contentDigest` key. Each digest lives in `<hub>/98 System/Digests/<id>.<source|content>.<first 16 hex>`, which holds the full SHA-256 digest and a newline. Synchronization adds the new file and deletes the old one. `check` fails a missing digest or two digests for one domain as stale. It fails a malformed name, an unknown domain, a name that does not match its content, or a leftover digest key as a structural error. `migrate` moves a fresh JSON-mode manifest to files mode. Evidence: `scripts/docs-manifest.mjs`.
 
+A manifest of any version may set the top-level `digestRule` to `"raw-bytes-v1"` or `"git-clean-object-v1"`. A manifest without the key uses `raw-bytes-v1`, so its stored digests do not change. Any other value is a structural error, and `sync` and `migrate` refuse it.
+
+- `raw-bytes-v1` hashes, for each file in path order, the path, a NUL, the snapshot bytes, and a NUL.
+- `git-clean-object-v1` hashes the rule name and a NUL, then for each file the path, a NUL, the git object ID of the file's clean form, and a NUL. The working tree takes the ID from `git hash-object`, and `--index` and `--attested` take the blob ID, so all three agree for one commit on any checkout.
+- Under both rules a `paths:` record appends names only, and the atlas domain hashes its `MANIFEST.json` without `verifiedAt`, `verifiedDigest`, and `claims`. Under `git-clean-object-v1` that file's ID is the ID of the stamp-free bytes.
+- `sync --attested` judges each named commit under the rule of that commit's manifest. A commit whose manifest names no known rule attests nothing.
+- `migrate` keeps the key. A change of rule drifts every digest, and the next `sync` restamps them.
+- `check-vault-standard.mjs` computes a state page's `sourceDigest` under the manifest's rule through `digestPaths`, and fails the page when the rule is unknown. The exported `hashPaths` stays the raw-bytes hash.
+
+Evidence: `scripts/docs-manifest.mjs`, `scripts/check-vault-standard.mjs`, `evals/docs-manifest/run.mjs`.
+
 A domain `sources` entry is an include glob, an exclusion `!<glob>`, or a path-only entry `paths:<prefix>@<depth>` with a depth from 1 to 32. An include digests the path and bytes of each matched file outside the hub. An exclusion removes matched files from the includes. A path-only entry digests the sorted directory and file names within the depth, appended after the file records, and reads no bytes. A domain without a path-only entry hashes the same input as before. Each entry that selects nothing is a structural error, `<id> source pattern '<entry>' matches no repository files`, that blocks `check`, `sync`, `plan`, and `migrate`. A malformed `paths:` entry is a structural error that names the entry. `plan` adds `exclusions` and `excludedSources`, or `pathSources`, only to a domain that declares those forms. The manifest version and its top-level keys are unchanged. The `atlas` domain's content digest omits the per-section `verifiedAt`, `verifiedDigest`, and `claims` of its `MANIFEST.json`. Evidence: `scripts/docs-manifest.mjs:151-239` and `scripts/docs-manifest.mjs:673-685`.
 
 ## Record operations

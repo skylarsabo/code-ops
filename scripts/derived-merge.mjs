@@ -264,7 +264,7 @@ function versionSlots(text, path) {
     slots = { doc, rest, versions: { '': version } };
   } else {
     if (!Array.isArray(doc.plugins) || new Set(doc.plugins.map((entry) => entry?.name)).size !== doc.plugins.length) return null;
-    slots = { doc, rest: { ...doc, plugins: doc.plugins.map(({ version, ...entry }) => entry) }, versions: Object.fromEntries(doc.plugins.map((entry) => [entry.name, entry.version])) };
+    slots = { doc, rest: { ...doc, plugins: doc.plugins.map(({ version: _version, ...entry }) => entry) }, versions: Object.fromEntries(doc.plugins.map((entry) => [entry.name, entry.version])) };
   }
   return Object.values(slots.versions).every((version) => typeof version === 'string') ? slots : null;
 }

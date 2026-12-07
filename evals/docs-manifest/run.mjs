@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, 
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { tally, withDetail } from '../harness.mjs';
-import { RUN_TIER_DAYS, listRunTiers, runRetentionTier } from '../../scripts/docs-manifest.mjs';
+import { DIGEST_RULES, RUN_TIER_DAYS, digestPaths, digestRuleOf, hashPaths, listRunTiers, runRetentionTier } from '../../scripts/docs-manifest.mjs';
 
 const ROOT = process.cwd();
 const work = mkdtempSync(join(tmpdir(), 'coh-docs-manifest-'));
@@ -993,6 +993,139 @@ try {
     check(`atlas stamp (${label}): check --index stays exit 0 after the stamp`, r.status === 0, r.all);
     r = tool(['sync', '--all']);
     check(`atlas stamp (${label}): the atlas content digest is unchanged by the stamp`, r.status === 0 && atlasDigest() === before.digest, r.all);
+  }
+
+  // Digest rule (`digestRule`). One commit is cloned twice, once with LF and once with CRLF working
+  // files (`* text=auto` plus core.eol, so the result does not depend on this machine's git config).
+  // No domain digests scripts/**, so every pinned literal below depends on the fixture text alone.
+  // The raw literals come from the script before the rule existed (b918ae22). The clean-object
+  // literals come from the downstream fork that first carried the rule, run on the LF clone.
+  {
+    const CLEAN = 'git-clean-object-v1';
+    const seedDir = join(work, 'rule-seed');
+    const ruleSources = { contracts: ['src/a/**', 'paths:src/tree@2'], atlas: ['src/**'] };
+    const section = (extra) => ({ slug: 's', file: 'sections/s.md', scope: ['src'], verifiedAt: 'a'.repeat(40), verifiedDigest: 'b'.repeat(64), claims: [{ file: 'src/a/x.txt', line: 1, anchor: 'one' }], ...extra });
+    const atlasText = (s) => `${JSON.stringify({ version: 1, sections: [s] }, null, 2)}\n`;
+    const ruleFiles = {
+      '.gitattributes': '* text=auto\n',
+      'src/a/x.txt': 'line one\nline two\n',
+      'src/tree/d/f.txt': 'leaf\n',
+      'project-docs/98 System/Atlas/MANIFEST.json': atlasText(section({})),
+      'project-docs/98 System/Atlas/sections/s.md': '# S\n\nThe section cites src/a/x.txt:1.\n',
+      ...Object.fromEntries(required.filter((id) => id !== 'atlas').map((id) => [`project-docs/40 Engineering/${id}.md`, `# ${id}\n\nBody.\n`])),
+      'project-docs/98 System/DOCS_MANIFEST.json': `${JSON.stringify({
+        version: 1, hub: 'project-docs',
+        domains: required.map((id) => ({ id, path: id === 'atlas' ? '98 System/Atlas' : `40 Engineering/${id}.md`, status: 'current', sources: ruleSources[id] || ['src/a/**'], sourceDigest: '', contentDigest: '' })),
+      }, null, 2)}\n`,
+    };
+    for (const [path, text] of Object.entries(ruleFiles)) { mkdirSync(join(seedDir, path, '..'), { recursive: true }); writeFileSync(join(seedDir, path), text); }
+    git(['init', '--quiet', '-b', 'main'], seedDir);
+    git(['add', '-A'], seedDir);
+    git([...ident, 'commit', '-qm', 'seed'], seedDir);
+    // The script sits outside each clone, so it is no digest input and no untracked file.
+    const ruleScripts = join(work, 'rule-scripts');
+    mkdirSync(ruleScripts, { recursive: true });
+    for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(ruleScripts, file));
+    const checkout = (eol) => {
+      const dir = join(work, `rule-${eol}`);
+      execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', '-c', `core.eol=${eol}`, seedDir, dir], { encoding: 'utf8' });
+      const manifestFile = join(dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json');
+      const tool = (args) => {
+        const p = spawnSync(process.execPath, [join(ruleScripts, 'docs-manifest.mjs'), ...args, '--root', dir], { cwd: dir, encoding: 'utf8' });
+        return { status: p.status, out: p.stdout, all: `${p.stdout}${p.stderr}` };
+      };
+      const read = () => JSON.parse(readFileSync(manifestFile, 'utf8'));
+      return {
+        dir, tool, read,
+        write: (manifest) => writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`),
+        setRule: (rule) => { const { version, hub, digestRule: _old, ...rest } = read(); writeFileSync(manifestFile, `${JSON.stringify({ version, hub, ...(rule ? { digestRule: rule } : {}), ...rest }, null, 2)}\n`); },
+        digests: () => Object.fromEntries(read().domains.map((d) => [d.id, `${d.sourceDigest} ${d.contentDigest}`])),
+        stale: () => [...tool(['check']).all.matchAll(/- ([a-z-]+) (source|content) digest is stale/g)].map((m) => `${m[1]}.${m[2]}`).sort().join(),
+        commit: (message) => { git(['add', '-A'], dir); git([...ident, 'commit', '-qm', message], dir); return git(['rev-parse', 'HEAD'], dir).trim(); },
+      };
+    };
+    const lf = checkout('lf'); const crlf = checkout('crlf');
+    const bytesOf = (side, path) => readFileSync(join(side.dir, path), 'utf8');
+    check('digest rule: the two checkouts hold different bytes for one commit', bytesOf(crlf, 'src/a/x.txt') === 'line one\r\nline two\r\n' && bytesOf(lf, 'src/a/x.txt') === 'line one\nline two\n'
+      && git(['rev-parse', 'HEAD'], lf.dir) === git(['rev-parse', 'HEAD'], crlf.dir) && git(['status', '--porcelain'], crlf.dir) === '', JSON.stringify(bytesOf(crlf, 'src/a/x.txt')));
+
+    // Default rule: no key, the digests of the script before the rule, and a CRLF checkout that differs.
+    r = lf.tool(['sync']); const rawLf = lf.digests();
+    check('digest rule: a manifest without the key syncs and checks', r.status === 0 && lf.tool(['check']).status === 0 && !('digestRule' in lf.read()), r.all);
+    check('digest rule: the default rule keeps the pre-change digests (plain, path-only, atlas)',
+      rawLf.architecture === 'b000e9d871382b4349c79f8bffbbdf69009c2a58cae6718e4bc8564fbbb5aa7c 99be50a4acfaf19600e5ef33241726d9f5f7813f28ab447c31405d04262f2087'
+      && rawLf.contracts === 'f2c83e315d5e5b796f6d27c88a1880e9e461ff8dcf184d7dc1c018e92ebe2746 57f6b93fc1d2dab6be17beaeba87a537b14f20467bdb96b75458b79efe51e1e4' && rawLf.atlas === '5af357ef6b463b32151f356a691dc007f7f3a8db536d063f6f5282c2687a2563 870012249bca4a5efdf1c532c6da605bed20663c401efaf778fd0c210c2224bb', JSON.stringify({ architecture: rawLf.architecture, contracts: rawLf.contracts, atlas: rawLf.atlas }));
+    crlf.tool(['sync']); const rawCrlf = crlf.digests();
+    check('digest rule: raw digests differ between the CRLF and LF checkouts', required.every((id) => rawCrlf[id] !== rawLf[id]), JSON.stringify(rawCrlf));
+    lf.setRule('raw-bytes-v1');
+    check('digest rule: naming the default rule changes no digest', lf.tool(['check']).status === 0, lf.stale());
+    for (const bad of ['sha1', '', null, 1]) {
+      const withBad = lf.read(); withBad.digestRule = bad; lf.write(withBad);
+      r = lf.tool(['check']); const synced = lf.tool(['sync']);
+      check(`digest rule: ${JSON.stringify(bad)} is a structural error for check and sync`, r.status === 1 && r.all.includes('digestRule must be "raw-bytes-v1" or "git-clean-object-v1" when present') && synced.status === 1, `${r.all}${synced.all}`);
+    }
+    lf.setRule(null);
+    const rawRev = lf.commit('raw stamped');
+
+    // Clean-object rule: selecting it drifts every digest, and the two checkouts then stamp the same ones.
+    // A rev whose manifest names an unknown rule attests nothing, though its digests are right under the default rule.
+    const withUnknown = lf.read(); withUnknown.digestRule = 'sha1'; lf.write(withUnknown);
+    const badRev = lf.commit('a rule no script knows');
+    lf.setRule(CLEAN); crlf.setRule(CLEAN);
+    r = lf.tool(['sync', '--attested', badRev]);
+    check('digest rule: a rev whose manifest names an unknown rule attests nothing', r.status === 0 && r.out.includes('left stale') && JSON.stringify(lf.digests()) === JSON.stringify(rawLf), r.all);
+    check('digest rule: selecting the clean-object rule makes every stored raw digest stale', lf.stale().split(',').length === required.length * 2, lf.stale());
+    // --attested: the raw-stamped commit vouches for each domain under its own rule, so the switch restamps them.
+    r = lf.tool(['sync', '--attested', rawRev]);
+    check('digest rule: --attested judges a rev under that rev\'s own rule', r.status === 0 && !r.out.includes('left stale') && lf.tool(['check']).status === 0, r.all);
+    const cleanLf = lf.digests();
+    r = crlf.tool(['sync']); const cleanCrlf = crlf.digests();
+    check('digest rule: clean-object digests are identical on the CRLF and LF checkouts', r.status === 0 && crlf.tool(['check']).status === 0 && JSON.stringify(cleanCrlf) === JSON.stringify(cleanLf), JSON.stringify({ cleanLf, cleanCrlf }));
+    check('digest rule: clean-object digests differ from raw digests', required.every((id) => cleanLf[id] !== rawLf[id]), JSON.stringify(cleanLf));
+    check('digest rule: clean-object digests equal the downstream fork\'s (plain, path-only, atlas)',
+      cleanLf.architecture === '4e6696e1839ffdd1ba50b56e7f24db4938b81ddec07da8a70f9e0421bf54b7ab 006de1edce0152eb2b80de99a2fcc3fb2772eb8e7dfb08b8b5d8a1dd2c15fcd1' && cleanLf.contracts === '3e23dc9979b745561649133fd95b912757b873b5a5863ee8d68b51c832f520fb 9bc958ebe6054d8bb66ab6ca8f2f0b23074a51342747f2588281b320cbb9d18a' && cleanLf.atlas === 'c7bf6112d61198d6cb60a72ce6f9b3b61602fa80e964c09a4847cc6174485e93 c519173c8e5f24fe28daed74d4e8888595fb1f56be03733cf372b917991a7a7f', JSON.stringify({ architecture: cleanLf.architecture, contracts: cleanLf.contracts, atlas: cleanLf.atlas }));
+
+    // --index and a commit tree hash the blob ids, which equal the CRLF working tree's clean ids.
+    git(['add', '-A'], crlf.dir);
+    const beforeIndex = readFileSync(join(crlf.dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json'), 'utf8');
+    r = crlf.tool(['check', '--index']);
+    check('digest rule: check --index agrees with the CRLF working tree under the clean-object rule', r.status === 0, r.all);
+    r = crlf.tool(['sync', '--index', '--all']);
+    check('digest rule: sync --index --all rewrites the same digests', r.status === 0 && JSON.stringify(crlf.digests()) === JSON.stringify(cleanCrlf) && beforeIndex.includes(`"digestRule": "${CLEAN}"`), r.all);
+    const cleanRev = crlf.commit('clean stamped');
+    writeFileSync(join(crlf.dir, 'src', 'a', 'x.txt'), 'line one\r\nline two\r\nline three\r\n');
+    const driftRev = crlf.commit('source edit without a sync');
+    check('digest rule: a source edit is stale under the clean-object rule', crlf.tool(['check']).status === 1 && crlf.tool(['check', '--index']).status === 1, crlf.stale());
+    r = crlf.tool(['sync', '--attested', driftRev]);
+    check('digest rule: --attested does not attest a rev whose tree is stale under its rule', r.status === 0 && r.out.includes('left stale') && crlf.tool(['check']).status === 1, r.all);
+    writeFileSync(join(crlf.dir, 'src', 'a', 'x.txt'), 'line one\r\nline two\r\n');
+    r = crlf.tool(['sync', '--attested', cleanRev]);
+    check('digest rule: with the edit undone the tree matches the clean-stamped rev and nothing drifts', r.status === 0 && crlf.tool(['check']).status === 0 && JSON.stringify(crlf.digests()) === JSON.stringify(cleanCrlf), r.all);
+
+    // Atlas stamp-field rule and the path-only record keep their meaning under the clean-object rule.
+    const atlasFile = join(lf.dir, 'project-docs', '98 System', 'Atlas', 'MANIFEST.json');
+    writeFileSync(atlasFile, atlasText(section({ verifiedAt: 'c'.repeat(40), verifiedDigest: 'd'.repeat(64), claims: [] })).replaceAll('\n', '\r\n'));
+    check('digest rule: an atlas stamp-only change passes check under the clean-object rule', lf.tool(['check']).status === 0, lf.stale());
+    writeFileSync(atlasFile, atlasText(section({ scope: ['plugins'] })));
+    check('digest rule: an atlas scope edit is stale under the clean-object rule', lf.stale() === 'atlas.content', lf.stale());
+    writeFileSync(atlasFile, 'not json\n');
+    const fallbackLf = lf.stale();
+    writeFileSync(atlasFile, ruleFiles['project-docs/98 System/Atlas/MANIFEST.json']);
+    check('digest rule: an unparsable atlas manifest is hashed whole and reads stale', fallbackLf === 'atlas.content' && lf.tool(['check']).status === 0, fallbackLf);
+    writeFileSync(join(lf.dir, 'src', 'tree', 'd', 'f.txt'), 'other bytes\n');
+    check('digest rule: a byte edit under a path-only prefix drifts the globbed domain only', lf.stale() === 'atlas.source', lf.stale());
+    writeFileSync(join(lf.dir, 'src', 'tree', 'd', 'g.txt'), 'new\n');
+    check('digest rule: a new name under a path-only prefix drifts the path-only domain', lf.stale() === 'atlas.source,contracts.source', lf.stale());
+
+    // The exported helpers: hashPaths stays raw, digestPaths follows a named rule and refuses an unknown one.
+    const sample = ['src/a/x.txt'];
+    check('digest rule: digestPaths with the raw rule equals hashPaths', digestPaths(crlf.dir, sample, 'raw-bytes-v1') === hashPaths(crlf.dir, sample) && digestPaths(crlf.dir, sample) === hashPaths(crlf.dir, sample)
+      && hashPaths(crlf.dir, sample) !== hashPaths(lf.dir, sample), '');
+    check('digest rule: digestPaths with the clean-object rule is the same on both checkouts', digestPaths(crlf.dir, sample, CLEAN) === digestPaths(lf.dir, sample, CLEAN) && digestPaths(lf.dir, sample, CLEAN) !== hashPaths(lf.dir, sample), '');
+    let refused = false; try { digestPaths(lf.dir, sample, 'sha1'); } catch { refused = true; }
+    check('digest rule: digestPaths refuses an unknown rule', refused, '');
+    check('digest rule: digestRuleOf defaults to raw and returns null for an unknown value', digestRuleOf({}) === 'raw-bytes-v1' && digestRuleOf({ digestRule: CLEAN }) === CLEAN
+      && digestRuleOf({ digestRule: 'sha1' }) === null && digestRuleOf({ digestRule: null }) === null && DIGEST_RULES.join() === `raw-bytes-v1,${CLEAN}`, '');
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 if (failures.length) { console.error(`\n${failures.join('\n')}`); process.exit(1); }

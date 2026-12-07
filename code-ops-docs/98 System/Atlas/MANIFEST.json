@@ -8,7 +8,7 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -441,7 +441,7 @@
           "anchor": "function workspaceLine(setup) {"
         }
       ],
-      "verifiedDigest": "5fc91daf745ce4c098ee611c2de30b77ee045968d0c909cff3d158e0536d95ca"
+      "verifiedDigest": "ad86ab3cf177fb3e425e09afb862f802b35ac354ae30e39cc5fd2f1cdeedf209"
     },
     {
       "slug": "gate-scripts",
@@ -450,41 +450,56 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 156,
+          "line": 209,
           "anchor": "function sourceEntries(entries) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 198,
+          "line": 62,
+          "anchor": "export const DIGEST_RULES = Object.freeze(['raw-bytes-v1', 'git-clean-object-v1'"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 529,
+          "anchor": "const rule = digestRuleOf(there);"
+        },
+        {
+          "file": "scripts/check-vault-standard.mjs",
+          "line": 548,
+          "anchor": "const rule = digestRuleOf(docsManifestTop);"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 251,
           "anchor": "function deadSourceErrors(snap, hub, domain, inputs) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 427,
+          "line": 493,
           "anchor": "if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 676,
+          "line": 744,
           "anchor": "const planDomain = (domain) => {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 129,
+          "line": 182,
           "anchor": "function indexSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 508,
+          "line": 576,
           "anchor": "export function runRetentionTier(path, mtimeMs, nowMs = Date.now()) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 225,
+          "line": 279,
           "anchor": "const ATLAS_STAMP_FIELDS = new Set(['verifiedAt', 'verifiedDigest', 'claims']);"
         },
         {
@@ -539,7 +554,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 292,
+          "line": 355,
           "anchor": "// Manifest v3 profile blocks. This function validates their shape. Only"
         },
         {
@@ -549,7 +564,7 @@
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 284,
+          "line": 287,
           "anchor": "// bytes, which are immutable and hash-chained, so they cannot gain note frontma"
         },
         {
@@ -564,42 +579,42 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 438,
+          "line": 504,
           "anchor": ".filter((collection) => collection && typeof collection === 'object' && !Array.i"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 321,
+          "line": 324,
           "anchor": "else if (v < MIN_STANDARD_VERSION)"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 416,
+          "line": 419,
           "anchor": "checked.push({ path: notePath, text, fm });"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 565,
+          "line": 571,
           "anchor": "for (const [status, entries] of groups) {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 601,
+          "line": 607,
           "anchor": "if (docsManifestVersion !== 3) { console.log('(vault) render skipped: DOCS_MANIF"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 608,
+          "line": 614,
           "anchor": "const { readRunIndex, renderRunIndex } = await import('./docs-manifest.mjs');"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 616,
+          "line": 622,
           "anchor": "if (mode === 'stamp') {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 452,
+          "line": 455,
           "anchor": "function checkRegister() {"
         },
         {
@@ -1258,7 +1273,7 @@
           "anchor": "function isUntrackedScratch(parent, name, dir) {"
         }
       ],
-      "verifiedDigest": "99702961c4137a3e05db3b590831c6b02eec559ae353f1641293122325a0faec"
+      "verifiedDigest": "e33b10aca5138dc747836a2370b5432318be6e0af3daad14aa51936aefaf7b22"
     },
     {
       "slug": "evals-and-calibration",
@@ -1266,8 +1281,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
-      "verifiedDigest": "4c85bae6593e56cc02fec1df540bc245ebb553f7fe6bb084306a41c47918aae2",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
+      "verifiedDigest": "3230b41c4e034a7b9a70042be5b3c4fe37210d160c96c0436217f30dc0cd64b0",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1293,6 +1308,11 @@
           "file": "evals/distill-program/ANSWER_KEY.json",
           "line": 2,
           "anchor": "\"fixture\": \"distill-program\","
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 998,
+          "anchor": "). One commit is cloned twice, once with LF and once with CRLF working"
         },
         {
           "file": "evals/docs-manifest/run.mjs",
@@ -1802,7 +1822,7 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -1935,7 +1955,7 @@
           "anchor": "const creditsOf = (row) => {"
         }
       ],
-      "verifiedDigest": "e30986cea44e3b247bd85d405ae477e3a45e6cdcc42f7f28489b3fd47b9ae5c1"
+      "verifiedDigest": "de2448d128e0077fc1572c6e445818f2166b6f368b5116b5ff3da82d914e6be2"
     },
     {
       "slug": "ci-workflows",
@@ -2069,27 +2089,32 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedAt": "b918ae22bd8f7d474bcfbd3143c2826ab0792bf8",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 70,
+          "line": 72,
           "anchor": "The register holds rules, not evidence. Four clauses bind it:"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 77,
+          "line": 79,
           "anchor": "record carries a key, and other record kinds do not. An amendment carries the ke"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 125,
+          "line": 127,
           "anchor": "curation event. Every record keeps its bytes and its path relative to the root."
         },
         {
           "file": "code-ops-docs/Standard.md",
           "line": 53,
           "anchor": ". The forms change no manifest version, and a domain that uses neither new form"
+        },
+        {
+          "file": "code-ops-docs/Standard.md",
+          "line": 57,
+          "anchor": "judges each named commit under the rule of that commit's manifest. An object ID"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
@@ -2157,7 +2182,7 @@
           "anchor": "Version-4 checkpoint, resume, replan, and verification reconcile active dispatch"
         }
       ],
-      "verifiedDigest": "01372cb3fc30b86301a9a76813a7eb8156438b694b7d7f608f9c6d001eb38540"
+      "verifiedDigest": "14b6e378d0269f1ff12689c74db7741b2ee90e1bc15275eb485515cd6a92ab34"
     },
     {
       "slug": "root-contracts",

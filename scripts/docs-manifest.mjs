@@ -53,13 +53,56 @@ function gitPaths(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GIT_MS, killSignal: 'SIGKILL' })
     .split('\0').filter(Boolean).map((path) => toPosix(path));
 }
-const hashFiles = (hash, paths, read) => {
-  for (const path of [...paths].sort()) { hash.update(path); hash.update('\0'); hash.update(read(path)); hash.update('\0'); }
+// Digest rule. The optional top-level manifest key `digestRule` (any manifest version) names what a
+// digest hashes for each file. `raw-bytes-v1`, the rule of a manifest without the key, hashes the
+// path and the snapshot bytes, so a CRLF checkout and an LF checkout of one commit stamp different
+// digests. `git-clean-object-v1` hashes the rule name once, then the path and the git object id of
+// the file's clean form (what `git add` would store), so every checkout of one commit stamps the
+// same digest. The id follows the repository's object format and clean filters.
+export const DIGEST_RULES = Object.freeze(['raw-bytes-v1', 'git-clean-object-v1']);
+const [RAW_RULE, CLEAN_RULE] = DIGEST_RULES;
+// The rule a manifest selects, or null when its `digestRule` names no known rule.
+export const digestRuleOf = (manifest) => {
+  const rule = manifest && Object.hasOwn(manifest, 'digestRule') ? manifest.digestRule : RAW_RULE;
+  return DIGEST_RULES.includes(rule) ? rule : null;
 };
-export function hashPaths(root, paths, read = (path) => readFileSync(resolve(root, path))) {
+// Clean object ids of working-tree files, in the order of `paths`. A path with a line break cannot go
+// through `--stdin-paths`, so each of those costs one process.
+function gitCleanObjectIds(root, paths) {
+  if (!paths.length) return [];
+  const options = { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GIT_MS, killSignal: 'SIGKILL' };
+  if (paths.some((path) => /[\r\n]/.test(path))) {
+    return paths.map((path) => execFileSync('git', ['hash-object', `--path=${path}`, '--', path], options).trim());
+  }
+  const output = execFileSync('git', ['hash-object', '--stdin-paths'], { ...options, input: `${paths.join('\n')}\n` }).trimEnd();
+  const ids = output ? output.split(/\r?\n/) : [];
+  if (ids.length !== paths.length) throw new Error('git returned an incomplete clean-object id set');
+  return ids;
+}
+// The clean object id of bytes that exist only in memory, filtered as if they sat at `path`.
+const cleanObjectId = (root, path, bytes) => execFileSync('git', ['hash-object', '--stdin', `--path=${path}`], { cwd: root, input: bytes, encoding: 'utf8', timeout: GIT_MS, killSignal: 'SIGKILL' }).trim();
+// `input` is `{ read }` for the raw rule (path to bytes) or `{ oids }` for the clean-object rule
+// (sorted paths to their object ids, in order).
+const hashFiles = (hash, paths, { read, oids }) => {
+  const sorted = [...paths].sort();
+  if (!oids) { for (const path of sorted) { hash.update(path); hash.update('\0'); hash.update(read(path)); hash.update('\0'); } return; }
+  const ids = oids(sorted);
+  hash.update(CLEAN_RULE); hash.update('\0');
+  for (const [index, path] of sorted.entries()) { hash.update(path); hash.update('\0'); hash.update(ids[index]); hash.update('\0'); }
+};
+const hashInput = (paths, input) => {
   const hash = createHash('sha256');
-  hashFiles(hash, paths, read);
+  hashFiles(hash, paths, input);
   return hash.digest('hex');
+};
+// The raw-bytes digest of `paths`. Kept for callers that predate the rule; use digestPaths to follow a manifest.
+export function hashPaths(root, paths, read = (path) => readFileSync(resolve(root, path))) {
+  return hashInput(paths, { read });
+}
+// The working-tree digest of `paths` under a digest rule. An unknown rule throws, so no caller hashes raw by mistake.
+export function digestPaths(root, paths, rule = RAW_RULE) {
+  if (!DIGEST_RULES.includes(rule)) throw new Error(`unknown digest rule ${JSON.stringify(rule)}; use ${DIGEST_RULES.join(' or ')}`);
+  return hashInput(paths, rule === CLEAN_RULE ? { oids: (sorted) => gitCleanObjectIds(root, sorted) } : { read: (path) => readFileSync(resolve(root, path)) });
 }
 // The one source-digest path. A manifest domain and a state page that declares `sources:` both
 // match patterns against the repository file list and hash the matches with hashPaths, so a page
@@ -74,11 +117,18 @@ export const matchSources = (files, patterns, skip = () => false) =>
 const BLOB_BUFFER = 1024 * 1024 * 1024;
 function workingSnapshot(root) {
   const files = repoFiles(root);
+  // Domains share sources, so each path's clean object id is asked of git once per run.
+  const known = new Map();
   return {
     files, tracked: gitPaths(root, ['ls-files', '-z']),
     // `files` is `ls-files -co`, so it still lists a file deleted on disk and not yet staged.
     exists: (path) => existsSync(resolve(root, path)),
     read: (path) => readFileSync(resolve(root, path)),
+    oids(paths) {
+      const missing = paths.filter((path) => !known.has(path));
+      gitCleanObjectIds(root, missing).forEach((id, index) => known.set(missing[index], id));
+      return paths.map((path) => known.get(path));
+    },
     contents(hub, path) {
       const absolute = resolve(root, hub, path);
       if (!existsSync(absolute)) return [];
@@ -106,9 +156,12 @@ function blobSnapshot(root, entries) {
     }
   }
   const byPath = new Map(entries.map((entry) => [entry.path, blobs.get(entry.sha)]));
+  // An index or tree blob is already the clean object, so its id is the clean-object digest input.
+  const shaByPath = new Map(entries.map((entry) => [entry.path, entry.sha]));
   const files = [...byPath.keys()];
   return {
     files, tracked: files, exists: (path) => byPath.has(path), read: (path) => byPath.get(path),
+    oids: (paths) => paths.map((path) => shaByPath.get(path)),
     contents(hub, path) {
       if (byPath.has(`${hub}/${path}`)) return [`${hub}/${path}`];
       const prefix = `${hub}/${path}/`;
@@ -208,9 +261,10 @@ function deadSourceErrors(snap, hub, domain, inputs) {
 }
 // A domain with no path-only entry hashes exactly the per-file records hashPaths hashes. Each
 // path-only entry then appends an empty path field, the entry, and its names, each NUL-terminated.
-function sourceDigest(inputs, read) {
+// Under either digest rule a path-only entry hashes names alone, so no file content reaches it.
+function sourceDigest(inputs, input) {
   const hash = createHash('sha256');
-  hashFiles(hash, inputs.sources, read);
+  hashFiles(hash, inputs.sources, input);
   for (const { entry, names } of inputs.paths) {
     hash.update('\0'); hash.update(entry); hash.update('\0');
     for (const name of names) { hash.update(name); hash.update('\0'); }
@@ -234,9 +288,18 @@ const contentReader = (snap, hub, domain) => {
   const stamped = `${hub}/${domain.path}/MANIFEST.json`;
   return domain.id === 'atlas' ? (path) => (path === stamped ? withoutAtlasStamps(snap.read(path)) : snap.read(path)) : snap.read;
 };
-const digestsOf = (snap, root, hub, domain, inputs) => ({
-  sourceDigest: sourceDigest(inputs, snap.read), contentDigest: hashPaths(root, inputs.contents, contentReader(snap, hub, domain)),
-});
+// The clean-object form of the same rule: the stamped file's id is that of its stamp-free bytes.
+const contentOids = (snap, root, hub, domain) => {
+  const stamped = `${hub}/${domain.path}/MANIFEST.json`;
+  if (domain.id !== 'atlas') return snap.oids;
+  return (paths) => {
+    const ids = snap.oids(paths);
+    return paths.map((path, index) => (path === stamped ? cleanObjectId(root, path, withoutAtlasStamps(snap.read(path))) : ids[index]));
+  };
+};
+const digestsOf = (snap, root, hub, domain, inputs, rule) => (rule === CLEAN_RULE
+  ? { sourceDigest: sourceDigest(inputs, { oids: snap.oids }), contentDigest: hashInput(inputs.contents, { oids: contentOids(snap, root, hub, domain) }) }
+  : { sourceDigest: sourceDigest(inputs, { read: snap.read }), contentDigest: hashInput(inputs.contents, { read: contentReader(snap, hub, domain) }) });
 // The digest files a snapshot holds: `held` maps `<id>.<kind>` to every digest found for it, so a
 // missing or duplicate file shows as a count other than one. A name that does not parse, a file for a
 // domain the manifest does not list, or content that differs from the name is a structural error.
@@ -398,8 +461,11 @@ function inspect(root, manifest, hub, snap) {
   const tracked = snap.tracked;
   const topKeys = TOP_KEYS[manifest.version] || TOP_KEYS_V1;
   const storeKey = manifest.version === 2 || manifest.version === 3;
-  for (const key of Object.keys(manifest)) if (!topKeys.has(key) && !(storeKey && key === 'digestStore')) errors.push(`manifest has unknown key ${key}`);
+  for (const key of Object.keys(manifest)) if (!topKeys.has(key) && key !== 'digestRule' && !(storeKey && key === 'digestStore')) errors.push(`manifest has unknown key ${key}`);
   if (storeKey && 'digestStore' in manifest && manifest.digestStore !== 'files') errors.push('digestStore must be "files" when present');
+  // An unknown rule is a structural error, so sync and migrate refuse. The digests below then use the default rule.
+  const rule = digestRuleOf(manifest) ?? RAW_RULE;
+  if (!digestRuleOf(manifest)) errors.push(`digestRule must be ${DIGEST_RULES.map((name) => `"${name}"`).join(' or ')} when present`);
   for (const key of topKeys) if (!(key in manifest)) errors.push(`manifest is missing ${key}`);
   if (![1, 2, 3].includes(manifest.version) || !safeRelative(hub) || !Array.isArray(manifest.domains)) errors.push('manifest must use version 1, 2, or 3, a safe hub, and a domains array');
   const claimedStandard = standardVersion(root, hub); const minStandard = MIN_STANDARD[manifest.version];
@@ -426,7 +492,7 @@ function inspect(root, manifest, hub, snap) {
     if (validSources && !inputs.sources.length && !inputs.paths.some(({ names }) => names.length)) errors.push(`${domain.id} source patterns match no repository files`);
     if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));
     if (!inputs.contents.length) errors.push(`${domain.id} target is missing or empty: ${domain.path}`);
-    const { sourceDigest: expectedSource, contentDigest: expectedContent } = digestsOf(snap, root, hub, domain, inputs);
+    const { sourceDigest: expectedSource, contentDigest: expectedContent } = digestsOf(snap, root, hub, domain, inputs, rule);
     const held = heldDigests(domain, stored);
     if (stored) for (const key of Object.values(DIGEST_KEYS)) if (key in domain) errors.push(`${domain.id} must not carry ${key} when digestStore is files`);
     if (held.sourceDigest !== expectedSource) errors.push(`${domain.id} source digest is stale`);
@@ -459,12 +525,14 @@ function attestedIds(root, revs, relative, hub, candidates) {
     const byId = new Map((there?.hub === hub && Array.isArray(there.domains) ? there.domains : []).map((entry) => [entry?.id, entry]));
     // At a files-mode rev the held digests are its digest files. Any structural error there means nothing is attested.
     const stored = there && usesFiles(there) ? storedDigests(snap, hub, there) : null;
+    // A rev is judged under the digest rule its own manifest selects. A rule it does not name validly attests nothing.
+    const rule = digestRuleOf(there);
     attested = new Set(candidates.filter((domain) => {
       const entry = byId.get(domain.id);
-      if (stored?.errors.length || !attested.has(domain.id) || !entry || entry.path !== domain.path || !Array.isArray(entry.sources)
+      if (!rule || stored?.errors.length || !attested.has(domain.id) || !entry || entry.path !== domain.path || !Array.isArray(entry.sources)
         || !entry.sources.every((pattern) => typeof pattern === 'string' && pattern)
         || JSON.stringify(entry.sources) !== JSON.stringify(domain.sources)) return false;
-      const digests = digestsOf(snap, root, hub, entry, domainInputs(snap, hub, entry));
+      const digests = digestsOf(snap, root, hub, entry, domainInputs(snap, hub, entry), rule);
       const held = heldDigests(entry, stored);
       return held.sourceDigest === digests.sourceDigest && held.contentDigest === digests.contentDigest;
     }).map((domain) => domain.id));
@@ -610,7 +678,7 @@ if (isEntry) {
     if (usesFiles(manifest)) die('documentation manifest already uses digestStore files');
     for (const domain of manifest.domains) for (const [kind, key] of Object.entries(DIGEST_KEYS)) writeDigest(root, hub, domain.id, kind, domain._computed[key]);
     const { version, hub: manifestHub, ...rest } = manifest;
-    const domains = manifest.domains.map(({ sourceDigest, contentDigest, _computed, ...domain }) => domain);
+    const domains = manifest.domains.map(({ sourceDigest: _source, contentDigest: _content, _computed, ...domain }) => domain);
     atomicWrite(path, `${JSON.stringify({ version, hub: manifestHub, digestStore: 'files', ...rest, domains }, null, 2)}\n`);
     console.log(`ok documentation manifest migrated to digestStore files (${domains.length} domains)`);
   } else if (command === 'sync') {

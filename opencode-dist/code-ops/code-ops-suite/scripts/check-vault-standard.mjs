@@ -262,6 +262,8 @@ const generatedRecords = new Set();
 // Hub-relative folders of the manifest record collections whose root sits inside this hub.
 const recordRoots = new Set();
 let docsManifestVersion = null;
+// The parsed manifest, kept for the digest rule rule 15 follows.
+let docsManifestTop = null;
 // Manifest v3 declares draft statuses in `drafts.statuses`, which replaces the profile prose.
 let manifestStatuses = null;
 let maxAgeDays = null;
@@ -269,6 +271,7 @@ const docsManifestPath = join(vault, '98 System', 'DOCS_MANIFEST.json');
 if (existsSync(docsManifestPath)) {
   try {
     const docsManifest = JSON.parse(readFileSync(docsManifestPath, 'utf8'));
+    docsManifestTop = docsManifest;
     docsManifestVersion = docsManifest.version;
     if (![1, 2, 3].includes(docsManifest.version) || docsManifest.hub !== basename(vault) || !Array.isArray(docsManifest.domains)) {
       fail('98 System/DOCS_MANIFEST.json does not declare this vault as its version 1, 2, or 3 hub');
@@ -540,11 +543,14 @@ if (draftRules) for (const { path, text, fm } of checked) {
 
 // Rule 15's digest is docs-manifest.mjs's own, imported only when a page needs it.
 async function pageDigest(path, patterns) {
-  const { repoFiles, matchSources, hashPaths } = await import('./docs-manifest.mjs');
+  const { repoFiles, matchSources, digestPaths, digestRuleOf } = await import('./docs-manifest.mjs');
+  // A page digest follows the manifest's digest rule, as a domain digest does. A rule the manifest does not name validly throws.
+  const rule = digestRuleOf(docsManifestTop);
+  if (!rule) throw new Error('98 System/DOCS_MANIFEST.json digestRule names no known digest rule');
   const root = dirname(vault);
   const self = `${basename(vault)}/${path}`;
   const paths = matchSources(repoFiles(root), patterns, (file) => file === self);
-  return { count: paths.length, digest: paths.length ? hashPaths(root, paths) : null };
+  return { count: paths.length, digest: paths.length ? digestPaths(root, paths, rule) : null };
 }
 if (draftRules && mode === 'check') for (const page of sourcePages) {
   let found;
