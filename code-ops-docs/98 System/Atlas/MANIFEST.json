@@ -8,8 +8,8 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "614cd3ac1fdb6c4a9f4d86f170f171779147e60b",
-      "verifiedDigest": "7f8ae74f23941017b5b12838e0c061eaa7089d1eaca0d036b2633212e6f13487",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "8247ad9c22338e8379d639216ca70f610b3dd064f689588c5244819bd3e9aa0a",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -450,12 +450,12 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "614cd3ac1fdb6c4a9f4d86f170f171779147e60b",
-      "verifiedDigest": "c8667496a5f4b581fd2b22733bbb491dea72e0d0e619ba15abd8bbc4f0762010",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "407cfb9f920332cb6646ffb156af835c05e9afd593f909c3220dab83f2242f94",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 209,
+          "line": 210,
           "anchor": "function sourceEntries(entries) {"
         },
         {
@@ -465,7 +465,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 529,
+          "line": 539,
           "anchor": "const rule = digestRuleOf(there);"
         },
         {
@@ -475,32 +475,37 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 251,
+          "line": 261,
           "anchor": "function deadSourceErrors(snap, hub, domain, inputs) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 493,
+          "line": 503,
           "anchor": "if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 744,
+          "line": 120,
+          "anchor": "function workingSnapshot(root) {"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 755,
           "anchor": "const planDomain = (domain) => {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 182,
+          "line": 183,
           "anchor": "function indexSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 576,
+          "line": 587,
           "anchor": "export function runRetentionTier(path, mtimeMs, nowMs = Date.now()) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 279,
+          "line": 289,
           "anchor": "const ATLAS_STAMP_FIELDS = new Set(['verifiedAt', 'verifiedDigest', 'claims']);"
         },
         {
@@ -555,7 +560,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 355,
+          "line": 365,
           "anchor": "// Manifest v3 profile blocks. This function validates their shape. Only"
         },
         {
@@ -580,7 +585,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 504,
+          "line": 514,
           "anchor": ".filter((collection) => collection && typeof collection === 'object' && !Array.i"
         },
         {
@@ -595,22 +600,22 @@
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 571,
+          "line": 572,
           "anchor": "for (const [status, entries] of groups) {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 607,
+          "line": 608,
           "anchor": "if (docsManifestVersion !== 3) { console.log('(vault) render skipped: DOCS_MANIF"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 614,
+          "line": 615,
           "anchor": "const { readRunIndex, renderRunIndex } = await import('./docs-manifest.mjs');"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 622,
+          "line": 623,
           "anchor": "if (mode === 'stamp') {"
         },
         {
@@ -1286,8 +1291,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "614cd3ac1fdb6c4a9f4d86f170f171779147e60b",
-      "verifiedDigest": "24c354a00e48b62895f77aedc3e0679c168bbeacbac5e62a09418a784291beb9",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "75da620aeceac35a58548cfeabbcdf4c01eb98108e635511003cf1777273f9fa",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1316,7 +1321,7 @@
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 998,
+          "line": 1062,
           "anchor": "). One commit is cloned twice, once with LF and once with CRLF working"
         },
         {
@@ -1331,13 +1336,18 @@
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 840,
+          "line": 896,
           "anchor": "// Pinned digest: a domain that uses no exclusion or path-only entry hashes the"
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 846,
+          "line": 902,
           "anchor": "// Scope precision: per-entry dead checks, exclusions"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 840,
+          "anchor": "still lists a tracked file that is gone from disk while"
         },
         {
           "file": "evals/vault-standard/run.mjs",
@@ -1827,8 +1837,8 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "614cd3ac1fdb6c4a9f4d86f170f171779147e60b",
-      "verifiedDigest": "8fefbbffc7f511022646691bfa7da418092eaaaef52be2db4f940ca93d8a1dea",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "c204c207d86b8be7c81b2d74ecf2a54b83877befa1aec92791abbf6ee738f136",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -2094,8 +2104,8 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "614cd3ac1fdb6c4a9f4d86f170f171779147e60b",
-      "verifiedDigest": "4bee0e0cdddadeff2a3588533272b9c01a896ac4e951d21f5d77b0c1b64865aa",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "693ec82c8e875614fbbde8e518b090edfb3258119446e56a71a029d5b81b659d",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",

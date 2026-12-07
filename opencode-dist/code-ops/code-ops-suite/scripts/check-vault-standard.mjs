@@ -549,7 +549,8 @@ async function pageDigest(path, patterns) {
   if (!rule) throw new Error('98 System/DOCS_MANIFEST.json digestRule names no known digest rule');
   const root = dirname(vault);
   const self = `${basename(vault)}/${path}`;
-  const paths = matchSources(repoFiles(root), patterns, (file) => file === self);
+  // The git file list keeps a tracked file deleted on disk until the deletion is staged.
+  const paths = matchSources(repoFiles(root), patterns, (file) => file === self || !existsSync(resolve(root, file)));
   return { count: paths.length, digest: paths.length ? digestPaths(root, paths, rule) : null };
 }
 if (draftRules && mode === 'check') for (const page of sourcePages) {

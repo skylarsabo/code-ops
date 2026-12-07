@@ -113,7 +113,9 @@ export const matchSources = (files, patterns, skip = () => false) =>
 // A snapshot is where digest inputs come from: the working tree (the default), the index
 // (--index, the bytes a commit takes), or a commit tree (--attested). It lists the files, reads
 // a path's bytes, and resolves a domain's page or folder. The working-tree snapshot keeps the
-// historical behavior: `files` is `ls-files -co`, so untracked files count.
+// historical behavior: `files` is `ls-files -co`, so untracked files count. That listing also keeps
+// a tracked file deleted on disk until the deletion is staged, so every digest input passes
+// `exists` first: a deleted file drops out and the digest goes stale, and no read fails.
 const BLOB_BUFFER = 1024 * 1024 * 1024;
 function workingSnapshot(root) {
   const files = repoFiles(root);
@@ -121,7 +123,6 @@ function workingSnapshot(root) {
   const known = new Map();
   return {
     files, tracked: gitPaths(root, ['ls-files', '-z']),
-    // `files` is `ls-files -co`, so it still lists a file deleted on disk and not yet staged.
     exists: (path) => existsSync(resolve(root, path)),
     read: (path) => readFileSync(resolve(root, path)),
     oids(paths) {
@@ -134,7 +135,7 @@ function workingSnapshot(root) {
       if (!existsSync(absolute)) return [];
       if (statSync(absolute).isFile()) return [`${hub}/${path}`];
       const prefix = `${hub}/${path}/`;
-      return files.filter((entry) => entry.startsWith(prefix));
+      return files.filter((entry) => entry.startsWith(prefix) && existsSync(resolve(root, entry)));
     },
   };
 }
@@ -239,21 +240,30 @@ const excluded = (exclusions, file) => exclusions.some((glob) => pathMatchesGlob
 // path-only entry, plus the domain's own page or folder.
 function domainInputs(snap, hub, domain) {
   const { includes, exclusions, pathOnly } = sourceEntries(domain.sources);
-  const matched = matchSources(snap.files, includes, (file) => file.startsWith(`${hub}/`));
+  const matched = matchSources(snap.files, includes, (file) => file.startsWith(`${hub}/`) || !snap.exists(file));
   return {
     sources: exclusions.length ? matched.filter((file) => !excluded(exclusions, file)) : matched,
     paths: pathOnly.map((spec) => ({ ...spec, names: pathNames(snap, hub, spec) })),
     contents: snap.contents(hub, domain.path),
   };
 }
+// Whether a path belongs to a domain by name alone: an include match outside the hub that no
+// exclusion removes, or the domain's page or a path under its folder. It holds for a file that is
+// gone, which `domainInputs` no longer lists, so a deletion still puts its domain in scope.
+function domainTouches(hub, domain) {
+  const { includes, exclusions } = sourceEntries(domain.sources);
+  const content = `${hub}/${domain.path}`;
+  return (file) => file === content || file.startsWith(`${content}/`)
+    || (!file.startsWith(`${hub}/`) && includes.some((pattern) => pathMatchesGlob(pattern, file)) && !excluded(exclusions, file));
+}
 // One error per source entry that selects nothing: an include that matches no file outside the hub,
 // an exclusion that removes no included file, or a path-only entry that yields no name.
 function deadSourceErrors(snap, hub, domain, inputs) {
   const { includes, exclusions } = sourceEntries(domain.sources);
   const candidates = snap.files.filter((file) => !file.startsWith(`${hub}/`));
-  const matched = exclusions.length ? matchSources(candidates, includes) : [];
+  const matched = exclusions.length ? matchSources(candidates, includes, (file) => !snap.exists(file)) : [];
   const dead = [
-    ...includes.filter((pattern) => !candidates.some((file) => pathMatchesGlob(pattern, file))),
+    ...includes.filter((pattern) => !candidates.some((file) => pathMatchesGlob(pattern, file) && snap.exists(file))),
     ...exclusions.filter((glob) => !matched.some((file) => pathMatchesGlob(glob, file))).map((glob) => `!${glob}`),
     ...inputs.paths.filter(({ names }) => !names.length).map(({ entry }) => entry),
   ];
@@ -542,9 +552,10 @@ function attestedIds(root, revs, relative, hub, candidates) {
 // A plain sync hashes the working tree, but a commit takes the index. Paths that differ between
 // the two are named so the author can stage them or pass --index. This warns and never refuses:
 // the remedy for an atlas stamp is itself an unstaged edit inside a domain.
-function unstagedInputs(root, inputs) {
+function unstagedInputs(root, hub, domains) {
   const dirty = new Set([...gitPaths(root, ['diff', '--name-only', '-z', '--']), ...gitPaths(root, ['ls-files', '--others', '--exclude-standard', '-z'])]);
-  return [...new Set(inputs.flatMap(({ sources, contents }) => [...sources, ...contents]))].filter((file) => dirty.has(file)).sort();
+  const touches = domains.map((domain) => domainTouches(hub, domain));
+  return [...dirty].filter((file) => touches.some((touch) => touch(file))).sort();
 }
 function parseRevs(root, value) {
   const revs = value.split(',');
@@ -701,10 +712,10 @@ if (isEntry) {
       const next = domain._computed;
       delete domain._computed;
       const inputs = domainInputs(snap, hub, domain);
-      // A path under a path-only prefix counts even when the file is gone: a deletion changes the names.
+      // A changed path counts even when the file is gone: a deletion changes the digest inputs and,
+      // under a path-only prefix, the names.
       const inBaseScope = changed === null
-        || inputs.sources.some((entry) => changed.has(entry))
-        || inputs.contents.some((entry) => changed.has(entry))
+        || [...changed].some(domainTouches(hub, domain))
         || inputs.paths.some(({ prefix }) => [...changed].some((path) => depthBelow(prefix, path)));
       const drifted = next.held.sourceDigest !== next.sourceDigest
         || next.held.contentDigest !== next.contentDigest;
@@ -720,7 +731,7 @@ if (isEntry) {
     }
     const stale = wanted.filter((entry) => !stamps.includes(entry)).map((entry) => entry.domain.id);
     if (!f['--index'] && stamps.length) {
-      const unstaged = unstagedInputs(root, stamps.map((entry) => entry.inputs));
+      const unstaged = unstagedInputs(root, hub, stamps.map((entry) => entry.domain));
       if (unstaged.length) console.error(`warn ${unstaged.length} unstaged path(s) fed these digests (${unstaged.slice(0, 3).join(', ')}${unstaged.length > 3 ? ', ...' : ''}); a commit takes the staged bytes, so stage them first or pass --index`);
     }
     if (!filesMode) atomicWrite(path, `${JSON.stringify(manifest, null, 2)}\n`);

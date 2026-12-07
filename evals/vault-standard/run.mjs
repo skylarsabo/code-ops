@@ -11,7 +11,7 @@
 //   node evals/vault-standard/run.mjs   (exit 0 = pass)
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -404,6 +404,23 @@ run(src.vault, '--stamp', '10 Design/Synth.md');
 expect(run(src.vault).status === 0 && digestOf(src.vault) !== firstDigest, 're-stamping after a source change must pass with a new digest');
 writeFileSync(join(src.root, 'src', 'c.txt'), 'a new matching file\n');
 expect(run(src.vault).status === 1, 'a new file matching the globs must stale the page');
+// A tracked source deleted on disk, with the deletion unstaged, is still in the git file list. It
+// must read as a changed source, and --stamp must record the digest of the files that remain.
+const gone = repoVault(sourced('sources: src/**\n'));
+run(gone.vault, '--render');
+gitIn(gone.root, ['add', '-A']);
+gitIn(gone.root, ['-c', 'user.email=eval@example.com', '-c', 'user.name=Eval', 'commit', '-qm', 'base']);
+run(gone.vault, '--stamp', '10 Design/Synth.md');
+const goneBase = run(gone.vault);
+rmSync(join(gone.root, 'src', 'b.txt'));
+const goneCheck = run(gone.vault);
+expect(goneBase.status === 0 && goneCheck.status === 1 && sees(goneCheck, /Synth\.md: a source changed after its recorded sourceDigest/) && !sees(goneCheck, /cannot compute|ENOENT/),
+  `a deleted tracked source must stale the page, got ${goneBase.status} then ${goneCheck.status}:\n${goneCheck.out}`);
+const goneStamp = run(gone.vault, '--stamp', '10 Design/Synth.md');
+expect(goneStamp.status === 0 && run(gone.vault).status === 0, `--stamp after a source deletion must pass check, got ${goneStamp.status}:\n${goneStamp.out}`);
+rmSync(join(gone.root, 'src', 'a.txt'));
+const goneAll = run(gone.vault);
+expect(goneAll.status === 1 && sees(goneAll, /match no repository files/) && !sees(goneAll, /cannot compute|ENOENT/), `sources that are all deleted must match nothing, got ${goneAll.status}:\n${goneAll.out}`);
 // Flow, comma, and block list spellings all read the same patterns.
 for (const [label, extra] of [['flow list', 'sources: [src/a.txt, src/b.txt]\n'], ['comma list', 'sources: src/a.txt, src/b.txt\n'], ['block list', 'sources:\n  - src/a.txt\n  - src/b.txt\n']]) {
   const repo = repoVault(sourced(extra));
