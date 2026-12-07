@@ -8,8 +8,8 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "ebbb4c0443f721fb50a53c0ae2d5e7ca33486237",
-      "verifiedDigest": "edfe9dcb4584d21cd2ec7bbd4c253ca9cfea6ff50618efb95ee273c77a5e58bf",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "8247ad9c22338e8379d639216ca70f610b3dd064f689588c5244819bd3e9aa0a",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -450,48 +450,63 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "ebbb4c0443f721fb50a53c0ae2d5e7ca33486237",
-      "verifiedDigest": "4258556590365c63f6b0e51bebf7fc98a3053ce263eecd7e39c1c921b15e9cdf",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "407cfb9f920332cb6646ffb156af835c05e9afd593f909c3220dab83f2242f94",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 157,
+          "line": 210,
           "anchor": "function sourceEntries(entries) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 199,
-          "anchor": "no longer lists, so a deletion still puts its domain in scope."
+          "line": 62,
+          "anchor": "export const DIGEST_RULES = Object.freeze(['raw-bytes-v1', 'git-clean-object-v1'"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 428,
-          "anchor": "if (domain.status === 'not-applicable' && (!domain.evidence || domain.evidence.l"
+          "line": 539,
+          "anchor": "const rule = digestRuleOf(there);"
+        },
+        {
+          "file": "scripts/check-vault-standard.mjs",
+          "line": 548,
+          "anchor": "const rule = digestRuleOf(docsManifestTop);"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 77,
+          "line": 261,
+          "anchor": "function deadSourceErrors(snap, hub, domain, inputs) {"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 503,
+          "anchor": "if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 120,
           "anchor": "function workingSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 677,
-          "anchor": "documentation manifest invalid:\\n${structuralErrors.map((error) =>"
+          "line": 755,
+          "anchor": "const planDomain = (domain) => {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 130,
+          "line": 183,
           "anchor": "function indexSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 509,
-          "anchor": "const dayOf = (ms) => Math.floor(ms / MS_PER_DAY);"
+          "line": 587,
+          "anchor": "export function runRetentionTier(path, mtimeMs, nowMs = Date.now()) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 226,
-          "anchor": "for (const name of names) { hash.update(name); hash.update('\\0'); }"
+          "line": 289,
+          "anchor": "const ATLAS_STAMP_FIELDS = new Set(['verifiedAt', 'verifiedDigest', 'claims']);"
         },
         {
           "file": "scripts/lint-plugins.mjs",
@@ -545,8 +560,8 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 293,
-          "anchor": "function standardVersion(root, hub) {"
+          "line": 365,
+          "anchor": "// Manifest v3 profile blocks. This function validates their shape. Only"
         },
         {
           "file": "scripts/docs-manifest.mjs",
@@ -555,7 +570,7 @@
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 284,
+          "line": 287,
           "anchor": "// bytes, which are immutable and hash-chained, so they cannot gain note frontma"
         },
         {
@@ -570,42 +585,42 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 439,
-          "anchor": "const { sourceDigest: expectedSource, contentDigest: expectedContent } = digests"
+          "line": 514,
+          "anchor": ".filter((collection) => collection && typeof collection === 'object' && !Array.i"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 321,
+          "line": 324,
           "anchor": "else if (v < MIN_STANDARD_VERSION)"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 416,
+          "line": 419,
           "anchor": "checked.push({ path: notePath, text, fm });"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 566,
+          "line": 572,
           "anchor": "for (const [status, entries] of groups) {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 602,
+          "line": 608,
           "anchor": "if (docsManifestVersion !== 3) { console.log('(vault) render skipped: DOCS_MANIF"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 609,
+          "line": 615,
           "anchor": "const { readRunIndex, renderRunIndex } = await import('./docs-manifest.mjs');"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 617,
+          "line": 623,
           "anchor": "if (mode === 'stamp') {"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
-          "line": 452,
+          "line": 455,
           "anchor": "function checkRegister() {"
         },
         {
@@ -1276,8 +1291,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "ebbb4c0443f721fb50a53c0ae2d5e7ca33486237",
-      "verifiedDigest": "2864e619bb0d22bee00d5aaa156ccae914787c9855446334d48fca2bdcb764e6",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "75da620aeceac35a58548cfeabbcdf4c01eb98108e635511003cf1777273f9fa",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1306,6 +1321,11 @@
         },
         {
           "file": "evals/docs-manifest/run.mjs",
+          "line": 1062,
+          "anchor": "). One commit is cloned twice, once with LF and once with CRLF working"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
           "line": 162,
           "anchor": "writeFileSync(standardPath, '---\\nstandard-version: 5\\n---\\n\\n# Standard\\n');"
         },
@@ -1316,18 +1336,18 @@
         },
         {
           "file": "evals/docs-manifest/run.mjs",
-          "line": 888,
-          "anchor": "check('deleted content: sync --base restamps cleanly and check then passes', r.s"
-        },
-        {
-          "file": "evals/docs-manifest/run.mjs",
-          "line": 894,
-          "anchor": "}"
-        },
-        {
-          "file": "evals/docs-manifest/run.mjs",
           "line": 896,
           "anchor": "// Pinned digest: a domain that uses no exclusion or path-only entry hashes the"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 902,
+          "anchor": "// Scope precision: per-entry dead checks, exclusions"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 840,
+          "anchor": "still lists a tracked file that is gone from disk while"
         },
         {
           "file": "evals/vault-standard/run.mjs",
@@ -1817,8 +1837,8 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "ebbb4c0443f721fb50a53c0ae2d5e7ca33486237",
-      "verifiedDigest": "2b11aebd3d7eade7b5bccedb671e61975de123d807bf5a9b5d08794fcbf0ea84",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "c204c207d86b8be7c81b2d74ecf2a54b83877befa1aec92791abbf6ee738f136",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -2084,28 +2104,33 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "ebbb4c0443f721fb50a53c0ae2d5e7ca33486237",
-      "verifiedDigest": "b00b0e20901d509be414305894696def742e3e46caa0b27f7f7a0a17e3ec914e",
+      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
+      "verifiedDigest": "693ec82c8e875614fbbde8e518b090edfb3258119446e56a71a029d5b81b659d",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 70,
+          "line": 72,
           "anchor": "The register holds rules, not evidence. Four clauses bind it:"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 77,
+          "line": 79,
           "anchor": "record carries a key, and other record kinds do not. An amendment carries the ke"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 125,
+          "line": 127,
           "anchor": "curation event. Every record keeps its bytes and its path relative to the root."
         },
         {
           "file": "code-ops-docs/Standard.md",
           "line": 53,
           "anchor": ". The forms change no manifest version, and a domain that uses neither new form"
+        },
+        {
+          "file": "code-ops-docs/Standard.md",
+          "line": 57,
+          "anchor": "judges each named commit under the rule of that commit's manifest. An object ID"
         },
         {
           "file": "scripts/check-vault-standard.mjs",

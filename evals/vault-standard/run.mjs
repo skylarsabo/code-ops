@@ -431,6 +431,37 @@ for (const [label, extra] of [['flow list', 'sources: [src/a.txt, src/b.txt]\n']
   const after = run(repo.vault);
   expect(stampedList.status === 0 && passes && after.status === 1 && sees(after, /a source changed/), `${label} sources must stamp, pass, then stale on a change, got ${stampedList.out}${after.out}`);
 }
+// A page digest follows the manifest's `digestRule`. Under git-clean-object-v1 a CRLF copy of a
+// source keeps the digest, under the default rule it does not, and an unknown rule fails closed.
+{
+  const ruled = repoVault(sourced('sources: src/**\n'));
+  const manifestFile = join(ruled.vault, '98 System', 'DOCS_MANIFEST.json');
+  const setRule = (rule) => { const m = JSON.parse(readFileSync(manifestFile, 'utf8')); m.digestRule = rule; writeFileSync(manifestFile, `${JSON.stringify(m, null, 2)}\n`); };
+  writeFileSync(join(ruled.root, '.gitattributes'), '* text=auto\n');
+  run(ruled.vault, '--render');
+  run(ruled.vault, '--stamp', '10 Design/Synth.md');
+  const rawDigest = digestOf(ruled.vault);
+  setRule('raw-bytes-v1');
+  expect(run(ruled.vault).status === 0, 'naming the default digest rule must keep a stamped page fresh');
+  writeFileSync(join(ruled.root, 'src', 'a.txt'), 'one\r\n');
+  expect(run(ruled.vault).status === 1, 'under the default rule a CRLF copy of a source must stale the page');
+  writeFileSync(join(ruled.root, 'src', 'a.txt'), 'one\n');
+  setRule('git-clean-object-v1');
+  const switched = run(ruled.vault);
+  expect(switched.status === 1 && sees(switched, /a source changed after its recorded sourceDigest/), `a digest stamped under another rule must read stale, got ${switched.status}:\n${switched.out}`);
+  const restamped = run(ruled.vault, '--stamp', '10 Design/Synth.md');
+  expect(restamped.status === 0 && digestOf(ruled.vault) !== rawDigest && run(ruled.vault).status === 0, `--stamp must record the clean-object digest, got ${restamped.status}:\n${restamped.out}`);
+  writeFileSync(join(ruled.root, 'src', 'a.txt'), 'one\r\n');
+  expect(run(ruled.vault).status === 0, 'under git-clean-object-v1 a CRLF copy of a source must keep the page fresh');
+  writeFileSync(join(ruled.root, 'src', 'a.txt'), 'one, edited\r\n');
+  expect(run(ruled.vault).status === 1, 'under git-clean-object-v1 a content edit must stale the page');
+  writeFileSync(join(ruled.root, 'src', 'a.txt'), 'one\n');
+  setRule('sha1');
+  const unknownRule = run(ruled.vault);
+  expect(unknownRule.status === 1 && sees(unknownRule, /cannot compute the sources digest: .*digestRule names no known digest rule/), `an unknown digest rule must fail closed, got ${unknownRule.status}:\n${unknownRule.out}`);
+  const unknownStamp = run(ruled.vault, '--stamp', '10 Design/Synth.md');
+  expect(unknownStamp.status === 1, `--stamp under an unknown digest rule must refuse, got ${unknownStamp.status}`);
+}
 const wrongDigest = repoVault(sourced(`sources: src/**\nsourceDigest: ${'0'.repeat(64)}\n`));
 run(wrongDigest.vault, '--render');
 expect(run(wrongDigest.vault).status === 1, 'a wrong recorded digest must fail');
