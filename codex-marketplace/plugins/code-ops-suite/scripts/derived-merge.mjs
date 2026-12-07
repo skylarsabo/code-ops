@@ -62,6 +62,28 @@
 // merges or conflicts as git would without the driver: a changed field other than a version, an
 // entry set that differs, a version that is not x.y.z or went below the base, or a side not written
 // as 2-space JSON with a trailing newline. The driver never guesses.
+//
+// ATLAS: two branches that each stamp atlas sections collide in `<hub>/98 System/Atlas/MANIFEST.json`.
+// The `atlas` group merges the parsed file three-way, with no generator and no hook. Sections match by
+// `slug`. Every field other than a stamp is authored: `slug`, `file`, `scope`, the top-level keys, and
+// the set and order of sections. A field one side changed takes that side, and a field both sides
+// changed alike keeps it. A field both sides changed differently is a conflict. So is a section that
+// one side removed and the other changed, and a section both sides added with different content.
+// The stamp is `verifiedAt`, `verifiedDigest`, and `claims`, and it moves as one unit per section:
+//   - neither side stamped the section: keep the base stamp.
+//   - one side stamped it and the other side changed neither its `scope` nor its `file`: take that stamp.
+//   - both sides gave it the same stamp and neither side changed its `scope` or `file`: keep that stamp.
+//   - both sides stamped it differently, or one side stamped it and the other changed its `scope` or
+//     `file`: reset it to `verifiedAt: "unverified"`, with no `verifiedDigest` and no `claims`.
+// A stamp records that a person re-read the prose in `file` against the code in `scope`. Nobody read
+// two different stamps together, or a stamp against a changed scope or prose file, so the driver keeps
+// neither and never computes a digest. The same stamp on both sides is one re-read that a stacked or
+// squashed branch carries twice, so keeping it picks no side. The reset section
+// reads STALE in `atlas-check.mjs check --gate`, and a person re-reads it and stamps it. `claims` go
+// with the reset because `stamp` rewrites them from the prose and `add` writes none, so they hold no
+// authored text. The merged file keeps the layout `atlas-check.mjs` writes. A side that is not valid
+// JSON in that layout, or an authored conflict, leaves the file conflicted even where its lines would
+// merge as text, because a text merge could keep a stamp nobody gave or join two scope edits.
 // It runs only in a local checkout. CI and web-UI merges never load it and stay as they are.
 
 import { spawnSync } from 'node:child_process';
@@ -81,8 +103,9 @@ const DIGEST = /("(?:sourceDigest|contentDigest)"\s*:\s*)"[^"]*"/g;
 // Each group names the paths it owns, the generators that rebuild them in order, and the pathspecs
 // the hook stages afterwards. `normalize` blanks the volatile stamps before the text merge, so only
 // authored changes can conflict. The order is the order of regeneration: the manifest digests the
-// other groups' output, so it runs last. The atlas manifest has no group on purpose. Its stamps
-// record that a person re-read the prose.
+// other groups' output, so it runs last. A group with `resolve` and no tools merges inside the driver
+// alone. `failClosed` keeps a refused file conflicted even when its lines merge as text: the atlas
+// manifest, whose stamps record that a person re-read the prose.
 export const GROUPS = [
   { id: 'vendored', match: (p) => /^plugins\/[^/]+\/scripts\//.test(p), attributes: ['plugins/*/scripts/**'], tools: [['sync-vendored.mjs']] },
   {
@@ -98,6 +121,15 @@ export const GROUPS = [
     attributes: ['.claude-plugin/marketplace.json', 'plugins/*/.claude-plugin/plugin.json'],
     tools: [],
     resolve: mergeVersions,
+  },
+  {
+    id: 'atlas',
+    match: (p) => /(^|\/)98 System\/Atlas\/MANIFEST\.json$/.test(p),
+    // Quoted because the path holds a space. The hub folder name differs per repository.
+    attributes: ['"**/98 System/Atlas/MANIFEST.json"'],
+    tools: [],
+    resolve: mergeAtlas,
+    failClosed: true,
   },
   {
     id: 'docs-manifest',
@@ -253,6 +285,110 @@ function mergeVersions(base, ours, theirs, path) {
   return true;
 }
 
+// The never-stamped placeholder, UNVERIFIED in atlas-check.mjs.
+const UNVERIFIED = 'unverified';
+const STAMP_FIELDS = ['verifiedAt', 'verifiedDigest', 'claims'];
+const CONFLICT = Symbol('conflict');
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Three-way merge of one value. A side that left the base alone yields to the other; undefined is absent.
+const pick = (base, ours, theirs) => (same(ours, theirs) || same(theirs, base) ? ours : same(ours, base) ? theirs : CONFLICT);
+
+// The writer of atlas-check.mjs serializeManifest, which that file does not export: the indent of the
+// first indented line (2, 4, or a tab) and its line ending. The merged file then diffs minimally on the next stamp.
+function atlasWriter(text) {
+  const lead = text.match(/^[ \t]+(?=\S)/m);
+  const indent = !lead ? 2 : lead[0].startsWith('\t') ? '\t' : lead[0].length === 4 ? 4 : 2;
+  return (doc) => {
+    const body = `${JSON.stringify(doc, null, indent)}\n`;
+    return text.includes('\r\n') ? body.replace(/\r?\n/g, '\r\n') : body;
+  };
+}
+
+// A side the merge can read: an object with a sections array of objects with unique string slugs,
+// written exactly as atlas-check.mjs writes it. A hand-formatted file is a hand edit, so it is refused.
+function atlasSide(text) {
+  let doc;
+  try { doc = JSON.parse(text); } catch { return null; }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.sections) || atlasWriter(text)(doc) !== text) return null;
+  const slugs = doc.sections.map((s) => (s && typeof s === 'object' && !Array.isArray(s) && typeof s.slug === 'string' ? s.slug : null));
+  if (slugs.includes(null) || new Set(slugs).size !== slugs.length) return null;
+  return { doc, slugs, bySlug: new Map(doc.sections.map((s) => [s.slug, s])) };
+}
+
+// Merge a section all three sides hold, or return null on an authored conflict. The result starts as
+// a copy of ours, so its key order, which the docs-manifest atlas content digest reads, stays put.
+function mergeSection(b, o, t) {
+  const merged = { ...o };
+  for (const key of new Set([...Object.keys(o), ...Object.keys(t), ...Object.keys(b)])) {
+    if (STAMP_FIELDS.includes(key)) continue;
+    const value = pick(b[key], o[key], t[key]);
+    if (value === CONFLICT) return null;
+    if (value === undefined) delete merged[key]; else merged[key] = value;
+  }
+  const stampOf = (s) => STAMP_FIELDS.map((key) => s[key]);
+  const stamped = (s) => !same(stampOf(s), stampOf(b));
+  // A stamp's claims were read from the prose in `file` against `scope`, so a change to either voids it.
+  const rescoped = (s) => !same(s.scope, b.scope) || !same(s.file, b.file);
+  // from: the side whose stamp survives, or null for a reset. A stacked or squashed branch carries one
+  // re-read on both sides as the same stamp. Resetting it would discard a real attestation, and keeping
+  // it picks no side. Two different stamps reset, because nobody read them together.
+  let from = b;
+  if (stamped(o) && stamped(t)) from = same(stampOf(o), stampOf(t)) && !rescoped(o) && !rescoped(t) ? o : null;
+  else if (stamped(o)) from = rescoped(t) ? null : o;
+  else if (stamped(t)) from = rescoped(o) ? null : t;
+  for (const key of STAMP_FIELDS) {
+    const value = from ? from[key] : key === 'verifiedAt' ? UNVERIFIED : undefined;
+    if (value === undefined) delete merged[key]; else merged[key] = value;
+  }
+  return merged;
+}
+
+// Section order merges like a field over the sections all three sides hold. The side that set the
+// order leads, and each section the other side added follows its nearest earlier neighbour there,
+// after any sections the leading side added at that point.
+function mergeOrder(b, o, t, kept) {
+  const shared = (side) => side.slugs.filter((slug) => b.bySlug.has(slug) && o.bySlug.has(slug) && t.bySlug.has(slug));
+  const lead = pick(shared(b), shared(o), shared(t));
+  if (lead === CONFLICT) return null;
+  const [first, second] = same(shared(o), lead) ? [o.slugs, t.slugs] : [t.slugs, o.slugs];
+  const order = first.filter((slug) => kept.has(slug));
+  second.forEach((slug, index) => {
+    if (!kept.has(slug) || order.includes(slug)) return;
+    const after = second.slice(0, index).reverse().find((prev) => order.includes(prev));
+    let at = after === undefined ? 0 : order.indexOf(after) + 1;
+    while (at < order.length && !second.includes(order[at])) at++;
+    order.splice(at, 0, slug);
+  });
+  return order;
+}
+
+// Write the merged atlas manifest over `ours` and return true, or return false and leave every file alone.
+function mergeAtlas(base, ours, theirs) {
+  const oursText = readFileSync(ours, 'utf8');
+  const [b, o, t] = [readFileSync(base, 'utf8'), oursText, readFileSync(theirs, 'utf8')].map(atlasSide);
+  if (!b || !o || !t) return false;
+  const merged = { ...o.doc };
+  for (const key of new Set([...Object.keys(o.doc), ...Object.keys(t.doc), ...Object.keys(b.doc)])) {
+    if (key === 'sections') continue;
+    const value = pick(b.doc[key], o.doc[key], t.doc[key]);
+    if (value === CONFLICT) return false;
+    if (value === undefined) delete merged[key]; else merged[key] = value;
+  }
+  // A section on all three sides merges by field. One added, removed, or added on both merges whole.
+  const sections = new Map();
+  for (const slug of new Set([...o.slugs, ...t.slugs, ...b.slugs])) {
+    const [bs, os, ts] = [b, o, t].map((side) => side.bySlug.get(slug));
+    const section = bs && os && ts ? mergeSection(bs, os, ts) : pick(bs, os, ts);
+    if (section === null || section === CONFLICT) return false;
+    if (section !== undefined) sections.set(slug, section);
+  }
+  const order = mergeOrder(b, o, t, sections);
+  if (!order) return false;
+  merged.sections = order.map((slug) => sections.get(slug));
+  writeFileSync(ours, atlasWriter(oursText)(merged));
+  return true;
+}
+
 function textMerge(ours, base, theirs, path) {
   const result = git(['merge-file', '-L', `${path} (ours)`, '-L', `${path} (base)`, '-L', `${path} (theirs)`, ours, base, theirs]);
   return result.status === 0 ? 0 : 1;
@@ -274,7 +410,11 @@ function recordPending(root, path, base, ours, theirs) {
 
 function driver([base, ours, theirs, path]) {
   const group = GROUPS.find((candidate) => candidate.match(path));
-  if (group?.resolve) return group.resolve(base, ours, theirs, path) ? 0 : textMerge(ours, base, theirs, path);
+  if (group?.resolve) {
+    if (group.resolve(base, ours, theirs, path)) return 0;
+    const status = textMerge(ours, base, theirs, path);
+    return group.failClosed ? 1 : status;
+  }
   if (!group || !groupRunnable(group) || !inMergeCommand()) return textMerge(ours, base, theirs, path);
   try { recordPending(topLevel(), path, base, ours, theirs); } catch { return textMerge(ours, base, theirs, path); }
   if (!group.normalize) return 0;

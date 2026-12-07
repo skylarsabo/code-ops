@@ -8,7 +8,7 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "5d3b3abaf354c07dc68aca48e760e616f72d0fc5",
+      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -441,7 +441,7 @@
           "anchor": "function workspaceLine(setup) {"
         }
       ],
-      "verifiedDigest": "3922497bde5cafb01f5cad4d10f96216c2f14c5db2bd0a42abce2b34f65191a1"
+      "verifiedDigest": "5fc91daf745ce4c098ee611c2de30b77ee045968d0c909cff3d158e0536d95ca"
     },
     {
       "slug": "gate-scripts",
@@ -450,21 +450,41 @@
         "scripts",
         ".githooks"
       ],
-      "verifiedAt": "5d3b3abaf354c07dc68aca48e760e616f72d0fc5",
+      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
       "claims": [
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 126,
+          "line": 156,
+          "anchor": "function sourceEntries(entries) {"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 198,
+          "anchor": "function deadSourceErrors(snap, hub, domain, inputs) {"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 427,
+          "anchor": "if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 676,
+          "anchor": "const planDomain = (domain) => {"
+        },
+        {
+          "file": "scripts/docs-manifest.mjs",
+          "line": 129,
           "anchor": "function indexSnapshot(root) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 439,
+          "line": 508,
           "anchor": "export function runRetentionTier(path, mtimeMs, nowMs = Date.now()) {"
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 160,
+          "line": 225,
           "anchor": "const ATLAS_STAMP_FIELDS = new Set(['verifiedAt', 'verifiedDigest', 'claims']);"
         },
         {
@@ -519,7 +539,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 227,
+          "line": 292,
           "anchor": "// Manifest v3 profile blocks. This function validates their shape. Only"
         },
         {
@@ -544,7 +564,7 @@
         },
         {
           "file": "scripts/docs-manifest.mjs",
-          "line": 369,
+          "line": 438,
           "anchor": ".filter((collection) => collection && typeof collection === 'object' && !Array.i"
         },
         {
@@ -979,18 +999,48 @@
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 362,
+          "line": 409,
           "anchor": "function classifyClaims(root, sections) {"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 377,
+          "line": 424,
           "anchor": "out = execFileSync(process.execPath, [script, registerPath, '--root', root, '--r"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 393,
+          "line": 440,
           "anchor": "// A stamped directory path is exact evidence, so a missing file cannot become F"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 762,
+          "anchor": "if (deadEntries.length > 0) {"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 53,
+          "anchor": "// tracked tree, atlas excluded from both, and prints a"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 241,
+          "anchor": "scope mismatch: '${entry}' — git pathspec matches ${gitPaths.length} file(s), th"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 892,
+          "anchor": "--gate: ${mismatches} scope mismatch(es) — git and the context tools read those"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 608,
+          "anchor": "const root = repoRootOf(atlasDir, f['--root']);"
+        },
+        {
+          "file": "scripts/atlas-check.mjs",
+          "line": 614,
+          "anchor": "x ${mismatch} — rewrite the entry so both read the same files"
         },
         {
           "file": "scripts/symbol-lib.mjs",
@@ -1079,13 +1129,23 @@
         },
         {
           "file": "scripts/derived-merge.mjs",
-          "line": 154,
+          "line": 126,
+          "anchor": "id: 'atlas',"
+        },
+        {
+          "file": "scripts/derived-merge.mjs",
+          "line": 366,
+          "anchor": "function mergeAtlas(base, ours, theirs) {"
+        },
+        {
+          "file": "scripts/derived-merge.mjs",
+          "line": 186,
           "anchor": "export function registerDriver(root, scriptsDir = SCRIPTS) {"
         },
         {
           "file": "scripts/derived-merge.mjs",
-          "line": 94,
-          "anchor": "},"
+          "line": 119,
+          "anchor": "id: 'versions',"
         },
         {
           "file": "scripts/distill-check.mjs",
@@ -1153,6 +1213,11 @@
           "anchor": "// whatever the routing switch says, so the model cannot reach a disabled model."
         },
         {
+          "file": "scripts/opencode-lifecycle.js",
+          "line": 1010,
+          "anchor": "&& !gateTable?.premiumSpecialists.includes(bareId(row.id)));"
+        },
+        {
           "file": "scripts/run-runtime.mjs",
           "line": 109,
           "anchor": "function loadCurrent(root, contractArgument) {"
@@ -1164,12 +1229,12 @@
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 268,
+          "line": 315,
           "anchor": "function atlasRefs(prose, root) {"
         },
         {
           "file": "scripts/atlas-check.mjs",
-          "line": 397,
+          "line": 444,
           "anchor": "statuses.set(item.id, { status: 'GONE', note:"
         },
         {
@@ -1193,7 +1258,7 @@
           "anchor": "function isUntrackedScratch(parent, name, dir) {"
         }
       ],
-      "verifiedDigest": "061e99fb48cdd827574da6b6caa0c6a0f121ed01174910fc9f5e10b90aa565f1"
+      "verifiedDigest": "99702961c4137a3e05db3b590831c6b02eec559ae353f1641293122325a0faec"
     },
     {
       "slug": "evals-and-calibration",
@@ -1201,8 +1266,8 @@
       "scope": [
         "evals"
       ],
-      "verifiedAt": "5d3b3abaf354c07dc68aca48e760e616f72d0fc5",
-      "verifiedDigest": "582578f56d2adf5a35a8af3e30760bb50f78ebae931e22c1573ac35859eaa5c4",
+      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
+      "verifiedDigest": "4c85bae6593e56cc02fec1df540bc245ebb553f7fe6bb084306a41c47918aae2",
       "claims": [
         {
           "file": "evals/opencode-enabled-models/run.mjs",
@@ -1238,6 +1303,16 @@
           "file": "evals/docs-manifest/run.mjs",
           "line": 207,
           "anchor": "const probe = checkManifest(candidate);"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 840,
+          "anchor": "// Pinned digest: a domain that uses no exclusion or path-only entry hashes the"
+        },
+        {
+          "file": "evals/docs-manifest/run.mjs",
+          "line": 846,
+          "anchor": "// Scope precision: per-entry dead checks, exclusions"
         },
         {
           "file": "evals/vault-standard/run.mjs",
@@ -1286,12 +1361,27 @@
         },
         {
           "file": "evals/merge-driver/run.mjs",
-          "line": 144,
+          "line": 145,
           "anchor": "// The hook scenarios (S3, S4, S6, S7, S9) run the real hooks. This repository h"
         },
         {
           "file": "evals/merge-driver/run.mjs",
-          "line": 726,
+          "line": 449,
+          "anchor": "// 6b. Atlas stamps merge per section. (a) Disjoint restamps keep both stamps."
+        },
+        {
+          "file": "evals/merge-driver/run.mjs",
+          "line": 949,
+          "anchor": "// Mutant H: both sides restamped one section and the driver keeps ours. Rule (b"
+        },
+        {
+          "file": "evals/merge-driver/run.mjs",
+          "line": 959,
+          "anchor": "// Mutant I: a refused atlas merge returns the text-merge status. The driver run"
+        },
+        {
+          "file": "evals/merge-driver/run.mjs",
+          "line": 865,
           "anchor": "// 14. Mutants for the hooks. Each broken hook must fail the scenario that guard"
         },
         {
@@ -1594,8 +1684,18 @@
         },
         {
           "file": "evals/atlas-check/run.mjs",
-          "line": 662,
+          "line": 664,
           "anchor": "// Whole dot-led and spaced paths must win over plausible suffix decoys."
+        },
+        {
+          "file": "evals/atlas-check/run.mjs",
+          "line": 838,
+          "anchor": "// ============================================================ L. per-entry dea"
+        },
+        {
+          "file": "evals/atlas-check/run.mjs",
+          "line": 934,
+          "anchor": "// ae9. add --root reads the scope against the code repository, not the atlas's"
         },
         {
           "file": "evals/bench/bench.mjs",
@@ -1702,7 +1802,7 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "5d3b3abaf354c07dc68aca48e760e616f72d0fc5",
+      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -1835,7 +1935,7 @@
           "anchor": "const creditsOf = (row) => {"
         }
       ],
-      "verifiedDigest": "29d2fbc768f26a21d010997c7e79e9886dc3fe3a709b43f8dad908aa4de5681a"
+      "verifiedDigest": "e30986cea44e3b247bd85d405ae477e3a45e6cdcc42f7f28489b3fd47b9ae5c1"
     },
     {
       "slug": "ci-workflows",
@@ -1969,22 +2069,27 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "5d3b3abaf354c07dc68aca48e760e616f72d0fc5",
+      "verifiedAt": "de678e4fbcc9fb2a50939975806752649cf36db8",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 68,
+          "line": 70,
           "anchor": "The register holds rules, not evidence. Four clauses bind it:"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 75,
+          "line": 77,
           "anchor": "record carries a key, and other record kinds do not. An amendment carries the ke"
         },
         {
           "file": "code-ops-docs/Standard.md",
-          "line": 123,
+          "line": 125,
           "anchor": "curation event. Every record keeps its bytes and its path relative to the root."
+        },
+        {
+          "file": "code-ops-docs/Standard.md",
+          "line": 53,
+          "anchor": ". The forms change no manifest version, and a domain that uses neither new form"
         },
         {
           "file": "scripts/check-vault-standard.mjs",
@@ -2013,7 +2118,7 @@
         },
         {
           "file": "code-ops-docs/50 Platform/INFRASTRUCTURE.md",
-          "line": 42,
+          "line": 44,
           "anchor": "The code-ops-suite package registers eighteen commands across nine events in"
         },
         {
@@ -2038,7 +2143,7 @@
         },
         {
           "file": "code-ops-docs/50 Platform/INFRASTRUCTURE.md",
-          "line": 99,
+          "line": 101,
           "anchor": ", and the snapshot warning and seeding in"
         },
         {
@@ -2052,7 +2157,7 @@
           "anchor": "Version-4 checkpoint, resume, replan, and verification reconcile active dispatch"
         }
       ],
-      "verifiedDigest": "d71bdd882e325e7ed40280edd0bd69711da162412fa4492af1bb35a8f2678fe5"
+      "verifiedDigest": "01372cb3fc30b86301a9a76813a7eb8156438b694b7d7f608f9c6d001eb38540"
     },
     {
       "slug": "root-contracts",
@@ -2067,7 +2172,7 @@
         ".gitignore",
         ".gitattributes"
       ],
-      "verifiedAt": "8bb6945885a09d26bf85dd96dff0ae8c98bd8547",
+      "verifiedAt": "0206a7066995e0ba5cce2fc487c1fb5b70abe46f",
       "claims": [
         {
           "file": "plugins/code-ops-suite/hooks/lead-doctrine.claude.md",
@@ -2110,7 +2215,7 @@
           "anchor": "takes no model, no persona, and no reasoning_effort. Do not"
         }
       ],
-      "verifiedDigest": "29590e2ec0b4dbdadbf9175e28d517b6e8d1696e5f3da100a0e499ccc00a4fea"
+      "verifiedDigest": "0877a10a50ae9d7d45118dd9b964a2a17ccd0d5f53a5241348120c3268757936"
     },
     {
       "slug": "runtime-toolchain",

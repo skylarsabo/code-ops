@@ -55,7 +55,8 @@ const placeholders = (repo) => (read(repo, MANIFEST).match(/"regenerated"/g) || 
 // With `split`, the domains digest different files, so a merge can leave one domain unattested:
 // architecture reads src/a.md, contracts reads src/c.md, and the rest read src/b.md.
 const SPLIT = { architecture: ['src/a.md'], contracts: ['src/c.md'] };
-function fixture(name, { install = true, scriptsDir = join(ROOT, 'scripts'), split = false, files = false } = {}) {
+// With `atlasDomain`, the atlas domain is the atlas folder, as in a real hub, so its content digest reads MANIFEST.json.
+function fixture(name, { install = true, scriptsDir = join(ROOT, 'scripts'), split = false, files = false, atlasDomain = false } = {}) {
   const repo = join(work, name);
   mkdirSync(join(repo, 'scripts'), { recursive: true });
   for (const file of SCRIPTS) cpSync(join(scriptsDir, file), join(repo, 'scripts', file));
@@ -70,7 +71,7 @@ function fixture(name, { install = true, scriptsDir = join(ROOT, 'scripts'), spl
   if (files) put(repo, `${HUB}/Standard.md`, STANDARD);
   put(repo, MANIFEST, `${JSON.stringify({
     ...manifestHead(HUB, files),
-    domains: REQUIRED.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: (split && SPLIT[id]) || (split ? ['src/b.md'] : ['src/**']), ...(files ? {} : { sourceDigest: '', contentDigest: '' }) })),
+    domains: REQUIRED.map((id) => ({ id, path: atlasDomain && id === 'atlas' ? '98 System/Atlas' : `40 Engineering/${id}.md`, status: 'current', sources: (split && SPLIT[id]) || (split ? ['src/b.md'] : ['src/**']), ...(files ? {} : { sourceDigest: '', contentDigest: '' }) })),
   }, null, 2)}\n`);
   put(repo, ATLAS_MANIFEST, '{\n  "stamp": "base"\n}\n');
   put(repo, INTAKE, '{"line":"base"}\n');
@@ -219,6 +220,60 @@ function stageRevendor(repo) {
   return git(repo, 'commit', '-qm', 'script change with a stamp');
 }
 
+// Atlas stamp merges. The real atlas-check.mjs from this checkout writes every stamp and judges every
+// result, so the stamps carry real shas, digests, and claims. Section core cites a line, so it has a claim.
+const ATLAS_HOME = `${HUB}/98 System/Atlas`;
+const atlasText = (doc) => `${JSON.stringify(doc, null, 2)}\n`;
+const atlasTool = (repo, command, ...args) => node(repo, join(ROOT, 'scripts', 'atlas-check.mjs'), command, '--atlas', join(repo, ATLAS_HOME), '--root', repo, ...args);
+const atlasDoc = (repo) => JSON.parse(read(repo, ATLAS_MANIFEST));
+const sectionIn = (repo, slug) => atlasDoc(repo).sections.find((s) => s.slug === slug);
+const editAtlas = (repo, edit) => { const doc = atlasDoc(repo); edit(doc); put(repo, ATLAS_MANIFEST, atlasText(doc)); };
+// A commit only this branch has, then a stamp of each slug at it, so the two sides' stamps differ.
+function restampOn(repo, branch, ...slugs) {
+  put(repo, `notes/${branch}.md`, `${branch}\n`);
+  commit(repo, `${branch} work`);
+  for (const slug of slugs) atlasTool(repo, 'stamp', '--section', slug);
+  commit(repo, `${branch} stamps ${slugs.join(' ')}`);
+}
+function stampFixture(name, options = {}) {
+  const repo = fixture(name, { ...options, atlasDomain: true });
+  put(repo, `${ATLAS_HOME}/sections/core.md`, '# core\n\nThe first line sits at `src/a.md:1`.\n');
+  put(repo, `${ATLAS_HOME}/sections/extra.md`, '# extra\n');
+  put(repo, ATLAS_MANIFEST, atlasText({ version: 1, sections: [
+    { slug: 'core', file: 'sections/core.md', scope: ['src/a.md'], verifiedAt: 'unverified' },
+    { slug: 'extra', file: 'sections/extra.md', scope: ['src/b.md'], verifiedAt: 'unverified' },
+  ] }));
+  commit(repo, 'atlas sections');
+  atlasTool(repo, 'stamp', '--section', 'core');
+  atlasTool(repo, 'stamp', '--section', 'extra');
+  node(repo, 'scripts/docs-manifest.mjs', 'sync');
+  commit(repo, 'stamp both sections');
+  return repo;
+}
+// Branch right and left from main, run each side's work, and merge right into left.
+function atlasMerge(repo, right, left) {
+  git(repo, 'checkout', '-qb', 'right');
+  right();
+  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'checkout', '-qb', 'left');
+  left();
+  return git(repo, 'merge', '--no-edit', 'right');
+}
+// What every clean atlas merge must leave: no markers, the atlas-check layout, a schema-valid manifest.
+function atlasMergeProblems(repo, merge) {
+  const problems = [];
+  if (merge.status !== 0) problems.push(`merge exited ${merge.status}: ${merge.out.split('\n').slice(-3).join(' | ')}`);
+  if (unmerged(repo).length) problems.push(`unmerged: ${unmerged(repo).join()}`);
+  const text = read(repo, ATLAS_MANIFEST);
+  if (/^(<{7}|={7}|>{7})/m.test(text)) problems.push('conflict markers in the atlas manifest');
+  if (text !== atlasText(JSON.parse(text))) problems.push('the merged manifest is not in the atlas-check layout');
+  const verdict = atlasTool(repo, 'check');
+  if (verdict.status !== 0 || /MALFORMED/.test(verdict.out)) problems.push(`atlas-check check: ${verdict.out.split('\n').filter((line) => /MALFORMED/.test(line)).join(' | ') || verdict.status}`);
+  return problems;
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isReset = (section) => section?.verifiedAt === 'unverified' && !('verifiedDigest' in section) && !('claims' in section);
+
 // Version-field resolution. The plugin.json and marketplace.json formats follow the repository files.
 const fileText = (doc) => `${JSON.stringify(doc, null, 2)}\n`;
 const pluginDoc = (version, description = 'pa') => ({ name: 'pa', version, description });
@@ -226,11 +281,38 @@ const marketDoc = (versions, description = 'market') => ({ name: 'm', descriptio
 const VERSION_PATH = 'plugins/pa/.claude-plugin/plugin.json';
 const MARKET_PATH = '.claude-plugin/marketplace.json';
 // Run the driver directly on three files, the way git does, and return its exit status and the merged text.
-function runVersionDriver(script, path, base, ours, theirs) {
+function runDriver(script, path, base, ours, theirs) {
   const dir = mkdtempSync(join(work, 'ver-'));
   const [b, o, t] = ['base', 'ours', 'theirs'].map((name, index) => { const file = join(dir, name); writeFileSync(file, [base, ours, theirs][index]); return file; });
   const result = spawnSync(process.execPath, [script, 'driver', b, o, t, path], { encoding: 'utf8' });
   return { status: result.status ?? 1, text: readFileSync(o, 'utf8') };
+}
+// The Atlas stamp and order rules, run on the driver directly over three manifest texts, because a real
+// git merge adds nothing to them. Each row names its base, ours, and theirs sections and a check of the
+// merged document. Returns the labels of the rows that fail.
+const atlasEntry = (slug, extra = {}) => ({ slug, file: `sections/${slug}.md`, scope: [`src/${slug}.md`], verifiedAt: '2026-01-01', verifiedDigest: `base-${slug}`, ...extra });
+const stampBy = (tag, anchor = tag) => ({ verifiedAt: '2026-02-02', verifiedDigest: `${tag}-digest`, claims: [{ file: 'src/core.md', line: 1, anchor }] });
+const noClaims = (tag) => ({ verifiedAt: '2026-02-02', verifiedDigest: `${tag}-digest` });
+function atlasRuleProblems(script) {
+  const pair = (extra) => [atlasEntry('core', extra), atlasEntry('extra')];
+  const coreOf = (doc) => doc.sections.find((s) => s.slug === 'core');
+  const slugsOf = (doc) => doc.sections.map((s) => s.slug).join();
+  const rows = [
+    { label: '(1) the same stamp on both sides is kept', ours: pair(stampBy('one')), theirs: pair(stampBy('one')), ok: (doc) => same(coreOf(doc), atlasEntry('core', stampBy('one'))) },
+    { label: '(1b) the same stamp with no claims on both sides is kept', ours: pair(noClaims('one')), theirs: pair(noClaims('one')), ok: (doc) => same(coreOf(doc), atlasEntry('core', noClaims('one'))) },
+    { label: '(2) two different stamps reset', ours: pair(stampBy('left')), theirs: pair(stampBy('right')), ok: (doc) => isReset(coreOf(doc)) },
+    { label: '(2b) stamps that differ only in claims reset', ours: pair(stampBy('one')), theirs: pair(stampBy('one', 'other')), ok: (doc) => isReset(coreOf(doc)) },
+    { label: '(2c) stamps where only one side has claims reset', ours: pair(stampBy('one')), theirs: pair(noClaims('one')), ok: (doc) => isReset(coreOf(doc)) },
+    { label: '(3) the same stamp on both sides with a scope edit on one resets', ours: pair({ scope: ['src/other.md'], ...stampBy('one') }), theirs: pair(stampBy('one')), ok: (doc) => isReset(coreOf(doc)) && same(coreOf(doc).scope, ['src/other.md']) },
+    { label: '(4) a restamp against a prose file change resets', ours: pair(stampBy('one')), theirs: pair({ file: 'sections/moved.md' }), ok: (doc) => isReset(coreOf(doc)) && coreOf(doc).file === 'sections/moved.md' },
+    { label: '(4b) a prose file change against a restamp resets', ours: pair({ file: 'sections/moved.md' }), theirs: pair(stampBy('one')), ok: (doc) => isReset(coreOf(doc)) && coreOf(doc).file === 'sections/moved.md' },
+    // Ours moves d to the front. Theirs removes b and adds e after c. The moved order leads and e follows c.
+    { label: '(5) a move against a removal and an addition interleaves', base: ['a', 'b', 'c', 'd'].map((s) => atlasEntry(s)), ours: ['d', 'a', 'b', 'c'].map((s) => atlasEntry(s)), theirs: ['a', 'c', 'e', 'd'].map((s) => atlasEntry(s)), ok: (doc) => slugsOf(doc) === 'd,a,c,e' },
+  ];
+  return rows.filter(({ base = pair(), ours, theirs, ok }) => {
+    const result = runDriver(script, ATLAS_MANIFEST, ...[base, ours, theirs].map((sections) => atlasText({ version: 1, sections })));
+    try { return result.status !== 0 || !ok(JSON.parse(result.text)); } catch { return true; }
+  }).map((row) => row.label);
 }
 // The rule table. Each row: base, ours, theirs, expected merged version. Returns the rows that fail.
 function versionRuleProblems(script) {
@@ -245,8 +327,8 @@ function versionRuleProblems(script) {
   const problems = [];
   for (const [base, ours, theirs, want, label] of rows) {
     // The marketplace entry carries the same three versions, so both files must give one answer.
-    const plugin = runVersionDriver(script, VERSION_PATH, fileText(pluginDoc(base)), fileText(pluginDoc(ours)), fileText(pluginDoc(theirs)));
-    const market = runVersionDriver(script, MARKET_PATH, fileText(marketDoc({ pa: base, pb: '1.0.0' })), fileText(marketDoc({ pa: ours, pb: '1.0.0' })), fileText(marketDoc({ pa: theirs, pb: '1.0.0' })));
+    const plugin = runDriver(script, VERSION_PATH, fileText(pluginDoc(base)), fileText(pluginDoc(ours)), fileText(pluginDoc(theirs)));
+    const market = runDriver(script, MARKET_PATH, fileText(marketDoc({ pa: base, pb: '1.0.0' })), fileText(marketDoc({ pa: ours, pb: '1.0.0' })), fileText(marketDoc({ pa: theirs, pb: '1.0.0' })));
     if (plugin.status !== 0 || plugin.text !== fileText(pluginDoc(want))) problems.push(`${label}: plugin.json exit ${plugin.status}`);
     if (market.status !== 0 || market.text !== fileText(marketDoc({ pa: want, pb: '1.0.0' }))) problems.push(`${label}: marketplace.json exit ${market.status}`);
   }
@@ -256,7 +338,7 @@ function versionRuleProblems(script) {
 function versionRefusalProblems(script) {
   const problems = [];
   const refuse = (label, path, base, ours, theirs) => {
-    const run = runVersionDriver(script, path, base, ours, theirs);
+    const run = runDriver(script, path, base, ours, theirs);
     if (run.status === 0 || !run.text.includes('<<<<<<<')) problems.push(`${label}: exit ${run.status}`);
   };
   refuse('description conflict beside a version', VERSION_PATH, fileText(pluginDoc('1.0.0', 'base')), fileText(pluginDoc('1.1.0', 'ours')), fileText(pluginDoc('1.0.1', 'theirs')));
@@ -352,7 +434,7 @@ try {
   const lines = read(intake, INTAKE).split('\n').filter(Boolean);
   check('intake: both appended lines survive and the merge is clean', union.status === 0 && lines.length === 3 && lines.some((l) => l.includes('left')) && lines.some((l) => l.includes('right')), `${union.out.slice(-160)} / ${lines.join(' ')}`);
 
-  // 6. The atlas manifest is never auto-resolved: its stamps record a person's judgment.
+  // 6. An atlas manifest the driver cannot read stays a conflict. This one has no sections array.
   const atlas = fixture('atlas');
   git(atlas, 'checkout', '-qb', 'right');
   put(atlas, ATLAS_MANIFEST, '{\n  "stamp": "right"\n}\n');
@@ -362,7 +444,64 @@ try {
   put(atlas, ATLAS_MANIFEST, '{\n  "stamp": "left"\n}\n');
   commit(atlas, 'left stamp');
   git(atlas, 'merge', '--no-edit', 'right');
-  check('atlas: a conflicting atlas manifest stays a conflict', unmerged(atlas).includes(ATLAS_MANIFEST), `unmerged: ${unmerged(atlas).join()}`);
+  check('atlas: a malformed atlas manifest stays a conflict', unmerged(atlas).includes(ATLAS_MANIFEST), `unmerged: ${unmerged(atlas).join()}`);
+
+  // 6b. Atlas stamps merge per section. (a) Disjoint restamps keep both stamps.
+  const disjoint = stampFixture('atlas-disjoint');
+  const disjointMerge = atlasMerge(disjoint, () => restampOn(disjoint, 'right', 'core'), () => restampOn(disjoint, 'left', 'extra'));
+  const rightCore = JSON.parse(git(disjoint, 'show', `right:${ATLAS_MANIFEST}`).out).sections[0];
+  const disjointProblems = atlasMergeProblems(disjoint, disjointMerge);
+  check('atlas (a): disjoint restamps merge clean with both stamps intact', !disjointProblems.length && same(sectionIn(disjoint, 'core'), rightCore) && same(sectionIn(disjoint, 'extra'), JSON.parse(git(disjoint, 'show', `HEAD^1:${ATLAS_MANIFEST}`).out).sections[1]) && rightCore.claims?.length === 1, disjointProblems.join('; '));
+  check('atlas (a): the merged section is FRESH in the real gate', atlasTool(disjoint, 'check', '--gate').status === 0, atlasTool(disjoint, 'check', '--gate').out.slice(-300));
+
+  // (b) The same section restamped on both sides resets to unverified, and the gate names it STALE.
+  const both2 = stampFixture('atlas-both');
+  const bothMerge = atlasMerge(both2, () => restampOn(both2, 'right', 'core'), () => restampOn(both2, 'left', 'core'));
+  const bothProblems = atlasMergeProblems(both2, bothMerge);
+  const bothGate = atlasTool(both2, 'check', '--gate');
+  check('atlas (b): both sides restamped one section: clean merge, reset to unverified with no digest or claims', !bothProblems.length && isReset(sectionIn(both2, 'core')) && sectionIn(both2, 'extra').verifiedDigest, `${bothProblems.join('; ')} / ${JSON.stringify(sectionIn(both2, 'core'))}`);
+  check('atlas (b): the gate exits non-zero and names the reset section STALE', bothGate.status !== 0 && /STALE\s+core/.test(bothGate.out) && !/STALE\s+extra/.test(bothGate.out), bothGate.out.slice(-300));
+  // The atlas content digest ignores the stamp fields, so a reset leaves the documentation manifest fresh.
+  check('atlas (b): the reset leaves the documentation manifest fresh', manifestCheck(both2).status === 0, manifestCheck(both2).out.slice(0, 200));
+  // A later stamp rewrites the stamp fields of that section only.
+  const beforeStamp = atlasDoc(both2);
+  const restamped = atlasTool(both2, 'stamp', '--section', 'core');
+  const afterStamp = atlasDoc(both2);
+  check('atlas (b): a later stamp touches only the reset section and keeps the layout', restamped.status === 0 && same(afterStamp.sections[1], beforeStamp.sections[1]) && afterStamp.sections[0].verifiedDigest && read(both2, ATLAS_MANIFEST) === atlasText(afterStamp), restamped.out.slice(-200));
+
+  // (c) A scope edit on one side and a restamp of that section on the other.
+  const rescope = stampFixture('atlas-rescope');
+  const rescopeMerge = atlasMerge(rescope, () => { editAtlas(rescope, (doc) => { doc.sections[0].scope = ['src/a.md', 'src/b.md']; }); commit(rescope, 'right widens core'); }, () => restampOn(rescope, 'left', 'core'));
+  const rescopeProblems = atlasMergeProblems(rescope, rescopeMerge);
+  check('atlas (c): a scope edit against a restamp merges to the edited scope and unverified', !rescopeProblems.length && same(sectionIn(rescope, 'core').scope, ['src/a.md', 'src/b.md']) && isReset(sectionIn(rescope, 'core')), `${rescopeProblems.join('; ')} / ${JSON.stringify(sectionIn(rescope, 'core'))}`);
+
+  // (d) The same scope edited differently on both sides stays a conflict. The edits sit four lines
+  // apart, so a plain text merge would join them: only the driver keeps the file conflicted.
+  const scopeEdit = (repo, scope, message) => { editAtlas(repo, (doc) => { doc.sections[0].scope = scope; }); commit(repo, message); };
+  const scopeFiles = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `src/${name}.md`);
+  const prepareScopes = (repo) => { for (const file of scopeFiles) put(repo, file, `${file}\n`); scopeEdit(repo, scopeFiles.slice(0, 5), 'five scope entries'); };
+  const scopeFight = (repo) => atlasMerge(repo, () => scopeEdit(repo, [scopeFiles[5], ...scopeFiles.slice(1, 5)], 'right scope'), () => scopeEdit(repo, [...scopeFiles.slice(0, 4), scopeFiles[5]], 'left scope'));
+  const fight = stampFixture('atlas-scope-conflict');
+  prepareScopes(fight);
+  const fightMerge = scopeFight(fight);
+  check('atlas (d): one scope edited differently on both sides stays a conflict', fightMerge.status !== 0 && unmerged(fight).includes(ATLAS_MANIFEST), `${fightMerge.status} / unmerged: ${unmerged(fight).join() || 'none'}`);
+
+  // (e) A section added on one side and a restamp of another section on the other.
+  const added = stampFixture('atlas-added');
+  const addedMerge = atlasMerge(added, () => { atlasTool(added, 'add', '--section', 'third', '--scope', 'src/b.md'); put(added, `${ATLAS_HOME}/sections/third.md`, '# third\n'); commit(added, 'right adds third'); }, () => restampOn(added, 'left', 'extra'));
+  const addedProblems = atlasMergeProblems(added, addedMerge);
+  const leftExtra = JSON.parse(git(added, 'show', `HEAD^1:${ATLAS_MANIFEST}`).out).sections[1];
+  check('atlas (e): an added section and a restamp elsewhere merge clean, each kept', !addedProblems.length && atlasDoc(added).sections.map((s) => s.slug).join() === 'core,extra,third' && same(sectionIn(added, 'extra'), leftExtra) && sectionIn(added, 'third')?.verifiedAt === 'unverified', `${addedProblems.join('; ')} / ${atlasDoc(added).sections.map((s) => s.slug).join()}`);
+
+  // (g) Control: without the driver the merge of (b) conflicts, so the passes above are the driver's.
+  const atlasControl = stampFixture('atlas-control', { install: false });
+  const controlStamps = atlasMerge(atlasControl, () => restampOn(atlasControl, 'right', 'core'), () => restampOn(atlasControl, 'left', 'core'));
+  check('atlas (g): control, without the driver both restamps conflict', controlStamps.status !== 0 && unmerged(atlasControl).includes(ATLAS_MANIFEST), `${controlStamps.status} / unmerged: ${unmerged(atlasControl).join() || 'none'}`);
+
+  // (h) The stamp and order rules on the driver directly: an identical stamp, a claims-only difference,
+  // a stamp against a scope or prose file change, and an order interleave.
+  const atlasRules = atlasRuleProblems(join(ROOT, 'scripts', 'derived-merge.mjs'));
+  check('atlas (h): every stamp and order rule holds on the driver', !atlasRules.length, atlasRules.join('; '));
 
   // 7. A rebase never runs the commit hooks mid-pick, so it must not take a side silently.
   const rebase = fixture('rebase');
@@ -807,6 +946,28 @@ try {
   // Mutant G: a version below the base is accepted.
   const lowVersion = mutate('low-version', 'compareVersions(o, b) <= 0 || compareVersions(t, b) <= 0', 'false');
   check('mutant: a driver that accepts a version below the base is caught', versionRefusalProblems(join(lowVersion, 'derived-merge.mjs')).length > 0, 'the refusal cases passed');
+  // Mutant H: both sides restamped one section and the driver keeps ours. Rule (b) must catch it.
+  const keepOurs = stampFixture('mutant-keep-ours', { scriptsDir: mutate('keep-ours', '&& !rescoped(o) && !rescoped(t) ? o : null;', '&& !rescoped(o) && !rescoped(t) ? o : o;') });
+  atlasMerge(keepOurs, () => restampOn(keepOurs, 'right', 'core'), () => restampOn(keepOurs, 'left', 'core'));
+  check('mutant: a driver that keeps one side of a double restamp is caught', !isReset(sectionIn(keepOurs, 'core')), JSON.stringify(sectionIn(keepOurs, 'core')));
+  // Mutant J: the old rule, which resets even the same stamp on both sides. Row (1) of (h) must catch it.
+  const resetAlike = atlasRuleProblems(join(mutate('reset-alike', 'from = same(stampOf(o), stampOf(t)) && !rescoped(o) && !rescoped(t) ? o : null;', 'from = null;'), 'derived-merge.mjs'));
+  check('mutant: a driver that resets the same stamp on both sides is caught', resetAlike.some((label) => label.startsWith('(1)')), `failed rows: ${resetAlike.join('; ') || 'none'}`);
+  // Mutant K: a prose file change no longer voids the other side's stamp. Row (4) of (h) must catch it.
+  const fileBlind = atlasRuleProblems(join(mutate('file-blind', ' || !same(s.file, b.file);', ';'), 'derived-merge.mjs'));
+  check('mutant: a driver that ignores a prose file change is caught', fileBlind.some((label) => label.startsWith('(4)')), `failed rows: ${fileBlind.join('; ') || 'none'}`);
+  // Mutant I: a refused atlas merge returns the text-merge status. The driver runs directly on the three
+  // atlas manifests of (d), because in a fixture merge the pre-merge-commit hook refuses the commit for the
+  // stale documentation digests and hides the driver's exit. The control pins the cause: the scope edits
+  // join as text and the real driver still exits 1, so only the failClosed line separates the two.
+  const fightSides = [git(fight, 'merge-base', 'left', 'right').out, 'left', 'right'].map((ref) => `${git(fight, 'show', `${ref}:${ATLAS_MANIFEST}`).out}\n`);
+  const textDir = mkdtempSync(join(work, 'atlas-text-'));
+  const [textBase, textOurs, textTheirs] = ['base', 'ours', 'theirs'].map((name, index) => { const file = join(textDir, name); writeFileSync(file, fightSides[index]); return file; });
+  const textJoin = git(textDir, 'merge-file', '-p', textOurs, textBase, textTheirs);
+  const realFight = runDriver(join(ROOT, 'scripts', 'derived-merge.mjs'), ATLAS_MANIFEST, ...fightSides);
+  check('mutant I control: the scope edits of (d) join as text, and the real driver exits 1 on them', textJoin.status === 0 && realFight.status === 1, `merge-file ${textJoin.status}, driver ${realFight.status}`);
+  const textOpen = runDriver(join(mutate('text-open', 'return group.failClosed ? 1 : status;', 'return status;'), 'derived-merge.mjs'), ATLAS_MANIFEST, ...fightSides);
+  check('mutant: a refused atlas merge that trusts the text merge is caught', textOpen.status === 0, `the mutant exited ${textOpen.status}, so the input does not prove the driver fails closed`);
 
   // 9. A generator that never answers. The driver runs inside a git command, so a hung tool must read as a
   // failed regeneration (the conflict stays, nothing commits) and must not hang the merge. The copy has its

@@ -53,9 +53,12 @@ function gitPaths(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GIT_MS, killSignal: 'SIGKILL' })
     .split('\0').filter(Boolean).map((path) => toPosix(path));
 }
+const hashFiles = (hash, paths, read) => {
+  for (const path of [...paths].sort()) { hash.update(path); hash.update('\0'); hash.update(read(path)); hash.update('\0'); }
+};
 export function hashPaths(root, paths, read = (path) => readFileSync(resolve(root, path))) {
   const hash = createHash('sha256');
-  for (const path of [...paths].sort()) { hash.update(path); hash.update('\0'); hash.update(read(path)); hash.update('\0'); }
+  hashFiles(hash, paths, read);
   return hash.digest('hex');
 }
 // The one source-digest path. A manifest domain and a state page that declares `sources:` both
@@ -145,12 +148,74 @@ function findManifest(snap, root, fromSnapshot) {
   if (!manifest || manifest.hub !== hub) die(`documentation manifest hub must equal ${hub}`);
   return { path, manifest, hub, relative: candidates[0] };
 }
-// The files a domain digests: source matches outside the hub, plus the domain's own page or folder.
+// A domain source entry is an include glob, an exclusion `!<glob>`, or a path-only entry
+// `paths:<prefix>@<depth>`, which tracks the file and directory names under a folder but not their
+// bytes. A `paths:` entry that does not parse lands in `malformed`, which inspect reports.
+const PATH_ONLY_RE = /^paths:(.*)@([1-9][0-9]?)$/;
+const PATH_ONLY_MAX_DEPTH = 32;
+function sourceEntries(entries) {
+  const out = { includes: [], exclusions: [], pathOnly: [], malformed: [] };
+  for (const entry of entries) {
+    if (entry.startsWith('!')) { out.exclusions.push(entry.slice(1)); continue; }
+    if (!entry.startsWith('paths:')) { out.includes.push(entry); continue; }
+    const match = PATH_ONLY_RE.exec(entry);
+    const depth = Number(match?.[2]);
+    if (match && safeRelative(match[1]) && !/[*?]/.test(match[1]) && depth <= PATH_ONLY_MAX_DEPTH) out.pathOnly.push({ entry, prefix: match[1], depth });
+    else out.malformed.push(entry);
+  }
+  return out;
+}
+// Segments below a path-only prefix, or 0 when the path is not under it.
+const depthBelow = (prefix, path) => (path.startsWith(`${prefix}/`) ? path.slice(prefix.length + 1).split('/').length : 0);
+// The names a path-only entry hashes: every ancestor directory (with a trailing `/`) from 1 to
+// `depth` segments below the prefix, plus each file that sits within `depth` segments. No bytes are
+// read, so `snap.exists` drops a tracked file deleted on disk that the working listing still holds.
+function pathNames(snap, hub, { prefix, depth }) {
+  const names = new Set();
+  for (const file of snap.files) {
+    const below = depthBelow(prefix, file);
+    if (!below || file.startsWith(`${hub}/`) || !snap.exists(file)) continue;
+    const segments = file.slice(prefix.length + 1).split('/');
+    for (let i = 1; i < segments.length && i <= depth; i++) names.add(`${prefix}/${segments.slice(0, i).join('/')}/`);
+    if (below <= depth) names.add(file);
+  }
+  return [...names].sort();
+}
+const excluded = (exclusions, file) => exclusions.some((glob) => pathMatchesGlob(glob, file));
+// The files a domain digests: include matches outside the hub less the exclusions, the names of each
+// path-only entry, plus the domain's own page or folder.
 function domainInputs(snap, hub, domain) {
+  const { includes, exclusions, pathOnly } = sourceEntries(domain.sources);
+  const matched = matchSources(snap.files, includes, (file) => file.startsWith(`${hub}/`));
   return {
-    sources: matchSources(snap.files, domain.sources, (file) => file.startsWith(`${hub}/`)),
+    sources: exclusions.length ? matched.filter((file) => !excluded(exclusions, file)) : matched,
+    paths: pathOnly.map((spec) => ({ ...spec, names: pathNames(snap, hub, spec) })),
     contents: snap.contents(hub, domain.path),
   };
+}
+// One error per source entry that selects nothing: an include that matches no file outside the hub,
+// an exclusion that removes no included file, or a path-only entry that yields no name.
+function deadSourceErrors(snap, hub, domain, inputs) {
+  const { includes, exclusions } = sourceEntries(domain.sources);
+  const candidates = snap.files.filter((file) => !file.startsWith(`${hub}/`));
+  const matched = exclusions.length ? matchSources(candidates, includes) : [];
+  const dead = [
+    ...includes.filter((pattern) => !candidates.some((file) => pathMatchesGlob(pattern, file))),
+    ...exclusions.filter((glob) => !matched.some((file) => pathMatchesGlob(glob, file))).map((glob) => `!${glob}`),
+    ...inputs.paths.filter(({ names }) => !names.length).map(({ entry }) => entry),
+  ];
+  return dead.map((pattern) => `${domain.id} source pattern '${pattern}' matches no repository files`);
+}
+// A domain with no path-only entry hashes exactly the per-file records hashPaths hashes. Each
+// path-only entry then appends an empty path field, the entry, and its names, each NUL-terminated.
+function sourceDigest(inputs, read) {
+  const hash = createHash('sha256');
+  hashFiles(hash, inputs.sources, read);
+  for (const { entry, names } of inputs.paths) {
+    hash.update('\0'); hash.update(entry); hash.update('\0');
+    for (const name of names) { hash.update(name); hash.update('\0'); }
+  }
+  return hash.digest('hex');
 }
 // The atlas domain digests its MANIFEST.json without the fields `atlas-check.mjs stamp` writes
 // per section (`target.verifiedAt`, `target.verifiedDigest`, `target.claims`). A restamp then
@@ -169,8 +234,8 @@ const contentReader = (snap, hub, domain) => {
   const stamped = `${hub}/${domain.path}/MANIFEST.json`;
   return domain.id === 'atlas' ? (path) => (path === stamped ? withoutAtlasStamps(snap.read(path)) : snap.read(path)) : snap.read;
 };
-const digestsOf = (snap, root, hub, domain, { sources, contents }) => ({
-  sourceDigest: hashPaths(root, sources, snap.read), contentDigest: hashPaths(root, contents, contentReader(snap, hub, domain)),
+const digestsOf = (snap, root, hub, domain, inputs) => ({
+  sourceDigest: sourceDigest(inputs, snap.read), contentDigest: hashPaths(root, inputs.contents, contentReader(snap, hub, domain)),
 });
 // The digest files a snapshot holds: `held` maps `<id>.<kind>` to every digest found for it, so a
 // missing or duplicate file shows as a count other than one. A name that does not parse, a file for a
@@ -354,10 +419,14 @@ function inspect(root, manifest, hub, snap) {
     const validSources = Array.isArray(domain.sources) && domain.sources.length > 0
       && domain.sources.every((pattern) => typeof pattern === 'string' && pattern);
     if (!validSources) errors.push(`${domain.id} needs source patterns`);
-    const { sources, contents } = validSources ? domainInputs(snap, hub, domain) : { sources: [], contents: snap.contents(hub, domain.path) };
-    if (validSources && !sources.length) errors.push(`${domain.id} source patterns match no repository files`);
-    if (!contents.length) errors.push(`${domain.id} target is missing or empty: ${domain.path}`);
-    const { sourceDigest: expectedSource, contentDigest: expectedContent } = digestsOf(snap, root, hub, domain, { sources, contents });
+    const entries = validSources ? sourceEntries(domain.sources) : null;
+    for (const entry of entries?.malformed || []) errors.push(`${domain.id} has a malformed path-only source entry '${entry}'; use paths:<relative directory>@<depth 1 to ${PATH_ONLY_MAX_DEPTH}>`);
+    if (entries && !entries.includes.length && !entries.pathOnly.length && !entries.malformed.length) errors.push(`${domain.id} needs an include or path-only source entry, not only exclusions`);
+    const inputs = validSources ? domainInputs(snap, hub, domain) : { sources: [], paths: [], contents: snap.contents(hub, domain.path) };
+    if (validSources && !inputs.sources.length && !inputs.paths.some(({ names }) => names.length)) errors.push(`${domain.id} source patterns match no repository files`);
+    if (validSources) errors.push(...deadSourceErrors(snap, hub, domain, inputs));
+    if (!inputs.contents.length) errors.push(`${domain.id} target is missing or empty: ${domain.path}`);
+    const { sourceDigest: expectedSource, contentDigest: expectedContent } = digestsOf(snap, root, hub, domain, inputs);
     const held = heldDigests(domain, stored);
     if (stored) for (const key of Object.values(DIGEST_KEYS)) if (key in domain) errors.push(`${domain.id} must not carry ${key} when digestStore is files`);
     if (held.sourceDigest !== expectedSource) errors.push(`${domain.id} source digest is stale`);
@@ -564,9 +633,11 @@ if (isEntry) {
       const next = domain._computed;
       delete domain._computed;
       const inputs = domainInputs(snap, hub, domain);
+      // A path under a path-only prefix counts even when the file is gone: a deletion changes the names.
       const inBaseScope = changed === null
         || inputs.sources.some((entry) => changed.has(entry))
-        || inputs.contents.some((entry) => changed.has(entry));
+        || inputs.contents.some((entry) => changed.has(entry))
+        || inputs.paths.some(({ prefix }) => [...changed].some((path) => depthBelow(prefix, path)));
       const drifted = next.held.sourceDigest !== next.sourceDigest
         || next.held.contentDigest !== next.contentDigest;
       if ((!f['--only'] || domain.id === f['--only']) && inBaseScope && (forceAll || drifted)) wanted.push({ domain, next, inputs });
@@ -599,7 +670,20 @@ if (isEntry) {
       const affectedSources = [...changed].filter((file) => file === collection.root || file.startsWith(`${collection.root}/`) || generated.includes(file)).sort();
       return { id: collection.id, index: `${hub}/${collection.index}`, inventory: `${hub}/${collection.inventory}`, affectedSources };
     }).filter((collection) => collection.affectedSources.length);
-    const plan = { version: manifest.version, hub, manifestSha256: sha256(readFileSync(path)), changed: [...changed].sort(), domains: manifest.domains.map((domain) => ({ id: domain.id, path: `${hub}/${domain.path}`, affectedSources: [...changed].filter((file) => domain.sources.some((pattern) => pathMatchesGlob(pattern, file))).sort(), status: domain.status })).filter((domain) => domain.affectedSources.length), records };
+    // A domain lists `exclusions`, `excludedSources` and `pathSources` only when it declares them, so
+    // the plan of a manifest that uses neither keeps its shape. `excludedSources` names the changed
+    // files an exclusion left out, and keeps the domain listed, so a reader sees why no restamp is due.
+    const planDomain = (domain) => {
+      const { includes, exclusions, pathOnly } = sourceEntries(domain.sources);
+      const included = [...changed].filter((file) => includes.some((pattern) => pathMatchesGlob(pattern, file))).sort();
+      const excludedSources = included.filter((file) => excluded(exclusions, file));
+      const affectedSources = [...changed].filter((file) => (included.includes(file) && !excludedSources.includes(file))
+        // Any depth, as in sync --base: a file below the depth can still add or remove an ancestor name.
+        || pathOnly.some(({ prefix }) => depthBelow(prefix, file) > 0)).sort();
+      return { id: domain.id, path: `${hub}/${domain.path}`, affectedSources, status: domain.status,
+        ...(exclusions.length ? { exclusions, excludedSources } : {}), ...(pathOnly.length ? { pathSources: pathOnly.map(({ entry }) => entry) } : {}) };
+    };
+    const plan = { version: manifest.version, hub, manifestSha256: sha256(readFileSync(path)), changed: [...changed].sort(), domains: manifest.domains.map(planDomain).filter((domain) => domain.affectedSources.length || domain.excludedSources?.length), records };
     for (const domain of manifest.domains) delete domain._computed;
     const output = `${JSON.stringify(plan, null, 2)}\n`; if (f['--out']) atomicWrite(resolve(f['--out']), output); else process.stdout.write(output);
   }

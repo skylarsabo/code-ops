@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Regression coverage for generic manifest discovery, interior globs, and installed extraction.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { tally, withDetail } from '../harness.mjs';
@@ -835,6 +835,164 @@ try {
     check('files store: the merged tree fails check (two files per restamped domain)', tool(['check']).status === 1 && staleOf(tool) === 'architecture,atlas', staleOf(tool));
     r = tool(['sync']);
     check('files store: sync resolves the merged tree', r.status === 0 && tool(['check']).status === 0, r.all);
+  }
+
+  // Pinned digest: a domain that uses no exclusion or path-only entry hashes the same bytes as the
+  // tool before those forms existed. The literals came from the earlier hashPaths over fm-json's files.
+  const pinned = Object.fromEntries(jsonManifest.domains.map((d) => [d.id, d.sourceDigest]));
+  check('pinned digest: plain-glob domains keep their pre-change source digests', pinned.atlas === 'd633eb2e6692beb512794645f843f3760eaab60ea213b1f25e981dbd3e73223c'
+    && pinned.architecture === 'fa08c1c661ff5c231d38aa255e405564e2d29ba270c9f2cdaa2389bfdada2805', JSON.stringify(pinned));
+
+  // Scope precision: per-entry dead checks, exclusions `!<glob>`, and path-only `paths:<prefix>@<depth>`.
+  {
+    const dir = join(work, 'scope');
+    for (const sub of ['scripts', 'src/keep', 'src/gen', 'src/tree/sub/deep', 'project-docs/98 System', 'project-docs/40 Engineering']) mkdirSync(join(dir, sub), { recursive: true });
+    for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
+    const seed = { 'src/keep/a.txt': 'a\n', 'src/gen/b.txt': 'b\n', 'src/tree/x.txt': 'x\n', 'src/tree/sub/y.txt': 'y\n', 'src/tree/sub/deep/z.txt': 'z\n' };
+    for (const [file, text] of Object.entries(seed)) writeFileSync(join(dir, file), text);
+    for (const id of required) writeFileSync(join(dir, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
+    git(['init', '--quiet', '-b', 'main'], dir);
+    const tool = fixtureTool(dir);
+    const setSources = (sources) => writeFileSync(manifestOf(dir), `${JSON.stringify({
+      version: 1, hub: 'project-docs',
+      domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: { architecture: sources, contracts: ['src/keep/**'] }[id] || ['scripts/**'], sourceDigest: '', contentDigest: '' })),
+    }, null, 2)}\n`);
+    const deadLine = (pattern) => `architecture source pattern '${pattern}' matches no repository files`;
+
+    setSources(['src/keep/**', 'src/typo/**']);
+    let bytes = manifestBytes(dir);
+    r = tool(['check']);
+    check('scope: one dead pattern among live ones fails check, naming the domain and the pattern', r.status === 1 && r.all.includes(deadLine('src/typo/**'))
+      && !r.all.includes(deadLine('src/keep/**')) && !r.all.includes('architecture source patterns match no repository files'), r.all);
+    r = tool(['sync']);
+    check('scope: sync refuses a dead pattern and writes nothing', r.status === 1 && r.all.includes(deadLine('src/typo/**')) && manifestBytes(dir) === bytes, r.all);
+    r = tool(['plan']);
+    check('scope: plan refuses a dead pattern', r.status === 1 && r.all.includes(deadLine('src/typo/**')), r.all);
+    setSources(['src/typo/**']);
+    r = tool(['check']);
+    check('scope: an all-dead domain keeps the whole-domain error', r.status === 1 && r.all.includes('architecture source patterns match no repository files') && r.all.includes(deadLine('src/typo/**')), r.all);
+    setSources(['src/**', '!src/none/**']);
+    bytes = manifestBytes(dir);
+    r = tool(['check']);
+    check('scope: a dead exclusion fails check with the same error', r.status === 1 && r.all.includes(deadLine('!src/none/**')), r.all);
+    r = tool(['sync']);
+    check('scope: sync refuses a dead exclusion and writes nothing', r.status === 1 && r.all.includes(deadLine('!src/none/**')) && manifestBytes(dir) === bytes, r.all);
+    setSources(['!src/gen/**']);
+    r = tool(['check']);
+    check('scope: a domain of exclusions only is a structural error', r.status === 1 && r.all.includes('architecture needs an include or path-only source entry'), r.all);
+    for (const entry of ['paths:src/tree@0', 'paths:src/tree@33', 'paths:src/tree@01', 'paths:src/*@1', 'paths:../src@1', 'paths:src/tree/@1', 'paths:src/tree', 'paths:@2']) {
+      setSources(['src/keep/**', entry]);
+      r = tool(['sync']);
+      check(`scope: the malformed path-only entry ${entry} is a structural error naming it`, r.status === 1 && r.all.includes(`architecture has a malformed path-only source entry '${entry}'`), r.all);
+    }
+    setSources(['src/keep/**', 'paths:src/none@1']);
+    r = tool(['check']);
+    check('scope: a path-only entry with no name is dead', r.status === 1 && r.all.includes(deadLine('paths:src/none@1')), r.all);
+
+    // Exclusions.
+    setSources(['src/**', '!src/gen/**']);
+    r = tool(['sync']);
+    commitIn(dir, 'exclusion base');
+    check('scope: an exclusion domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
+    writeFileSync(join(dir, 'src', 'gen', 'b.txt'), 'b1\n');
+    r = tool(['check']);
+    check('scope: an excluded path change leaves check at exit 0', r.status === 0, r.all);
+    writeFileSync(join(dir, 'src', 'keep', 'a.txt'), 'a1\n');
+    check('scope: a non-excluded sibling change goes stale', staleOf(tool) === 'architecture,contracts', staleOf(tool));
+    r = tool(['plan']);
+    const planned = r.status === 0 ? JSON.parse(r.out).domains : [];
+    const arch = planned.find((d) => d.id === 'architecture'); const contracts = planned.find((d) => d.id === 'contracts');
+    check('scope: plan shows exclusions and leaves out the excluded changed file', JSON.stringify(arch?.exclusions) === '["src/gen/**"]'
+      && JSON.stringify(arch?.affectedSources) === '["src/keep/a.txt"]' && JSON.stringify(arch?.excludedSources) === '["src/gen/b.txt"]'
+      && !('pathSources' in (arch || {})), r.all);
+    git(['checkout', '--', 'src/keep'], dir);
+    const onlyExcluded = JSON.parse(tool(['plan']).out).domains.find((d) => d.id === 'architecture');
+    check('scope: plan keeps a domain whose only changed sources are excluded', JSON.stringify(onlyExcluded?.affectedSources) === '[]'
+      && JSON.stringify(onlyExcluded?.excludedSources) === '["src/gen/b.txt"]', JSON.stringify(onlyExcluded));
+    check('scope: plan adds no key to a domain that declares neither form', JSON.stringify(Object.keys(contracts || {})) === '["id","path","affectedSources","status"]', r.all);
+    git(['checkout', '--', 'src'], dir);
+
+    // Path-only: names under src/tree to depth 2 are src/tree/x.txt, src/tree/sub/, src/tree/sub/y.txt, src/tree/sub/deep/.
+    setSources(['paths:src/tree@2']);
+    r = tool(['sync']);
+    const pathBase = commitIn(dir, 'path-only base');
+    check('scope: a path-only domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
+    const pathCase = (label, mutate, undo, stale) => {
+      mutate();
+      const got = staleOf(tool);
+      const index = tool(['check', '--index']);
+      check(`scope: path-only ${label} ${stale ? 'goes stale' : 'stays fresh'}`, got === (stale ? 'architecture' : ''), got);
+      check(`scope: path-only ${label} leaves check --index on the index`, index.status === 0, index.all);
+      undo();
+    };
+    const restore = () => { git(['checkout', '--', 'src'], dir); git(['clean', '-fdq', '--', 'src'], dir); };
+    pathCase('content edit', () => writeFileSync(join(dir, 'src', 'tree', 'x.txt'), 'x1\n'), restore, false);
+    pathCase('change deeper than the depth', () => {
+      writeFileSync(join(dir, 'src', 'tree', 'sub', 'deep', 'z.txt'), 'z1\n');
+      writeFileSync(join(dir, 'src', 'tree', 'sub', 'deep', 'w.txt'), 'w\n');
+    }, restore, false);
+    pathCase('rename on disk', () => renameSync(join(dir, 'src', 'tree', 'x.txt'), join(dir, 'src', 'tree', 'x2.txt')), restore, true);
+    pathCase('new directory within the depth', () => { mkdirSync(join(dir, 'src', 'tree', 'new')); writeFileSync(join(dir, 'src', 'tree', 'new', 'f.txt'), 'f\n'); }, restore, true);
+    git(['mv', 'src/tree/x.txt', 'src/tree/x2.txt'], dir);
+    check('scope: path-only staged rename goes stale in check --index too', staleOf(tool) === 'architecture' && tool(['check', '--index']).status === 1, staleOf(tool));
+    git(['mv', 'src/tree/x2.txt', 'src/tree/x.txt'], dir);
+    check('scope: path-only rename back is fresh', tool(['check']).status === 0, tool(['check']).all);
+    rmSync(join(dir, 'src', 'tree', 'sub'), { recursive: true });
+    check('scope: path-only directory deletion goes stale', staleOf(tool) === 'architecture', staleOf(tool));
+    r = tool(['sync', '--base', pathBase]);
+    check('scope: sync --base restamps a path-only domain after a directory is deleted', r.status === 0 && r.out.includes('1 changed vs') && tool(['check']).status === 0, r.all);
+
+    // A new file two segments below a depth-1 prefix adds the ancestor name src/tree/newdir/, so
+    // check goes stale and plan must list that file at any depth, not only within the depth.
+    restore();
+    setSources(['paths:src/tree@1']);
+    r = tool(['sync']);
+    commitIn(dir, 'path-only depth-1 base');
+    check('scope: a depth-1 path-only domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
+    mkdirSync(join(dir, 'src', 'tree', 'newdir'));
+    writeFileSync(join(dir, 'src', 'tree', 'newdir', 'f.txt'), 'f\n');
+    r = tool(['check']);
+    check('scope: a new file below the depth makes the path-only source digest stale', r.status === 1 && r.all.includes('architecture source digest is stale'), r.all);
+    r = tool(['plan']);
+    const deepArch = r.status === 0 ? JSON.parse(r.out).domains.find((d) => d.id === 'architecture') : undefined;
+    check('scope: plan lists a file below the path-only depth in affectedSources', JSON.stringify(deepArch?.affectedSources) === '["src/tree/newdir/f.txt"]'
+      && JSON.stringify(deepArch?.pathSources) === '["paths:src/tree@1"]', r.all);
+    restore();
+  }
+
+  // Atlas stamp file: a real `atlas-check.mjs stamp` leaves the atlas domain digest alone, and an
+  // atlas domain on the sections folder beside a second domain on INBOX.md stays valid.
+  for (const [label, atlasPath] of [['whole', '98 System/Atlas'], ['split', '98 System/Atlas/sections']]) {
+    const dir = join(work, `stamp-${label}`);
+    const atlasRel = 'project-docs/98 System/Atlas';
+    for (const sub of ['scripts', 'project-docs/40 Engineering']) mkdirSync(join(dir, sub), { recursive: true });
+    for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
+    for (const id of required.filter((id) => id !== 'atlas')) writeFileSync(join(dir, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
+    git(['init', '--quiet', '-b', 'main'], dir);
+    // init and add take no --root; they resolve --atlas from the working directory.
+    const atlas = (args) => run(join(ROOT, 'scripts', 'atlas-check.mjs'), [...args, '--atlas', atlasRel, ...(args[0] === 'stamp' ? ['--root', dir] : [])], dir);
+    const setup = [atlas(['init']), atlas(['add', '--section', 's', '--scope', 'scripts'])];
+    const prosePath = join(dir, atlasRel, 'sections', 's.md');
+    if (existsSync(prosePath)) writeFileSync(prosePath, '# S\n\nThe digest helpers live in scripts/record-lib.mjs:1.\n');
+    writeFileSync(join(dir, atlasRel, 'INBOX.md'), '# Inbox\n');
+    const domains = required.map((id) => ({ id, path: id === 'atlas' ? atlasPath : `40 Engineering/${id}.md`, status: 'current', sources: ['scripts/**'], sourceDigest: '', contentDigest: '' }));
+    if (label === 'split') domains.push({ id: 'atlas-inbox', path: '98 System/Atlas/INBOX.md', status: 'current', sources: ['scripts/**'], sourceDigest: '', contentDigest: '' });
+    writeFileSync(manifestOf(dir), `${JSON.stringify({ version: 1, hub: 'project-docs', domains }, null, 2)}\n`);
+    const tool = fixtureTool(dir);
+    r = tool(['sync']);
+    commitIn(dir, 'atlas base');
+    check(`atlas stamp (${label}): the fixture syncs and checks`, setup.every((s) => s.status === 0) && r.status === 0 && tool(['check']).status === 0, `${setup.map((s) => s.out).join('')}${r.all}`);
+    const atlasDigest = () => JSON.parse(manifestBytes(dir)).domains.find((d) => d.id === 'atlas').contentDigest;
+    const before = { atlas: readFileSync(join(dir, atlasRel, 'MANIFEST.json'), 'utf8'), digest: atlasDigest() };
+    const stamp = atlas(['stamp', '--section', 's']);
+    check(`atlas stamp (${label}): the real stamp rewrites MANIFEST.json`, stamp.status === 0 && readFileSync(join(dir, atlasRel, 'MANIFEST.json'), 'utf8') !== before.atlas, stamp.out);
+    r = tool(['check']);
+    check(`atlas stamp (${label}): check stays exit 0 after the stamp`, r.status === 0, r.all);
+    git(['add', '-A'], dir);
+    r = tool(['check', '--index']);
+    check(`atlas stamp (${label}): check --index stays exit 0 after the stamp`, r.status === 0, r.all);
+    r = tool(['sync', '--all']);
+    check(`atlas stamp (${label}): the atlas content digest is unchanged by the stamp`, r.status === 0 && atlasDigest() === before.digest, r.all);
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 if (failures.length) { console.error(`\n${failures.join('\n')}`); process.exit(1); }

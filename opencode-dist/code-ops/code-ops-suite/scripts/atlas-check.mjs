@@ -3,7 +3,7 @@
 // staleness (code-ops-docs/40 Engineering/Techniques/atlas.md). Runs INSIDE a target repo, never against this one.
 //
 //   node scripts/atlas-check.mjs init  --atlas <dir>
-//   node scripts/atlas-check.mjs add   --atlas <dir> --section <slug> --scope <pathspec> [--scope <pathspec> ...]
+//   node scripts/atlas-check.mjs add   --atlas <dir> --section <slug> --scope <pathspec> [--scope <pathspec> ...] [--root <dir>]
 //   node scripts/atlas-check.mjs check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--stats]
 //   node scripts/atlas-check.mjs stamp --atlas <dir> --section <slug> [--root <dir>] [--at <sha>]
 //   node scripts/atlas-check.mjs retarget --atlas <dir> [--section <slug>] [--root <dir>] [--dry-run]
@@ -46,6 +46,14 @@
 // to be a pin is therefore also checked at RESOLUTION time — the full sha must extend the given
 // value (see resolvePin) — and a hex-named ref fails closed the same way HEAD does.
 //
+// A scope entry is a git pathspec, and git stays authoritative: the digest and the staleness diff
+// are computed from it. The context tools read the same entry through `pathMatchesGlob`
+// (context-index-lib.mjs), whose `*` stops at '/' and which treats '[' literally, while git's `*`
+// crosses '/' and '[...]' is a character class. So `check` reads every entry both ways on the
+// tracked tree, atlas excluded from both, and prints a `scope mismatch` line beneath the section
+// verdict when the two file sets differ. A mismatch never changes the verdict; it fails `--gate`,
+// and `add` refuses such an entry.
+//
 // Scope matching is git's own pathspec semantics, not a reimplemented globber. Digest-backed
 // sections are FRESH only when the framed raw index and worktree state matches exactly; a
 // default stamp therefore requires scoped work to be staged. Legacy sections without a digest
@@ -57,7 +65,8 @@
 // A scope that matches no tracked file at all is a DEAD scope (a typo, or a tree that moved),
 // reported STALE: it silently reports FRESH forever otherwise, since nothing can ever change
 // inside a scope that covers nothing. It is a per-section trust failure, not a malformed
-// manifest, so it is fail-safe STALE rather than fail-closed.
+// manifest, so it is fail-safe STALE rather than fail-closed. The same holds per entry: one dead
+// entry beside live ones reads STALE and is named on the section's one verdict line.
 //
 // Coverage sweep (the atlas's own tree excluded from both sides): every first path segment of
 // `git ls-files` that no section's scope actually
@@ -67,7 +76,8 @@
 // Exit: 0 clean (check without --gate or --claims-gate is always 0 unless the manifest is
 //         malformed);
 //       1 violation-or-gated (malformed manifest, refused write, unknown slug/sha, a scope
-//         suggestion with no symbol index, --gate with at least one STALE section, or
+//         suggestion with no symbol index, --gate with at least one STALE section or scope
+//         mismatch, `add` with a mismatching or unreadable entry, or
 //         --claims-gate with at least one claim the register classifier did not call FRESH);
 //       2 usage error (unknown subcommand, unknown flag, missing/blank flag value).
 
@@ -78,6 +88,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join, sep, relative, isAbsolute, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractRefs, REF_RE } from './citation-lib.mjs';
+import { pathMatchesGlob } from './context-index-lib.mjs';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // A stamp is an immutable object name, never a ref. See the moving-ref note in the header.
@@ -104,7 +115,7 @@ const CLAIM_FRESH = 'FRESH';
 
 function usage() {
   console.error('usage: atlas-check.mjs init  --atlas <dir>');
-  console.error('       atlas-check.mjs add   --atlas <dir> --section <slug> --scope <pathspec> [--scope <pathspec> ...]');
+  console.error('       atlas-check.mjs add   --atlas <dir> --section <slug> --scope <pathspec> [--scope <pathspec> ...] [--root <dir>]');
   console.error('       atlas-check.mjs check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--stats]');
   console.error('       atlas-check.mjs stamp --atlas <dir> --section <slug> [--root <dir>] [--at <sha>]');
   console.error('       atlas-check.mjs retarget --atlas <dir> [--section <slug>] [--root <dir>] [--dry-run]');
@@ -192,6 +203,42 @@ function scopeDigest(root, scope, excludeAtlas) {
     digest: createHash('sha256').update(Buffer.from('atlas-scope-digest-v2\0')).update(frame(scopeBytes)).update(frame(index.out)).update(frame(dirty.out)).digest('hex'),
     paths,
   };
+}
+
+// Tracked paths matching `pathspec`, or null when git fails. `-z` because git C-quotes a path with
+// a non-ASCII or special character, and a quoted path would fail every glob.
+function lsFilesZ(root, pathspec) {
+  const r = gitBuffer(['ls-files', '-z', '--', ...pathspec], root);
+  return r.ok ? r.out.toString('utf8').split('\0').filter(Boolean) : null;
+}
+
+// The atlas exclusion as a path test, for the per-entry readings. WHY not `:(exclude)`: git 2.49
+// drops every match for some single-entry lists such as `lib/MyFolder/** :(exclude)docs/atlas`
+// while the same entry alone, or beside a second entry, matches. A per-entry reading that carried
+// the exclusion would then call a live entry dead.
+const atlasPathTest = ({ atlasRel, exclude }) =>
+  (path) => exclude.length > 0 && (path === atlasRel || path.startsWith(`${atlasRel}/`));
+
+// Both readings of one scope entry on the tracked tree, the atlas excluded from both: git's
+// pathspec (authoritative, since the digest and the diff use it) and `pathMatchesGlob` (what the
+// context tools use). One git call per entry. `git` is null when git rejects the entry; `tools` is
+// null when either side is unknown. `atlasOnly` marks a dead entry whose only matches are atlas files.
+function readScopeEntry(root, entry, inAtlas, tracked) {
+  const raw = lsFilesZ(root, [entry]);
+  const gitPaths = raw && raw.filter((path) => !inAtlas(path));
+  const tools = gitPaths && tracked ? tracked.filter((path) => pathMatchesGlob(entry, path)) : null;
+  return { entry, git: gitPaths, tools, atlasOnly: gitPaths?.length === 0 && raw.length > 0 };
+}
+
+// The disagreement between the two readings, or null. A set comparison, not a count comparison:
+// two readings can match the same number of different files.
+function scopeMismatch({ entry, git: gitPaths, tools }) {
+  if (!gitPaths || !tools) return null;
+  const gitSet = new Set(gitPaths);
+  const toolSet = new Set(tools);
+  const differ = [...gitPaths.filter((p) => !toolSet.has(p)), ...tools.filter((p) => !gitSet.has(p))].sort();
+  if (differ.length === 0) return null;
+  return `scope mismatch: '${entry}' — git pathspec matches ${gitPaths.length} file(s), the context tools match ${tools.length}; first difference: ${differ[0]}`;
 }
 
 // Resolve a value that CLAIMS to be a sha pin — a manifest `verifiedAt`, or `stamp --at <sha>`.
@@ -535,7 +582,7 @@ function cmdInit(args) {
 // the `unverified` placeholder, so the section reports STALE from the moment it exists and
 // only a `stamp` — after someone actually wrote and checked the prose — can make it FRESH.
 function cmdAdd(args) {
-  const f = parseFlags(args, new Set(['--atlas', '--section', '--scope']), new Set(['--scope']));
+  const f = parseFlags(args, new Set(['--atlas', '--section', '--scope', '--root']), new Set(['--scope']));
   for (const req of ['--atlas', '--section', '--scope'])
     if (!(req in f)) { console.error(`x add needs ${req}`); usage(); }
   const atlasDir = atlasDirOf(f);
@@ -553,6 +600,18 @@ function cmdAdd(args) {
   if (manifest.sections.some((s) => s.slug === slug)) {
     console.error(`x section '${slug}' already exists — pick another slug, or edit its prose and re-stamp it`);
     process.exit(1);
+  }
+  // An entry the two matchers read differently would make `check --gate` fail from the moment
+  // the section exists, so refuse it here, before anything is written. When git cannot read the
+  // tree (an atlas outside any repository), there is nothing to compare and `add` proceeds as it
+  // always has; `check` makes the comparison once a tree exists.
+  const root = repoRootOf(atlasDir, f['--root']);
+  const inAtlas = atlasPathTest(atlasExclusion(root, atlasDir));
+  const tracked = lsFilesZ(root, [])?.filter((path) => !inAtlas(path)) ?? null;
+  for (const g of scope) {
+    const reading = readScopeEntry(root, g, inAtlas, tracked);
+    const mismatch = scopeMismatch(reading);
+    if (mismatch) { console.error(`x ${mismatch} — rewrite the entry so both read the same files`); process.exit(1); }
   }
 
   const rel = `sections/${slug}.md`;
@@ -650,7 +709,7 @@ function cmdCheck(args) {
 
   // The freshness verdict for one section. Extracted from the loop body unchanged except that its
   // early exits became returns, so every verdict path is followed by the same claim report.
-  const reportSection = (s, idx) => {
+  const reportSection = (s, idx, readings) => {
     // Fail CLOSED on a hex-named ref, for the same reason the shape rule rejects `HEAD`: this is
     // a manifest whose pin lies, not a stamp that has aged out. The shape rule and this
     // resolution rule are separate and both load-bearing — `main` is caught by shape,
@@ -680,10 +739,11 @@ function cmdCheck(args) {
     // forever on a claim nobody can invalidate. Catch it before the diff verdict and call it what
     // it is: a section whose scope no longer points at the code. Per-section trust failure, so
     // STALE — not a manifest schema violation, since the store itself is well-formed.
-    const alive = digestState === null
-      ? git(['ls-files', '--', ...s.scope, ...excludeAtlas], root)
-      : { ok: true, paths: digestState.paths };
-    if (alive.ok && (alive.paths ?? lines(alive.out)).length === 0) {
+    // Without a digest, the per-entry readings answer the whole-scope question too: git ORs the
+    // entries of one pathspec list, so the scope is dead exactly when every entry read empty.
+    const deadEntries = readings.filter((r) => r.git?.length === 0);
+    const allDead = digestState === null ? deadEntries.length === readings.length : digestState.paths.length === 0;
+    if (allDead) {
       stale++;
       // Diagnose causally: if the same scope DOES match tracked files once the atlas exclusion
       // is lifted, the exclusion is the cause — the scope only covers the atlas's own tree,
@@ -694,6 +754,17 @@ function cmdCheck(args) {
         console.log(`  !!  STALE  ${s.slug}  — scope matches only the atlas directory ('${atlasRel}'), which is excluded from freshness tracking: the atlas does not describe itself; re-scope it at the code`);
       else
         console.log(`  !!  STALE  ${s.slug}  — scope matches no tracked file (dead scope: a typo or a moved tree; re-scope and re-stamp)`);
+      return;
+    }
+    // One dead entry beside live ones is the same trust failure at a finer grain: nothing that
+    // entry was meant to cover can ever move the verdict. Same causal diagnosis per entry, and
+    // every dead entry on the one verdict line, since a report keeps one line per slug.
+    if (deadEntries.length > 0) {
+      stale++;
+      const reasons = deadEntries.map(({ entry, atlasOnly }) => (atlasOnly
+        ? `scope entry '${entry}' matches only the atlas directory ('${atlasRel}'), which is excluded from freshness tracking: the atlas does not describe itself; re-scope it at the code`
+        : `scope entry '${entry}' matches no tracked file (dead entry: a typo or a moved tree; re-scope and re-stamp)`));
+      console.log(`  !!  STALE  ${s.slug}  — ${reasons.join('; ')}`);
       return;
     }
     // `<pinned> --` (no `..HEAD`) diffs the pin against the WORKING TREE, so an uncommitted edit
@@ -746,8 +817,27 @@ function cmdCheck(args) {
     }
   };
 
+  // A mismatch is reported on every verdict path, never-stamped included, because it is a fact
+  // about the entry, not about the stamp. It is its own line and never a verdict: the report
+  // keeps one verdict line per slug, and the section's freshness does not depend on it.
+  // deferred(entries x tracked files pathMatchesGlob calls, prefilter candidates by the entry's literal prefix if a large atlas measures slow)
+  const inAtlas = atlasPathTest({ atlasRel, exclude: excludeAtlas });
+  const tracked = lsFilesZ(root, [])?.filter((path) => !inAtlas(path)) ?? null;
+  let mismatches = 0;
+  const readingCache = new Map();
   for (const [idx, s] of manifest.sections.entries()) {
-    reportSection(s, idx);
+    // One reading per distinct entry: sections often share an entry, and each reading is a git call.
+    const readings = s.scope.map((entry) => {
+      if (!readingCache.has(entry)) readingCache.set(entry, readScopeEntry(root, entry, inAtlas, tracked));
+      return readingCache.get(entry);
+    });
+    reportSection(s, idx, readings);
+    for (const reading of readings) {
+      const mismatch = scopeMismatch(reading);
+      if (!mismatch) continue;
+      mismatches++;
+      console.log(`      !! ${mismatch}`);
+    }
     reportClaims(s);
     reportComparisons(s);
   }
@@ -755,15 +845,15 @@ function cmdCheck(args) {
   // ---- coverage sweep (advisory, even under --gate) --------------------------
   // Same exclusion on both sides of the sweep: the atlas's own tree neither needs coverage nor
   // grants it, so it is neither reported unmapped nor able to mark a segment mapped.
-  const tracked = git(['ls-files', '--', ...excludeAtlas], root);
+  const sweepTracked = git(['ls-files', '--', ...excludeAtlas], root);
   const unmapped = [];
   let sweepRan = true;
-  if (!tracked.ok) {
+  if (!sweepTracked.ok) {
     sweepRan = false;
-    console.log(`  advisory: coverage sweep skipped — git ls-files failed in ${root}: ${tracked.err.trim().split('\n')[0]}`);
+    console.log(`  advisory: coverage sweep skipped — git ls-files failed in ${root}: ${sweepTracked.err.trim().split('\n')[0]}`);
   } else {
     const topOf = (p) => p.split('/')[0]; // git always reports forward slashes, on every platform
-    const allTop = new Set(lines(tracked.out).map(topOf));
+    const allTop = new Set(lines(sweepTracked.out).map(topOf));
     const allScopes = manifest.sections.flatMap((s) => s.scope);
     // Covered = a top-level segment that some scope matches a TRACKED FILE under. A scope of
     // `src/auth/**` therefore covers segment `src` only if such a file actually exists — a
@@ -786,15 +876,20 @@ function cmdCheck(args) {
   // The summary must not claim coverage a skipped sweep never established.
   const unmappedCell = sweepRan ? `${unmapped.length} unmapped` : 'unmapped unknown (sweep skipped)';
   const uncitedCell = uncited ? `, ${uncited} uncited comparison(s)` : '';
-  console.log(`\n${manifest.sections.length} section(s), ${stale} stale, ${unmappedCell}${uncitedCell}.`);
+  const mismatchCell = mismatches ? `, ${mismatches} scope mismatch(es)` : '';
+  console.log(`\n${manifest.sections.length} section(s), ${stale} stale, ${unmappedCell}${uncitedCell}${mismatchCell}.`);
   if (claimsTotal) console.log(`${claimsTotal} claim(s), ${claimsUnfresh} needing re-verification.`);
   if (stats) console.log(`git subprocesses: ${gitCallCount}`);
   // Two independent gates. `--gate` still owns the section verdict and its meaning is unchanged;
   // `--claims-gate` owns the finer question and fires on any claim the register classifier did not
   // call FRESH, an unclassifiable one included.
-  const gated = (stale && gate) || (claimsUnfresh && claimsGate);
+  // A scope mismatch fails `--gate` like a stale section: the atlas and the context tools would
+  // otherwise disagree about which files a section covers. Plain `check` stays exit 0, as for stale.
+  const gated = ((stale || mismatches) && gate) || (claimsUnfresh && claimsGate);
   if (stale && gate)
     console.error('--gate: stale section(s) present — re-derive and re-stamp them, or treat their claims as leads, not facts.');
+  if (mismatches && gate)
+    console.error(`--gate: ${mismatches} scope mismatch(es) — git and the context tools read those entries differently; rewrite each entry so both read the same files.`);
   if (claimsUnfresh && claimsGate)
     console.error(`--claims-gate: ${claimsUnfresh} claim(s) no longer sit on the code they cite — re-read those lines and re-stamp the section.`);
   if (gated) process.exit(1);

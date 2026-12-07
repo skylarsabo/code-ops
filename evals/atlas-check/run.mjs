@@ -351,8 +351,10 @@ try {
     cachedPinCheck.status === 0 && /ok\s+FRESH\s+odd\b/.test(cachedPinCheck.out), cachedPinCheck.out);
   check('o. repeated verifiedAt pins keep every section FRESH',
     cachedPin[0].verifiedAt === cachedPin[1].verifiedAt && /ok\s+FRESH\s+ordinary\b/.test(cachedPinCheck.out), cachedPinCheck.out);
+  // 13 before the scope-mismatch check, plus one tracked-tree listing per run and one
+  // `ls-files` per scope entry (two entries here).
   check('o. digest liveness and repeated pins stay inside the Git-process budget',
-    /git subprocesses: 13\b/.test(cachedPinCheck.out), cachedPinCheck.out);
+    /git subprocesses: 16\b/.test(cachedPinCheck.out), cachedPinCheck.out);
 
   // A scope dead only because of the atlas exclusion must name that cause rather than suggest
   // a typo — both for a scope inside the atlas dir and for one a level up whose only tracked
@@ -832,6 +834,157 @@ try {
   check('z. an unknown slug exits 1 naming the known ones', z3.status === 1 && /unknown section slug: not-a-section/.test(z3.out), z3.out);
   check('z. scope without --suggest exits 2', run(['scope', 'core', '--atlas', atlasSC], SC).status === 2);
   check('z. scope without a slug exits 2', run(['scope', '--atlas', atlasSC, '--suggest'], SC).status === 2);
+
+  // ============================================================ L. per-entry dead scope and scope mismatch
+  // A dead entry beside a live one reads STALE on one verdict line; an entry git and the context
+  // tools (pathMatchesGlob) read differently prints a mismatch line, never a second verdict.
+  const verdictLines = (out, slug) => out.split(/\r?\n/).filter((l) => new RegExp(`^\\s*(?:ok|!!)\\s+(?:FRESH|STALE)\\s+${slug}\\b`).test(l));
+  const SP = newRepo('scope-precision');
+  put(SP, 'src/a.js', 'a\n');
+  put(SP, 'src/sub/c.js', 'c\n');
+  put(SP, 'src/app/[industry]/page.js', 'p\n');
+  put(SP, 'lib/b.js', 'b\n');
+  commit(SP, 'init');
+  const atlasSP = join(SP, 'docs', 'atlas');
+  run(['init', '--atlas', atlasSP]);
+  const spSection = (slug, scope) => {
+    put(SP, `docs/atlas/sections/${slug}.md`, `# ${slug}\n`);
+    return { slug, file: `sections/${slug}.md`, scope, verifiedAt: 'unverified' };
+  };
+  const spWrite = (sections) => { writeManifest(SP, { version: 1, sections }); commit(SP, 'atlas'); };
+
+  // ae1. legacy (sha-pinned) section with one dead entry among live ones
+  spWrite([spSection('legacy', ['src/a.js', 'nope/**', 'lib/**'])]);
+  run(['stamp', '--atlas', atlasSP, '--section', 'legacy', '--at', g(SP, ['rev-parse', 'HEAD']).trim()]);
+  const ae1 = run(['check', '--atlas', atlasSP]);
+  check('ae. one dead entry among live ones reads STALE, naming the section and the entry',
+    verdictLines(ae1.out, 'legacy').length === 1
+    && /!!\s+STALE\s+legacy\s+— scope entry 'nope\/\*\*' matches no tracked file \(dead entry: a typo or a moved tree; re-scope and re-stamp\)/.test(ae1.out), ae1.out);
+  check('ae. --gate exits non-zero on a dead entry', run(['check', '--atlas', atlasSP, '--gate']).status === 1);
+
+  // ae2. digest-backed section, plus an entry that matches only the atlas directory
+  const spDigest = readManifest(SP).sections.map((s) => s);
+  spDigest.push(spSection('digest', ['lib/**', 'gone/**', 'docs/atlas/sections/**']));
+  writeManifest(SP, { version: 1, sections: spDigest }); commit(SP, 'digest section');
+  run(['stamp', '--atlas', atlasSP, '--section', 'digest']);
+  commit(SP, 'stamp');
+  const ae2 = run(['check', '--atlas', atlasSP, '--gate']);
+  check('ae. a digest-backed section with a dead entry reads STALE on exactly one verdict line',
+    verdictLines(ae2.out, 'digest').length === 1 && /!!\s+STALE\s+digest\s+— scope entry 'gone\/\*\*' matches no tracked file/.test(ae2.out) && ae2.status === 1, ae2.out);
+  check('ae. an entry matching only the atlas dir gets the atlas-directory diagnosis on the same line',
+    /scope entry 'docs\/atlas\/sections\/\*\*' matches only the atlas directory \('docs\/atlas'\)/.test(verdictLines(ae2.out, 'digest')[0] ?? ''), ae2.out);
+
+  // ae4. remove the dead entries and restamp: FRESH
+  const fixed = readManifest(SP);
+  fixed.sections.find((s) => s.slug === 'digest').scope = ['lib/**'];
+  fixed.sections.find((s) => s.slug === 'legacy').scope = ['src/a.js', 'lib/**'];
+  writeManifest(SP, fixed); commit(SP, 'rescope');
+  run(['stamp', '--atlas', atlasSP, '--section', 'digest']);
+  run(['stamp', '--atlas', atlasSP, '--section', 'legacy']);
+  commit(SP, 'restamp');
+  const ae4 = run(['check', '--atlas', atlasSP, '--gate']);
+  check('ae. removing the dead entries and restamping reads FRESH',
+    /ok\s+FRESH\s+digest\b/.test(ae4.out) && /ok\s+FRESH\s+legacy\b/.test(ae4.out) && ae4.status === 0, ae4.out);
+  check('ae. a clean atlas prints no mismatch line and no mismatch count', !/scope mismatch/.test(ae4.out), ae4.out);
+
+  // ae5. git's `*` crosses '/', the context tools' does not: a mismatch, the verdict unchanged
+  const mm = readManifest(SP);
+  mm.sections.push(spSection('star', ['src/*.js']));
+  mm.sections.push(spSection('bracket', ['src/app/[industry]']));
+  writeManifest(SP, mm); commit(SP, 'mismatch');
+  run(['stamp', '--atlas', atlasSP, '--section', 'star']);
+  run(['stamp', '--atlas', atlasSP, '--section', 'bracket']);
+  commit(SP, 'stamp mismatch');
+  const ae5 = run(['check', '--atlas', atlasSP]);
+  check('ae. a mismatching entry prints the mismatch line with both counts',
+    /^ {6}!! scope mismatch: 'src\/\*\.js' — git pathspec matches 3 file\(s\), the context tools match 1; first difference: src\/app\/\[industry\]\/page\.js$/m.test(ae5.out), ae5.out);
+  check('ae. the mismatch leaves the verdict FRESH, on one verdict line',
+    verdictLines(ae5.out, 'star').length === 1 && /ok\s+FRESH\s+star\b/.test(ae5.out), ae5.out);
+  check('ae. the summary counts the mismatch, and plain check exits 0',
+    /4 section\(s\), 0 stale, \d+ unmapped, 1 scope mismatch\(es\)\./.test(ae5.out) && ae5.status === 0, ae5.out);
+  const ae5g = run(['check', '--atlas', atlasSP, '--gate']);
+  check('ae. --gate exits non-zero on a mismatch', ae5g.status === 1 && /--gate: 1 scope mismatch/.test(ae5g.out), ae5g.out);
+  // ae6. a literal bracket directory with no one-character sibling reads the same both ways
+  check('ae. a literal bracket directory both readings agree on prints no mismatch',
+    /ok\s+FRESH\s+bracket\b/.test(ae5.out) && !/scope mismatch: 'src\/app\/\[industry\]'/.test(ae5.out), ae5.out);
+
+  // ae7. add refuses a mismatching entry and writes nothing
+  const before7 = readFileSync(manifestPath(SP), 'utf8');
+  const ae7 = run(['add', '--atlas', atlasSP, '--section', 'wide', '--scope', 'lib/**', '--scope', 'src/app/[!a]*']);
+  check('ae. add rejects a mismatching entry with both counts (exit 1)',
+    ae7.status === 1 && /scope mismatch: 'src\/app\/\[!a\]\*' — git pathspec matches 1 file\(s\), the context tools match 0/.test(ae7.out), ae7.out);
+  check('ae. the rejected add wrote nothing',
+    readFileSync(manifestPath(SP), 'utf8') === before7 && !existsSync(join(atlasSP, 'sections', 'wide.md')), ae7.out);
+
+  // ae8. no dead and no mismatching entry: the exact report the tool printed before this check
+  // existed (compared byte-for-byte against the pre-change tool when this test was written).
+  const clean = readManifest(SP);
+  clean.sections = clean.sections.filter((s) => s.slug !== 'star');
+  writeManifest(SP, clean); commit(SP, 'drop star');
+  const ae8 = run(['check', '--atlas', atlasSP]);
+  const headSP = g(SP, ['rev-parse', 'HEAD']).trim().slice(0, 7);
+  const norm = ae8.out.replace(/verified (digest|at) [0-9a-f]{7}/g, 'verified $1 X');
+  const expected8 = [`# atlas ${atlasSP}  (HEAD ${headSP})`,
+    '  ok  FRESH  legacy  (verified digest X; scope: src/a.js, lib/**)', '      claims: none',
+    '  ok  FRESH  digest  (verified digest X; scope: lib/**)', '      claims: none',
+    '  ok  FRESH  bracket  (verified digest X; scope: src/app/[industry])', '      claims: none',
+    '', '3 section(s), 0 stale, 0 unmapped.', ''].join('\n');
+  check('ae. a clean manifest prints the pre-change report byte for byte', norm === expected8, ae8.out);
+
+  // ae9. add --root reads the scope against the code repository, not the atlas's own repository.
+  // In the atlas repository 'src/*' matches nothing on both readings, so only --root finds the mismatch.
+  const AO = newRepo('atlas-own');
+  const atlasAO = join(AO, 'atlas');
+  run(['init', '--atlas', atlasAO], AO);
+  commit(AO, 'atlas');
+  const CR = newRepo('code-root');
+  put(CR, 'src/a/b.js', 'b\n');
+  commit(CR, 'code');
+  const beforeAO = readFileSync(join(atlasAO, 'MANIFEST.json'), 'utf8');
+  const ae9 = run(['add', '--atlas', atlasAO, '--root', CR, '--section', 's', '--scope', 'src/*'], AO);
+  check('ae. add --root rejects an entry that mismatches in the code repository (exit 1)',
+    ae9.status === 1 && /scope mismatch: 'src\/\*' — git pathspec matches 1 file\(s\), the context tools match 0/.test(ae9.out), ae9.out);
+  check('ae. the rejected add --root wrote nothing',
+    readFileSync(join(atlasAO, 'MANIFEST.json'), 'utf8') === beforeAO && !existsSync(join(atlasAO, 'sections', 's.md')), ae9.out);
+  const ae9b = run(['add', '--atlas', atlasAO, '--root', CR, '--section', 's', '--scope', 'src'], AO);
+  check('ae. add --root accepts an entry both readings agree on (exit 0)', ae9b.status === 0
+    && JSON.stringify(JSON.parse(readFileSync(join(atlasAO, 'MANIFEST.json'), 'utf8')).sections.map((s) => s.scope)) === '[["src"]]', ae9b.out);
+
+  // ae10. an atlas outside any repository, run from outside any repository: add proceeds as before.
+  const NR = mkdtempSync(join(tmpdir(), 'atlas-norepo-'));
+  cleanupDirs.push(NR);
+  let nrInRepo = true;
+  try { g(NR, ['rev-parse', '--show-toplevel']); } catch { nrInRepo = false; }
+  if (nrInRepo) console.log(`  skip ae10: the temp directory ${NR} sits inside a git repository`);
+  else {
+    run(['init', '--atlas', join(NR, 'atlas')], NR);
+    const ae10 = run(['add', '--atlas', join(NR, 'atlas'), '--section', 's', '--scope', 'src/**'], NR);
+    check('ae. add with no repository and no --root still exits 0', ae10.status === 0 && existsSync(join(NR, 'atlas', 'sections', 's.md')), ae10.out);
+  }
+
+  // ae11. two sections sharing one mismatching entry: one reading, one per-entry git call, and each
+  // section keeps its own verdict line and its own mismatch line.
+  const SH = newRepo('shared-entry');
+  put(SH, 'src/a.js', 'a\n');
+  put(SH, 'src/sub/c.js', 'c\n');
+  commit(SH, 'init');
+  const atlasSH = join(SH, 'docs', 'atlas');
+  run(['init', '--atlas', atlasSH]);
+  put(SH, 'docs/atlas/sections/one.md', '# one\n');
+  put(SH, 'docs/atlas/sections/two.md', '# two\n');
+  writeManifest(SH, { version: 1, sections: ['one', 'two'].map((slug) => ({ slug, file: `sections/${slug}.md`, scope: ['src/*.js'], verifiedAt: 'unverified' })) });
+  commit(SH, 'atlas');
+  run(['stamp', '--atlas', atlasSH, '--section', 'one']);
+  run(['stamp', '--atlas', atlasSH, '--section', 'two']);
+  commit(SH, 'stamp');
+  const ae11 = run(['check', '--atlas', atlasSH, '--stats']);
+  const sharedMismatch = ae11.out.match(/^ {6}!! scope mismatch: 'src\/\*\.js' — git pathspec matches 2 file\(s\), the context tools match 1;/gm) ?? [];
+  check('ae. two sections sharing an entry each print one verdict and one mismatch line',
+    verdictLines(ae11.out, 'one').length === 1 && verdictLines(ae11.out, 'two').length === 1
+    && /ok\s+FRESH\s+one\b/.test(ae11.out) && /ok\s+FRESH\s+two\b/.test(ae11.out) && sharedMismatch.length === 2, ae11.out);
+  // 13 for two digest-backed sections, one tracked-tree listing, and one `ls-files` for the one
+  // distinct entry; a reading per section would make it 16.
+  check('ae. a shared entry costs one per-entry git call', /git subprocesses: 15\b/.test(ae11.out), ae11.out.match(/git subprocesses: \d+/)?.[0] ?? ae11.out);
 
   // ============================================================ D. usage errors
   check('n. no subcommand exits 2', run([]).status === 2);
