@@ -837,6 +837,62 @@ try {
     check('files store: sync resolves the merged tree', r.status === 0 && tool(['check']).status === 0, r.all);
   }
 
+  // Deleted tracked file: `git ls-files -co` still lists a tracked file that is gone from disk while
+  // the deletion is unstaged. The working snapshot must drop it from the digest inputs, so check
+  // reports a stale digest and never an uncaught read error. An uncaught exception also exits 1,
+  // so every case asserts the verdict line and the absence of an error trace.
+  {
+    const { dir, tool } = scenario('deleted');
+    const noTrace = (res) => !res.all.includes('ENOENT') && !/\n\s+at /.test(res.all);
+    const guides = join(dir, 'project-docs', '40 Engineering', 'guides');
+    mkdirSync(guides);
+    renameSync(`${guides}.md`, join(guides, 'a.md'));
+    writeFileSync(join(guides, 'b.md'), '# b\n');
+    const manifest = JSON.parse(manifestBytes(dir));
+    manifest.domains.find((d) => d.id === 'guides').path = '40 Engineering/guides';
+    writeFileSync(manifestOf(dir), `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFileSync(join(dir, 'src', 'a', 'y.txt'), 'y\n');
+    r = tool(['sync']);
+    const deletedBase = commitIn(dir, 'deleted base');
+    check('deleted source: the fixture syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
+    // Pinned against the tool before the deleted-file filter: a folder domain with every file present.
+    check('pinned digest: a folder content digest with no deleted file is unchanged', digestNames(dir).includes('guides.content.d0078bb6f6300fb3'), digestNames(dir).filter((n) => n.startsWith('guides.')).join());
+
+    rmSync(join(dir, 'src', 'a', 'y.txt'));
+    r = tool(['check']);
+    check('deleted source: check exits 1 naming the stale domains, with no error trace', r.status === 1 && noTrace(r)
+      && r.all.includes('architecture source digest is stale') && r.all.includes('atlas source digest is stale') && !r.all.includes('contracts source digest'), r.all);
+    r = tool(['check', '--index']);
+    check('deleted source: check --index reads the index blob and stays exit 0', r.status === 0, r.all);
+    r = tool(['plan']);
+    const plannedArch = r.status === 0 ? JSON.parse(r.out).domains.find((d) => d.id === 'architecture') : undefined;
+    check('deleted source: plan lists the deleted file as an affected source', noTrace(r) && JSON.stringify(plannedArch?.affectedSources) === '["src/a/y.txt"]', r.all);
+    r = tool(['sync', '--base', deletedBase]);
+    check('deleted source: sync --base puts the deleted file in scope and restamps cleanly', r.status === 0 && noTrace(r) && r.out.includes('2 changed vs') && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
+    check('deleted source: sync warns that the unstaged deletion fed the digests', r.err.includes('1 unstaged path(s) fed these digests (src/a/y.txt)'), r.err);
+    // Back to the committed digests with the file still deleted. HEAD was consistent, so --attested
+    // stamps both drifted domains from the working tree, and the rev itself is read as blobs.
+    git(['checkout', '--', 'project-docs'], dir);
+    git(['clean', '-fdq', '--', 'project-docs'], dir);
+    r = tool(['sync', '--attested', 'HEAD']);
+    check('deleted source: sync --attested stamps the drifted domains with no error trace', r.status === 0 && noTrace(r) && r.out.includes('2 attested') && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
+    git(['add', '-A'], dir);
+    r = tool(['check', '--index']);
+    check('deleted source: check --index passes once the deletion and the restamp are staged', r.status === 0, r.all);
+
+    rmSync(join(guides, 'b.md'));
+    r = tool(['check']);
+    check('deleted content: a file gone from a folder domain reads as a stale content digest', r.status === 1 && noTrace(r)
+      && r.all.includes('guides content digest is stale'), r.all);
+    r = tool(['sync', '--base', 'HEAD']);
+    check('deleted content: sync --base restamps cleanly and check then passes', r.status === 0 && noTrace(r) && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
+
+    rmSync(join(dir, 'src', 'b', 'x.txt'));
+    r = tool(['check']);
+    check('deleted source: a pattern whose only match is deleted is a dead pattern, not a read error', r.status === 1 && noTrace(r)
+      && r.all.includes("contracts source pattern 'src/b/**' matches no repository files"), r.all);
+  }
+
   // Pinned digest: a domain that uses no exclusion or path-only entry hashes the same bytes as the
   // tool before those forms existed. The literals came from the earlier hashPaths over fm-json's files.
   const pinned = Object.fromEntries(jsonManifest.domains.map((d) => [d.id, d.sourceDigest]));
@@ -958,6 +1014,14 @@ try {
     check('scope: plan lists a file below the path-only depth in affectedSources', JSON.stringify(deepArch?.affectedSources) === '["src/tree/newdir/f.txt"]'
       && JSON.stringify(deepArch?.pathSources) === '["paths:src/tree@1"]', r.all);
     restore();
+
+    // Pinned against the tool before the deleted-file filter: includes, an exclusion and a path-only
+    // entry together, with every file present.
+    setSources(['src/**', '!src/gen/**', 'paths:src/tree@2']);
+    r = tool(['sync']);
+    const mixed = JSON.parse(manifestBytes(dir)).domains.find((d) => d.id === 'architecture').sourceDigest;
+    check('pinned digest: a domain with an exclusion and a path-only entry keeps its source digest', r.status === 0 && mixed === 'c82c9b9afd7d7abbe5a9950bcad04dc6eb4d51d18a28eddbbadc0a05a012cc43', `${mixed}
+${r.all}`);
   }
 
   // Atlas stamp file: a real `atlas-check.mjs stamp` leaves the atlas domain digest alone, and an
