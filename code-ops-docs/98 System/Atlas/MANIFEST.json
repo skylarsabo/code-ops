@@ -8,8 +8,8 @@
         "plugins",
         ".claude-plugin"
       ],
-      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
-      "verifiedDigest": "8247ad9c22338e8379d639216ca70f610b3dd064f689588c5244819bd3e9aa0a",
+      "verifiedAt": "ed6eba0e235a3520b566561fd9bdd2e4553a00ae",
+      "verifiedDigest": "c623dcff091adbe533b12ee42e9e2b4061f3bac0f891b7ac1f39870afe03ca5b",
       "claims": [
         {
           "file": "plugins/code-ops-suite/scripts/docs-manifest.mjs",
@@ -1837,8 +1837,8 @@
         ".agents",
         "opencode-dist"
       ],
-      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
-      "verifiedDigest": "c204c207d86b8be7c81b2d74ecf2a54b83877befa1aec92791abbf6ee738f136",
+      "verifiedAt": "ed6eba0e235a3520b566561fd9bdd2e4553a00ae",
+      "verifiedDigest": "4be096dfae600b1023ee223066bb9e4c27b2ec8aa40ee2e3a90c10da8f05583e",
       "claims": [
         {
           "file": "scripts/build-codex-marketplace.mjs",
@@ -1943,7 +1943,7 @@
         {
           "file": "codex-marketplace/plugins/code-ops-suite/CONVENTIONS.md",
           "line": 34,
-          "anchor": "block records the session model. A lead below strong prints a warning, not an er"
+          "anchor": "when the work does not split, and review coverage of every work unit. One final"
         },
         {
           "file": "codex-marketplace/plugins/code-ops-suite/PLATFORM_COMPATIBILITY.md",
@@ -2104,8 +2104,8 @@
         "scripts/docs-extract.mjs",
         "scripts/docs-manifest.mjs"
       ],
-      "verifiedAt": "f298d868ec97db4b7b2754f8984d766cc853a54f",
-      "verifiedDigest": "693ec82c8e875614fbbde8e518b090edfb3258119446e56a71a029d5b81b659d",
+      "verifiedAt": "ed6eba0e235a3520b566561fd9bdd2e4553a00ae",
+      "verifiedDigest": "cdaa60c0f75fcf583799ca5bf9fff7607f497b083eb6a83ad224dfe2655b5c53",
       "claims": [
         {
           "file": "code-ops-docs/Standard.md",
@@ -2165,22 +2165,22 @@
         {
           "file": "code-ops-docs/35 Contracts and Data/CONTRACTS.md",
           "line": 310,
-          "anchor": "before the host compacts,"
+          "anchor": "scripts/transcript-lib.mjs"
         },
         {
           "file": "code-ops-docs/35 Contracts and Data/CONTRACTS.md",
           "line": 402,
-          "anchor": "Snapshot fresh (<words> operator words, <running> running, <items> items, <peers"
+          "anchor": "line from the last 16 KiB of"
         },
         {
           "file": "code-ops-docs/35 Contracts and Data/CONTRACTS.md",
           "line": 1033,
-          "anchor": "scripts/opencode-lifecycle.js"
+          "anchor": "missing transcript file. Installed Grok discards UserPromptSubmit stdout. On"
         },
         {
           "file": "code-ops-docs/35 Contracts and Data/CONTRACTS.md",
           "line": 1193,
-          "anchor": "and names three ways out: wait, settle a lost one with"
+          "anchor": "evals/handoff-state/run.mjs"
         },
         {
           "file": "code-ops-docs/50 Platform/INFRASTRUCTURE.md",
@@ -2195,7 +2195,7 @@
         {
           "file": "code-ops-docs/35 Contracts and Data/CONTRACTS.md",
           "line": 255,
-          "anchor": "Version-4 checkpoint, resume, replan, and verification reconcile active dispatch"
+          "anchor": "references. Verification rejects any binding or referenced-file drift. Evidence:"
         }
       ]
     },
@@ -2212,27 +2212,23 @@
         ".gitignore",
         ".gitattributes"
       ],
-      "verifiedAt": "0206a7066995e0ba5cce2fc487c1fb5b70abe46f",
+      "verifiedAt": "ed6eba0e235a3520b566561fd9bdd2e4553a00ae",
       "claims": [
         {
           "file": "plugins/code-ops-suite/hooks/lead-doctrine.claude.md",
-          "line": 46,
-          "anchor": "On Claude and Codex, host auto-compaction is the context relief, not a handoff."
+          "line": 46
         },
         {
           "file": "global-contracts/AGENTS.codex.md",
-          "line": 59,
-          "anchor": "On Claude and Codex, host auto-compaction is the context relief, not a handoff."
+          "line": 59
         },
         {
           "file": "global-contracts/AGENTS.grok.md",
-          "line": 67,
-          "anchor": ". Stay on that window. After the compact, read the newest compaction segment bef"
+          "line": 67
         },
         {
           "file": "global-contracts/AGENTS.grok.md",
-          "line": 169,
-          "anchor": "After a compaction, read the newest compaction segment before the host summary."
+          "line": 169
         },
         {
           "file": "global-contracts/AGENTS.claude.md",
@@ -2252,10 +2248,10 @@
         {
           "file": "global-contracts/AGENTS.grok.md",
           "line": 81,
-          "anchor": "takes no model, no persona, and no reasoning_effort. Do not"
+          "anchor": "On Grok every xai rung is one model, so the rung is not a variable there: premiu"
         }
       ],
-      "verifiedDigest": "0877a10a50ae9d7d45118dd9b964a2a17ccd0d5f53a5241348120c3268757936"
+      "verifiedDigest": "88f04a315dc88a2ce9e3d3db0eb3168e8a739cd0f6271c03664bae0cc1ec906f"
     },
     {
       "slug": "runtime-toolchain",

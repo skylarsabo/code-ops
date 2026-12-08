@@ -20,11 +20,12 @@ counts as finishing. Read it before starting substantive work in any repository.
 
 ## The tier and effort rule
 
-Every substantive route has a frontier-tier orchestrator. It delegates every independently
-briefable unit, launches at least two disjoint units in parallel when the work graph permits,
-and keeps root work to synthesis, challenge, reprioritization, redirection, integration, and
-acceptance. Inline execution is limited to a genuinely trivial or indivisible step, with the
-reason stated in the run record.
+Every substantive route has a frontier-tier orchestrator. It keeps root work to synthesis,
+challenge, reprioritization, redirection, integration, and acceptance. It delegates a unit when
+the unit's reads, output, or tool rounds would cost the lead more context than a brief and a
+report. It keeps a unit inline when the lead already holds its context or the unit needs only a
+few tool calls, with the reason stated in the run record. It runs disjoint units in parallel
+when the work graph permits, and never splits work only to make a parallel wave.
 
 Set operative tier by quality, not by price. Select role, tier, and effort from the work,
 not the lead's tier. Judgment-bearing operative work runs at the strong tier. Tracing, review, verification, and any
