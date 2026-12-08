@@ -88,7 +88,11 @@ Each contract declares these top-level concerns:
 - `orchestration` binds version 4 work to at least two operatives and a
   parallel wave of at least two disjoint units. An optional `singleUnitReason` of at most 20
   words lets `minOperatives` and `minParallel` fall to 1. The validator rejects the reason when
-  both values stay at 2 or more, because the plan then contradicts it.
+  both values stay at 2 or more, because the plan then contradicts it. Record the reason when
+  the work does not split into disjoint units, rather than splitting it to meet the floor.
+- Review coverage: every work unit must be validated by a review or refutation unit. One final
+  review unit that validates and depends on every work unit meets this rule. Seat a refutation
+  panel only for a critical, high, or fix-driving finding.
 
 The `lead` block records the session model: the model the operator started the session
 with, on any host. The validator checks it for shape only: a nonempty model, a known tier,

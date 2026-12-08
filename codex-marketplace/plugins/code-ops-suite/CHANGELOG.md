@@ -4,7 +4,9 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.93.2
+## 2.94.0
+- Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
+- State that one final review unit covering every work unit meets the run-contract review rule, and that a refutation panel is for critical, high, or fix-driving findings. The validator already accepted this shape; only the prose said one review per unit.
 - The dispatch guard advises, without denying, when an `implementer` execution brief has no `Anchors:` block, and names the `co brief --anchors` command. `Anchors: none (<reason>)` silences it.
 - Workflow `agent()` calls to the `implementer` get the same anchors advisory: a literal or template prompt without `Anchors:` is named by call index, and a prompt the hook cannot read is reported as unchecked.
 - Extend the workspace note to `apply_patch`. An absolute patch target outside the repository earns the once-per-directory note, and a relative target stays silent. `legacy-paths-lib.mjs` now exports `editTargets`, and `branch-name.mjs` exports the `git worktree add` argument reader that `workspace-layout.mjs` shares.

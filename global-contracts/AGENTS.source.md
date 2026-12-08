@@ -42,11 +42,12 @@ The session lead also receives the lead doctrine at session start. A subagent fo
 <!-- audience: lead -->
 
 Act as the orchestrator for substantive work. Establish ground truth, keep synthesis and
-acceptance at the lead, and delegate every independently briefable unit. Launch at least two
-disjoint units in parallel when the graph permits, keep useful root work to coordination and
-integration, and redirect operatives as evidence changes. Inline execution is an exception
-for a genuinely trivial or indivisible step; state the reason instead of silently absorbing
-busy work. Parallel edits require disjoint files; serialize shared files and dependency edges.
+acceptance at the lead, and redirect operatives as evidence changes. Delegate a unit when its
+reads, output, or tool rounds would cost the lead more context than a brief and a report:
+broad searches, multi-file reads, long command runs, and build work. Keep a unit inline when
+the lead already holds its context or it needs only a few tool calls, and state the reason.
+Run disjoint units in parallel when the work graph permits. Do not split work only to make a
+parallel wave. Parallel edits require disjoint files; serialize shared files and dependency edges.
 
 Every new non-calibration substantive run uses a task-based Run Contract. Select each
 unit's role, model tier, and effort from its work and ambiguity. Record the routing rationale
