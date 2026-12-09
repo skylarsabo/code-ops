@@ -19,7 +19,7 @@ of the movement graph, the per-repo context manifest named in
 ## Layout
 
 ```
-<repo>-docs/98 System/Atlas/MANIFEST.json      machine index: the ONLY place stamps and scopes live
+<repo>-docs/98 System/Atlas/MANIFEST.json      machine index: the ONLY place scopes live
 <repo>-docs/98 System/Atlas/INBOX.md           append-only dated observations, consolidated periodically
 <repo>-docs/98 System/Atlas/sections/<slug>.md judgment prose, one file per section
 ```
@@ -27,7 +27,7 @@ of the movement graph, the per-repo context manifest named in
 `<repo>-docs/` is the repository's documentation hub, as the vault standard defines it. In this
 repository that is `code-ops-docs/`. Fallback: `<repo-root>/atlas/` when the repo has no
 `<repo>-docs/` hub. The atlas lives in
-the repo it describes and is checked in with it. A cache outside the tree it is stamped
+the repo it describes and is checked in with it. A cache outside the tree it is checked
 against cannot be invalidated by that tree's commits.
 
 The atlas writer creates `MANIFEST.json`, so on a target whose formatter or linter scans JSON
@@ -40,53 +40,30 @@ An assess-only run leaves no lint error in a file it created.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "sections": [
-    { "slug": "<kebab>", "file": "sections/<slug>.md", "scope": ["<pathspec>"],
-      "verifiedAt": "<7-40 char lowercase git sha, or \"unverified\">",
-      "verifiedDigest": "<sha256, optional>",
-      "claims": [ { "file": "<repo-relative>", "line": 42,
-                    "anchor": "<verbatim substring, optional>" } ] }
+    { "slug": "<kebab>", "file": "sections/<slug>.md", "scope": ["<pathspec>"] }
   ]
 }
 ```
 
 - `slug`: unique, kebab-case.
-- `file`: must exist, relative to the atlas directory.
+- `file`: the prose file, relative to the atlas directory. A missing prose file reads STALE.
 - `scope`: a non-empty list of git pathspecs, relative to the repo root rather than the
-  atlas directory. Scope is what the section claims to be about, and therefore what can
-  invalidate it. [Scope entries](#scope-entries) states how each entry is read.
-- `verifiedAt`: an immutable object name, lowercase hex, 7 to 40 characters. The single
-  exception is the placeholder `"unverified"`, which `add` writes for a section nobody has
-  stamped yet. Anything else is a schema violation and fails the manifest closed: `HEAD`,
-  `@`, a branch name, or a tag. A moving ref re-resolves on every run, so a section pinned
-  to one is diffed against the present and can never be reported stale. Shape alone is not
-  enough. A branch or tag named like a sha (`deadbeef`) passes the shape test, and
-  `git rev-parse` prefers refs over abbreviated object names, so that pin would move too.
-  Every value claimed to be a pin is therefore checked again at resolution time. The full
-  sha it resolves to must extend the value given, and a hex-named ref fails closed the same
-  way `HEAD` does, in `check` and in `stamp --at` alike. A well-formed legacy sha that does
-  not resolve stays STALE, never an error that hides the section. A digest-backed section
-  can remain FRESH when its diagnostic commit no longer resolves.
-- `verifiedDigest`: optional SHA-256 for a default stamp. It hashes the versioned, exact
-  scope declarations plus separately framed raw staged-index and raw index-to-worktree
-  tracked state. The atlas tree and untracked files are excluded. The digest preserves a
-  trustworthy freshness result when a squash or branch deletion makes `verifiedAt`
-  unreachable.
-- `claims`: optional and machine-written. One entry per `path:line` citation in the
-  section's prose, in document order, with an `anchor` copied verbatim from the cited line
-  at stamp time: trimmed, backtick-free, at most 80 characters. A credential-shaped line
-  records the `<REDACTED-LINE>` sentinel instead of its own text. A line that yields no
-  usable substring records no anchor and is checked for existence only. A malformed entry
-  fails the manifest closed, like every other schema rule here.
+  atlas directory. Scope is what the section claims to be about, and therefore what a reader
+  re-reads when it changes. [Scope entries](#scope-entries) states how each entry is read.
 
-The manifest is the only place a stamp or a scope lives. Sections carry no metadata of
-their own, so there is no second copy to drift.
+The manifest stores no value that depends on the merged tree, so two branches that edit one
+section scope merge without a conflict. The stamp fields of version 1, `verifiedAt`,
+`verifiedDigest`, and `claims`, are retired. A version 2 section that carries one is malformed
+and fails the manifest closed. A version 1 manifest still loads with those fields ignored, and
+`check` prints one advisory line that names `migrate`. Sections carry no metadata of their own,
+so there is no second copy to drift.
 
 ### Scope entries
 
-A scope entry is a git pathspec, and git is authoritative. The digest and the staleness diff
-are computed from the entry as git reads it. The context tools read the same entry through
+A scope entry is a git pathspec, and git is authoritative. The dead-scope answer and the scope
+age are computed from the entry as git reads it. The context tools read the same entry through
 a simpler glob, `pathMatchesGlob` in `context-index-lib.mjs`. That reading differs from git
 in four ways:
 
@@ -117,7 +94,7 @@ inside the atlas directory gets the atlas-directory diagnosis instead.
 ### How the checker lists files
 
 Every `git ls-files` listing is read with `-z`, and carries no `:(exclude)` pathspec. The
-checker removes atlas paths from each listing itself. Each `git diff` keeps the
+checker removes atlas paths from each listing itself. Each `git rev-list` keeps the
 `:(exclude)<atlas dir>` pathspec. Two defects made this necessary:
 
 - Without `-z`, git quotes a path that has a non-ASCII or special character. The coverage
@@ -131,14 +108,6 @@ checker removes atlas paths from each listing itself. Each `git diff` keeps the
   case. The same entries without the exclusion match, and `git diff` is not affected. Other
   git versions are not tested.
 
-A digest-backed section in that second shape had a digest over an empty listing. It read
-STALE as `scope matches only the atlas directory`, and no stamp could make it FRESH. It now
-reads STALE as `0 scoped path(s) changed`, because the stored digest covers no file, until
-it is stamped again. Then it reads FRESH. Stamp each such section again after
-you read its scoped files. No other section changes: a listing with no atlas path is
-byte-identical to the earlier one, so its `verifiedDigest` still matches. A section with no
-digest was not affected.
-
 ## Checker modes
 
 `scripts/atlas-check.mjs` is vendored into `plugins/code-ops-suite/scripts/`, because it
@@ -150,10 +119,10 @@ violation or gated, and `2` usage.
 | Mode | Behavior and exit contract |
 | --- | --- |
 | `init --atlas <dir>` | scaffolds an empty `MANIFEST.json`, `INBOX.md`, and `sections/`. **Refuses to overwrite** an existing manifest |
-| `add --atlas <dir> --section <slug> --scope <pathspec> [--scope ...] [--root <dir>]` | registers a new section: appends a manifest entry pinned to `"unverified"` and writes a `sections/<slug>.md` stub with its title and a charter placeholder. `--scope` is repeatable. Give `--root <dir>` when the atlas sits outside the repository it describes, so `add` reads each scope entry against that repository. Refuses a duplicate slug, a non-kebab slug, a scope using pathspec magic, an entry that git and the context tools read differently, an entry git cannot read, or an existing prose file. The section is **STALE until stamped**, which is the point: `add` registers the intent, `stamp` asserts the verification |
-| `check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--stats]` | A matching `verifiedDigest` is FRESH, even when a squash or branch deletion makes `verifiedAt` unreachable. A mismatched or unavailable digest is always STALE. The checker uses `verifiedAt` only for changed-path diagnostics. Legacy sections without a digest retain commit-diff freshness. A dead scope is STALE, and so is a section with one dead entry beside live ones. The atlas tree stays outside the diff and sweep. Each section's claim report and any `scope mismatch` line print beneath its verdict. Exit 0 is report-only. `--gate` exits 1 on STALE or on a scope mismatch. `--claims-gate` exits 1 on any claim the classifier did not call FRESH. `--stats` adds the git subprocess count, for measuring the check's own cost. Malformed manifest data always exits 1 |
-| `stamp --atlas <dir> --section <slug> [--root <dir>] [--at <sha>]` | The default writes `verifiedAt` and `verifiedDigest`. It requires no scoped unstaged changes. It rejects unmerged, assume-unchanged, skip-worktree, and submodule checkout ambiguity. Scoped diffs override `diff.ignoreSubmodules`. `--at` is historical mode. It writes `verifiedAt` and clears `verifiedDigest`. Both modes rewrite `claims` from the section's current prose. The tool is the only stamp writer |
-| `retarget --atlas <dir> [--section <slug>] [--root <dir>] [--dry-run]` | Rewrites a `path:line` citation when its recorded anchor sits on exactly one other line of that file. A deleted anchor, an anchor on several lines, or a missing citation stays for judgment and the command exits 1. It does not edit the manifest and it does not stamp. Run it before hand-editing citations, because it rewrites every remaining copy of an old `path:line`. `--dry-run` prints the same report and writes nothing |
+| `add --atlas <dir> --section <slug> --scope <pathspec> [--scope ...] [--root <dir>]` | registers a new section: appends a `{slug, file, scope}` manifest entry and writes a `sections/<slug>.md` stub with its title and a charter placeholder. `--scope` is repeatable. Give `--root <dir>` when the atlas sits outside the repository it describes, so `add` reads each scope entry against that repository. Refuses a duplicate slug, a non-kebab slug, a scope using pathspec magic, an entry that git and the context tools read differently, an entry git cannot read, or an existing prose file. The new stub has no citations and is uncommitted, so it reads FRESH against the working tree. Writing its prose and committing it is the verification |
+| `check --atlas <dir> [--root <repo>] [--gate] [--claims-gate] [--shallow-ok] [--stats]` | Compares each section's citations with its baseline tree ([Citations](#citations)). A section is FRESH when no scope entry is dead, its prose file exists, and no citation is drifted or gone. Otherwise it is STALE. A dead scope is STALE, and so is a section with one dead entry beside live ones. Each section's citation report, its `scope age` line, and any `scope mismatch` line print beneath its verdict. The atlas tree stays outside the scope age and the sweep. Exit 0 is report-only. `--gate` exits 1 on STALE or on a scope mismatch. `--claims-gate` is an older alias of `--gate`. `--gate` needs full git history: a section whose baseline commit cannot be read is STALE, and the gate message names full history and `--shallow-ok`. `--shallow-ok` is for a depth-1 CI clone. It checks such a section for existence only, so each cited file must exist and have the cited line. `--stats` adds the git subprocess count, for measuring the check's own cost. Malformed manifest data always exits 1 |
+| `migrate --atlas <dir>` | Rewrites a version 1 manifest as version 2 and removes the retired stamp fields. The retired `stamp` subcommand prints that a section is re-verified by editing its prose file, and exits 2 |
+| `retarget --atlas <dir> [--section <slug>] [--root <dir>] [--dry-run]` | Rewrites a `path:line` citation when the text the cited line had in the section's baseline sits on exactly one other line of that file. Deleted text, text on several lines, or a missing citation stays for judgment and the command exits 1. It writes section prose only. The rewrite is a prose edit, so once committed it moves the section's baseline. Run it before hand-editing citations, because it rewrites every remaining copy of an old `path:line`. `--dry-run` prints the same report and writes nothing |
 | `scope <slug> --atlas <dir> --suggest [--root <dir>]` | prints the tracked files that import the section's current scope at depth 1, read from `context-query.mjs blast --json`, as a pathspec list for `add --scope`. It writes nothing. Suggesting is its only mode. A missing symbol index exits 1 naming the refresh command |
 | `inbox --atlas <dir> --note <text> [--root <dir>]` | appends `- <YYYY-MM-DD> <short-sha>: <text>` to `INBOX.md`, one line, and refuses an empty note |
 
@@ -164,30 +133,9 @@ coverage nor grants it. The advisory stays advisory even under `--gate`. An unma
 directory is a scoping todo, not a false claim of freshness, and gating on it would train
 people to write junk scopes that match everything.
 
-The manifest is machine-written on purpose. Between them, `add` and `stamp` cover every
-edit it needs: registering a section, and asserting a verification. So there is no
-remaining reason to open it by hand. Hand-editing a stamp is the one edit that turns the
-artifact from a cache into a liability. The section then reads as verified against a
-commit nobody verified it against, and no check downstream can tell.
-
-When the documentation manifest registers the atlas directory as a domain with the id
-`atlas`, that domain's content digest reads `MANIFEST.json` without the per-section stamp fields
-`verifiedAt`, `verifiedDigest`, and `claims`. A `stamp` therefore needs no manifest restamp.
-Adding a section, or editing prose or scope, still changes the content digest and needs one.
-
-The derived-file merge driver (`scripts/derived-merge.mjs`, group `atlas`) merges
-`MANIFEST.json` when two branches both changed it. It matches sections by `slug`. A field
-that only one side changed takes that side. A field that both sides changed differently stays
-a conflict, and so does an unreadable side. The stamp fields `verifiedAt`, `verifiedDigest`,
-and `claims` move together per section. A section that only one side stamped keeps that stamp,
-unless the other side changed its `scope` or its prose `file`. A section that both sides gave
-the same stamp keeps it, unless either side changed its scope or prose file. A stacked or
-squashed branch carries one re-read on both sides this way, so keeping it picks no side. A
-section that both sides stamped differently, or that one side stamped while the other changed
-its scope or prose file, resets to `verifiedAt: "unverified"` with no digest and no claims.
-Nobody read that merged result, so the driver keeps no stamp from either side.
-The gate then names the section STALE. A person re-reads it and stamps it. The reset changes
-no authored field, so the documentation manifest stays fresh.
+The manifest is machine-written on purpose: `init`, `add`, and `migrate` write it. Verification lives in the prose file and its
+git history, not in the manifest. No merge driver handles the manifest: it holds only authored
+fields, so a plain three-way merge resolves it like any other file.
 
 ## Trust doctrine
 
@@ -199,53 +147,41 @@ no authored field, so the documentation manifest stays fresh.
   the operative knows which half it is holding. A section handed over without its freshness
   state is unusable at either extreme: trusted when it should not be, or re-derived when it
   need not be.
-- Freshness is fail-safe in one direction only. For a digest-backed section, a mismatch or
-  an unavailable digest resolves to STALE. Legacy sections with no digest use the commit
-  diff. Every other ambiguous case resolves to STALE too: an unresolvable legacy sha, the
-  `unverified` placeholder, or a scope that cannot be evaluated. The cost of a wrong STALE
-  is one re-derivation. The cost of a wrong FRESH is a decision made on a false premise.
-- A default stamp hashes only the exact scoped tracked state. It frames staged-index and
-  index-to-worktree state separately. It excludes the atlas and untracked files. Stage
-  scoped work before stamping. The tool rejects ambiguous Git index flags instead of
-  guessing.
+- Freshness is fail-safe in one direction only. Every ambiguous case resolves to STALE: a
+  missing prose file, a dead scope entry, or a baseline commit that a shallow clone cannot
+  read. The cost of a wrong STALE is one re-derivation. The cost of a wrong FRESH is a
+  decision made on a false premise.
+- Scope age is advisory. A FRESH section whose scope changed many times since its baseline
+  is still FRESH, because its cited lines still hold. The count tells a reader which scope to
+  re-read before trusting an uncited sentence. It never changes a verdict or an exit code.
 
-### Claims
+### Citations
 
-The digest answers a whole-section question: did anything in scope move. A section scoped
-at a whole tree therefore goes STALE on any commit to it, and a reader re-verifies every
-sentence to recover the few that changed. A claim answers the finer question. Is this one
-sentence still true?
+A citation is a `path:line` reference in a section's own prose. `check` reads the citations
+from the prose at check time. No anchor is stored anywhere.
 
-A claim is a `path:line` citation in a section's own prose. `stamp` records one per
-citation with an anchor copied from the cited line, and `check` classifies them through
-`revalidate-register.mjs`, the classifier findings registers already use. The statuses are
-that classifier's: FRESH, MOVED, DRIFTED, and GONE. Reusing it is the point. Two freshness
-mechanisms become one, and the atlas cannot disagree with a register about what a drifted
-citation is.
+The baseline of a section is the commit that last changed its prose file
+(`git log -1 -- <file>`). When the prose file differs from HEAD in the working tree or the
+index, or is untracked, the baseline is the working tree. The anchor of a citation is the text
+of the cited line in the baseline tree. Writing or editing the prose is the act of
+verification, so any committed edit to the prose file moves the baseline of the whole section.
 
-The two verdicts are independent, and both directions carry information:
+Against the current tree each citation is one of:
 
-- A FRESH digest with a DRIFTED or GONE claim is a lead for that claim, not a proof. Nothing in scope moved that
-  the digest could see, and a cited line still moved out from under the prose. The cause is
-  an edit staged and reverted, a file the scope does not cover, or a citation that was
-  wrong when it was written. Re-read that line before using the sentence that cites it.
-- A STALE digest with every claim FRESH is the case the mechanism exists for. The section
-  is out of date as a whole and its cited sentences still hold, so a reader takes those and
-  re-derives only the rest.
+- `fresh`: the same text is at the same line.
+- `moved`: the text is found elsewhere in the file. `retarget` repairs it.
+- `drifted`: the file exists and the text is gone.
+- `gone`: the file is gone, or the file or line does not exist in the baseline tree.
 
-`--claims-gate` turns any non-FRESH claim into exit 1. It is opt-in and separate from
-`--gate`, because the two gates answer different questions and a run may want either, both,
-or neither. A claim the classifier could not reach is not FRESH and gates like any other,
-fail-safe, in the same direction as every other ambiguous case here.
+A drifted or gone citation makes the section STALE. A moved one does not.
 
-A sentence comparing two code sites cites both by `path:line`. Claims are derived, never
-authored, so one citation registers one claim and leaves the other half of the comparison
-unanchored: nothing notices when it drifts. Citing both sides registers two claims, and either
-half drifting gates the section. `check` prints an advisory, `!! uncited comparison`, for a
-comparison carrying fewer than two citations. It is a prose reminder, not a gate, and it moves
-no exit code.
+A sentence comparing two code sites cites both by `path:line`. One citation anchors one line
+and leaves the other half of the comparison unanchored: nothing notices when it drifts. Citing
+both sides anchors both, and either half drifting makes the section STALE. `check` prints an
+advisory, `!! uncited comparison`, for a comparison carrying fewer than two citations. It is a
+prose reminder, not a gate, and it moves no exit code.
 
-A section that cites nothing reports `claims: none`. That is a fact about the section, not
+A section that cites nothing reports `citations: none`. That is a fact about the section, not
 a failure. Judgment prose is not required to carry citations, and a section is not made
 better by inventing them. Citations earn their place where a sentence rests on one exact
 line.
@@ -259,9 +195,9 @@ the same author is reconstructing it from the diff like anyone else. Deferring t
 update to a docs pass converts free knowledge into expensive knowledge.
 
 When a full section rewrite is genuinely out of scope, append an `inbox` note and leave the
-section STALE. Stage scoped work before a default stamp. Use `--at` only when recording
-history. Historical mode clears the digest. Stamping to clear a report is the failure mode
-this design prevents.
+section STALE. Editing the prose file moves the baseline, so an edit made only to clear a
+STALE report, without re-reading the scope, is the failure mode this design must not invite.
+Fix a drifted citation by re-reading the code it cites.
 
 ## Judgment, not facts
 
@@ -296,7 +232,7 @@ moment you are busy with something else. Consolidation is a separate, deliberate
 1. Fold each entry into the section that owns it.
 2. Rewrite so the section reads as one considered account rather than an accreted log.
 3. Clear the folded entries.
-4. Stamp what was touched.
+4. Commit the touched sections. The commit moves each one's baseline.
 
 An observation that fits no section is the signal to add one.
 

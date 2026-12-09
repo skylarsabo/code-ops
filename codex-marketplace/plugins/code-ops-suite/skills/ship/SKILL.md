@@ -117,7 +117,8 @@ gate. **Never auto-merge.**
 When the repo carries an atlas (`<repo>-docs/98 System/Atlas/MANIFEST.json`, or
 `atlas/MANIFEST.json`), close the loop on it here. Run
 `node <plugin-root>/scripts/atlas-check.mjs check --atlas <atlas dir>`. For any section
-this change turned STALE, refresh and stamp it **in this session**. The rationale behind the diff
+this change turned STALE, re-read the code its drifted or gone citations name and rewrite its
+prose **in this session**. The prose edit is the re-verification; nothing is stamped. The rationale behind the diff
 is hot now and unrecoverable later, which is why the update belongs to the change that caused it
 rather than to a future reader. When a full section rewrite is out of scope for this change,
 append the observation with the `inbox` subcommand and leave the section STALE instead.

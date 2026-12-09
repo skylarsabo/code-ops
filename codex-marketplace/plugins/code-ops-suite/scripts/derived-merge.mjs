@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-// Derived-file merge driver. A derived file (the documentation manifest, the host
-// distributions, the vendored script copies) is regenerated from its sources and never
-// hand-merged, so two branches that both regenerated it must not conflict on it.
+// Derived-file merge driver. A derived file (the host distributions, the vendored script copies) is
+// regenerated from its sources and never hand-merged, so two branches that both regenerated it must
+// not conflict on it.
 //
 //   node scripts/derived-merge.mjs install       register the driver and its attributes
 //   node scripts/derived-merge.mjs check         exit 1 unless the driver is registered
 //   node scripts/derived-merge.mjs regenerate    run from pre-commit and pre-merge-commit
 //   node scripts/derived-merge.mjs amend         run from post-merge
-//   node scripts/derived-merge.mjs reconcile     restamp the manifest of any merge, even with no conflict
-//   node scripts/derived-merge.mjs rewrite       restamp the manifest after a rebase, from post-rewrite
 //   node scripts/derived-merge.mjs driver %O %A %B %P    git calls this, never a person
 //
 // WHY two phases: git runs a merge driver once per file, before the merged tree exists on disk.
@@ -23,17 +21,10 @@
 // post-merge amends the new merge commit with the staged regeneration. A merge that stopped on a real
 // conflict has no such gap: the person's `git commit` runs pre-commit, and its staged files land.
 //
-// The manifest is restamped by attestation, never by a plain sync. A domain is restamped only when
-// each parent of the merge already carried correct digests for it (docs-manifest.mjs sync --attested).
-// Both sides then vouched for the domain, so combining them is mechanical. A domain either side left
-// stale keeps stale digests, and the commit is refused with the pre-commit message. The parents are
-// HEAD plus the merged heads, which git names in MERGE_HEAD, or in GITHEAD_<sha> while it merges.
-//
-// Git calls the driver only when both sides changed a file. A merge where one side left the manifest
-// alone skips it, so `reconcile` runs the same attested restamp for every merge. `rewrite` does it
-// for a rebase, where no driver and no merge commit exist: the parents are the old tip and the new base.
-// CODE_OPS_DIGEST_AUTOFIX=off (or 0, or false) turns reconcile and rewrite off. It does not change
-// regenerate, whose attested rule is stricter than the plain sync it replaced.
+// The documentation manifest and the atlas manifest are not derived. They store no value that
+// depends on the merged tree (stamp-free design), so git merges them as text like any authored file.
+// An older install wrote merge attributes for them; `install` deletes those lines, and `check` fails
+// while one remains.
 //
 // The derived groups apply only to `git merge` and `git pull`. The versions group needs no hook, so it
 // also serves a rebase or cherry-pick. For the rest, a rebase, cherry-pick, or stash pop does
@@ -43,9 +34,9 @@
 // top level of whichever working tree is merging, and every linked worktree shares one local config,
 // so a relative path cannot resolve from all of them.
 //
-// Exit (regenerate, reconcile): 0 = nothing pending or all regenerated and staged, 1 = a regeneration
-// failed and the conflict is back in the index. Exit (rewrite): 0 = fresh or restamped, 1 = a domain
-// stays stale and the manifest is as it was. Exit (check): 0 = registered and the script exists, 1 = not.
+// Exit (regenerate): 0 = nothing pending or all regenerated and staged, 1 = a regeneration failed and
+// the conflict is back in the index. Exit (amend): 0 = nothing to fold or folded, 1 = HEAD could not
+// be amended. Exit (check): 0 = registered, attributes set, no retired attribute line; 1 = not.
 // Exit (driver): 0 = merged, 1 = conflict. 2 = usage error.
 //
 // VERSIONS: two branches that each bump a plugin collide on the `version` field of its plugin.json and
@@ -62,28 +53,6 @@
 // merges or conflicts as git would without the driver: a changed field other than a version, an
 // entry set that differs, a version that is not x.y.z or went below the base, or a side not written
 // as 2-space JSON with a trailing newline. The driver never guesses.
-//
-// ATLAS: two branches that each stamp atlas sections collide in `<hub>/98 System/Atlas/MANIFEST.json`.
-// The `atlas` group merges the parsed file three-way, with no generator and no hook. Sections match by
-// `slug`. Every field other than a stamp is authored: `slug`, `file`, `scope`, the top-level keys, and
-// the set and order of sections. A field one side changed takes that side, and a field both sides
-// changed alike keeps it. A field both sides changed differently is a conflict. So is a section that
-// one side removed and the other changed, and a section both sides added with different content.
-// The stamp is `verifiedAt`, `verifiedDigest`, and `claims`, and it moves as one unit per section:
-//   - neither side stamped the section: keep the base stamp.
-//   - one side stamped it and the other side changed neither its `scope` nor its `file`: take that stamp.
-//   - both sides gave it the same stamp and neither side changed its `scope` or `file`: keep that stamp.
-//   - both sides stamped it differently, or one side stamped it and the other changed its `scope` or
-//     `file`: reset it to `verifiedAt: "unverified"`, with no `verifiedDigest` and no `claims`.
-// A stamp records that a person re-read the prose in `file` against the code in `scope`. Nobody read
-// two different stamps together, or a stamp against a changed scope or prose file, so the driver keeps
-// neither and never computes a digest. The same stamp on both sides is one re-read that a stacked or
-// squashed branch carries twice, so keeping it picks no side. The reset section
-// reads STALE in `atlas-check.mjs check --gate`, and a person re-reads it and stamps it. `claims` go
-// with the reset because `stamp` rewrites them from the prose and `add` writes none, so they hold no
-// authored text. The merged file keeps the layout `atlas-check.mjs` writes. A side that is not valid
-// JSON in that layout, or an authored conflict, leaves the file conflicted even where its lines would
-// merge as text, because a text merge could keep a stamp nobody gave or join two scope edits.
 // It runs only in a local checkout. CI and web-UI merges never load it and stay as they are.
 
 import { spawnSync } from 'node:child_process';
@@ -97,15 +66,11 @@ const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 const SELF = `node ${relative(process.cwd(), join(SCRIPTS, 'derived-merge.mjs')).split(sep).join('/')}`;
 const MARKER = 'code-ops-derived-merge-pending';
 const AMEND_MARKER = 'code-ops-derived-merge-amend';
-const PLACEHOLDER = 'regenerated';
-const DIGEST = /("(?:sourceDigest|contentDigest)"\s*:\s*)"[^"]*"/g;
 
 // Each group names the paths it owns, the generators that rebuild them in order, and the pathspecs
-// the hook stages afterwards. `normalize` blanks the volatile stamps before the text merge, so only
-// authored changes can conflict. The order is the order of regeneration: the manifest digests the
-// other groups' output, so it runs last. A group with `resolve` and no tools merges inside the driver
-// alone. `failClosed` keeps a refused file conflicted even when its lines merge as text: the atlas
-// manifest, whose stamps record that a person re-read the prose.
+// the hook stages afterwards. The order is the order of regeneration: the host renderers read the
+// vendored copies, so those regenerate first. A group with `resolve` and no tools merges inside the
+// driver alone.
 export const GROUPS = [
   { id: 'vendored', match: (p) => /^plugins\/[^/]+\/scripts\//.test(p), attributes: ['plugins/*/scripts/**'], tools: [['sync-vendored.mjs']] },
   {
@@ -122,26 +87,14 @@ export const GROUPS = [
     tools: [],
     resolve: mergeVersions,
   },
-  {
-    id: 'atlas',
-    match: (p) => /(^|\/)98 System\/Atlas\/MANIFEST\.json$/.test(p),
-    // Quoted because the path holds a space. The hub folder name differs per repository.
-    attributes: ['"**/98 System/Atlas/MANIFEST.json"'],
-    tools: [],
-    resolve: mergeAtlas,
-    failClosed: true,
-  },
-  {
-    id: 'docs-manifest',
-    match: (p) => p.split('/').pop() === 'DOCS_MANIFEST.json',
-    attributes: ['DOCS_MANIFEST.json'],
-    tools: [['docs-manifest.mjs', 'sync', '--index', '--attested', ({ parents }) => parents.join(',')]],
-    normalize: (text) => text.replace(DIGEST, `$1"${PLACEHOLDER}"`),
-  },
 ];
 
 // Intake files are append-only logs, so a merge keeps both sides' lines (design DEC-5).
 export const UNION_ATTRIBUTES = ['"**/98 System/Records/intake.jsonl" merge=union'];
+
+// Lines an older install wrote for the documentation and atlas manifests, which are no longer derived.
+// Each is the exact spelling an earlier version shipped, so no line a person wrote is touched.
+export const RETIRED_ATTRIBUTES = [`DOCS_MANIFEST.json merge=${DRIVER}`, `"**/98 System/Atlas/MANIFEST.json" merge=${DRIVER}`];
 
 const groupRunnable = (group) => group.tools.every((tool) => existsSync(join(SCRIPTS, tool[0])));
 
@@ -200,23 +153,30 @@ export function registeredScript(root) {
   return { script, problem: '' };
 }
 
-// Append the attribute lines the repository lacks. A line that is already present is left alone.
+const attributesText = (root) => (existsSync(join(root, '.gitattributes')) ? readFileSync(join(root, '.gitattributes'), 'utf8') : '');
+
+// Delete the retired lines and append the attribute lines the repository lacks. Every other line,
+// and a line that is already present, is left alone. Returns true when the file changed.
 export function ensureAttributes(root) {
   const file = join(root, '.gitattributes');
-  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const original = attributesText(root);
+  const text = original.split('\n').filter((line) => !RETIRED_ATTRIBUTES.includes(line.trim())).join('\n');
   const have = new Set(text.split('\n').map((line) => line.trim()));
   const missing = attributeLines().filter((line) => !have.has(line));
-  if (!missing.length) return false;
   const lead = text && !text.endsWith('\n') ? '\n' : '';
-  writeFileSync(file, `${text}${lead}${text ? '\n' : ''}# Derived files regenerate and never hand-merge (scripts/derived-merge.mjs). Intake files keep both sides' lines.\n${missing.join('\n')}\n`);
+  const next = missing.length
+    ? `${text}${lead}${text ? '\n' : ''}# Derived files regenerate and never hand-merge (scripts/derived-merge.mjs). Intake files keep both sides' lines.\n${missing.join('\n')}\n`
+    : text;
+  if (next === original) return false;
+  writeFileSync(file, next);
   return true;
 }
 
 export function driverRegistered(root) {
   const { script, problem } = registeredScript(root);
-  const text = existsSync(join(root, '.gitattributes')) ? readFileSync(join(root, '.gitattributes'), 'utf8') : '';
-  const have = new Set(text.split('\n').map((line) => line.trim()));
-  return { registered: !problem, script, problem, attributes: attributeLines().every((line) => have.has(line)) };
+  const have = new Set(attributesText(root).split('\n').map((line) => line.trim()));
+  const retired = RETIRED_ATTRIBUTES.filter((line) => have.has(line));
+  return { registered: !problem, script, problem, attributes: attributeLines().every((line) => have.has(line)) && !retired.length, retired };
 }
 
 // Only `git merge` and `git pull` reach a commit hook after the whole tree is merged.
@@ -224,15 +184,6 @@ function inMergeCommand() {
   const action = process.env.GIT_REFLOG_ACTION || '';
   if (!/^(merge|pull)( |$)/.test(action)) return false;
   return !['rebase-merge', 'rebase-apply'].some((name) => existsSync(resolve(git(['rev-parse', '--git-path', name]).out)));
-}
-
-// The heads a merge brings in. A merge that stopped for a person leaves MERGE_HEAD. While git still
-// merges, the driver and pre-merge-commit see no such file, only a GITHEAD_<sha> variable per head.
-function mergeHeads(root) {
-  const file = gitFile(root, 'MERGE_HEAD');
-  if (existsSync(file)) return readFileSync(file, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean).sort();
-  if (!inMergeCommand()) return [];
-  return Object.keys(process.env).flatMap((key) => /^GITHEAD_([0-9a-f]{40}|[0-9a-f]{64})$/.exec(key)?.[1] ?? []).sort();
 }
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -285,110 +236,6 @@ function mergeVersions(base, ours, theirs, path) {
   return true;
 }
 
-// The never-stamped placeholder, UNVERIFIED in atlas-check.mjs.
-const UNVERIFIED = 'unverified';
-const STAMP_FIELDS = ['verifiedAt', 'verifiedDigest', 'claims'];
-const CONFLICT = Symbol('conflict');
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Three-way merge of one value. A side that left the base alone yields to the other; undefined is absent.
-const pick = (base, ours, theirs) => (same(ours, theirs) || same(theirs, base) ? ours : same(ours, base) ? theirs : CONFLICT);
-
-// The writer of atlas-check.mjs serializeManifest, which that file does not export: the indent of the
-// first indented line (2, 4, or a tab) and its line ending. The merged file then diffs minimally on the next stamp.
-function atlasWriter(text) {
-  const lead = text.match(/^[ \t]+(?=\S)/m);
-  const indent = !lead ? 2 : lead[0].startsWith('\t') ? '\t' : lead[0].length === 4 ? 4 : 2;
-  return (doc) => {
-    const body = `${JSON.stringify(doc, null, indent)}\n`;
-    return text.includes('\r\n') ? body.replace(/\r?\n/g, '\r\n') : body;
-  };
-}
-
-// A side the merge can read: an object with a sections array of objects with unique string slugs,
-// written exactly as atlas-check.mjs writes it. A hand-formatted file is a hand edit, so it is refused.
-function atlasSide(text) {
-  let doc;
-  try { doc = JSON.parse(text); } catch { return null; }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.sections) || atlasWriter(text)(doc) !== text) return null;
-  const slugs = doc.sections.map((s) => (s && typeof s === 'object' && !Array.isArray(s) && typeof s.slug === 'string' ? s.slug : null));
-  if (slugs.includes(null) || new Set(slugs).size !== slugs.length) return null;
-  return { doc, slugs, bySlug: new Map(doc.sections.map((s) => [s.slug, s])) };
-}
-
-// Merge a section all three sides hold, or return null on an authored conflict. The result starts as
-// a copy of ours, so its key order, which the docs-manifest atlas content digest reads, stays put.
-function mergeSection(b, o, t) {
-  const merged = { ...o };
-  for (const key of new Set([...Object.keys(o), ...Object.keys(t), ...Object.keys(b)])) {
-    if (STAMP_FIELDS.includes(key)) continue;
-    const value = pick(b[key], o[key], t[key]);
-    if (value === CONFLICT) return null;
-    if (value === undefined) delete merged[key]; else merged[key] = value;
-  }
-  const stampOf = (s) => STAMP_FIELDS.map((key) => s[key]);
-  const stamped = (s) => !same(stampOf(s), stampOf(b));
-  // A stamp's claims were read from the prose in `file` against `scope`, so a change to either voids it.
-  const rescoped = (s) => !same(s.scope, b.scope) || !same(s.file, b.file);
-  // from: the side whose stamp survives, or null for a reset. A stacked or squashed branch carries one
-  // re-read on both sides as the same stamp. Resetting it would discard a real attestation, and keeping
-  // it picks no side. Two different stamps reset, because nobody read them together.
-  let from = b;
-  if (stamped(o) && stamped(t)) from = same(stampOf(o), stampOf(t)) && !rescoped(o) && !rescoped(t) ? o : null;
-  else if (stamped(o)) from = rescoped(t) ? null : o;
-  else if (stamped(t)) from = rescoped(o) ? null : t;
-  for (const key of STAMP_FIELDS) {
-    const value = from ? from[key] : key === 'verifiedAt' ? UNVERIFIED : undefined;
-    if (value === undefined) delete merged[key]; else merged[key] = value;
-  }
-  return merged;
-}
-
-// Section order merges like a field over the sections all three sides hold. The side that set the
-// order leads, and each section the other side added follows its nearest earlier neighbour there,
-// after any sections the leading side added at that point.
-function mergeOrder(b, o, t, kept) {
-  const shared = (side) => side.slugs.filter((slug) => b.bySlug.has(slug) && o.bySlug.has(slug) && t.bySlug.has(slug));
-  const lead = pick(shared(b), shared(o), shared(t));
-  if (lead === CONFLICT) return null;
-  const [first, second] = same(shared(o), lead) ? [o.slugs, t.slugs] : [t.slugs, o.slugs];
-  const order = first.filter((slug) => kept.has(slug));
-  second.forEach((slug, index) => {
-    if (!kept.has(slug) || order.includes(slug)) return;
-    const after = second.slice(0, index).reverse().find((prev) => order.includes(prev));
-    let at = after === undefined ? 0 : order.indexOf(after) + 1;
-    while (at < order.length && !second.includes(order[at])) at++;
-    order.splice(at, 0, slug);
-  });
-  return order;
-}
-
-// Write the merged atlas manifest over `ours` and return true, or return false and leave every file alone.
-function mergeAtlas(base, ours, theirs) {
-  const oursText = readFileSync(ours, 'utf8');
-  const [b, o, t] = [readFileSync(base, 'utf8'), oursText, readFileSync(theirs, 'utf8')].map(atlasSide);
-  if (!b || !o || !t) return false;
-  const merged = { ...o.doc };
-  for (const key of new Set([...Object.keys(o.doc), ...Object.keys(t.doc), ...Object.keys(b.doc)])) {
-    if (key === 'sections') continue;
-    const value = pick(b.doc[key], o.doc[key], t.doc[key]);
-    if (value === CONFLICT) return false;
-    if (value === undefined) delete merged[key]; else merged[key] = value;
-  }
-  // A section on all three sides merges by field. One added, removed, or added on both merges whole.
-  const sections = new Map();
-  for (const slug of new Set([...o.slugs, ...t.slugs, ...b.slugs])) {
-    const [bs, os, ts] = [b, o, t].map((side) => side.bySlug.get(slug));
-    const section = bs && os && ts ? mergeSection(bs, os, ts) : pick(bs, os, ts);
-    if (section === null || section === CONFLICT) return false;
-    if (section !== undefined) sections.set(slug, section);
-  }
-  const order = mergeOrder(b, o, t, sections);
-  if (!order) return false;
-  merged.sections = order.map((slug) => sections.get(slug));
-  writeFileSync(ours, atlasWriter(oursText)(merged));
-  return true;
-}
-
 function textMerge(ours, base, theirs, path) {
   const result = git(['merge-file', '-L', `${path} (ours)`, '-L', `${path} (base)`, '-L', `${path} (theirs)`, ours, base, theirs]);
   return result.status === 0 ? 0 : 1;
@@ -401,50 +248,27 @@ function recordPending(root, path, base, ours, theirs) {
   if (!head || !entry.ours || !entry.theirs) throw new Error('cannot record the merge inputs');
   const file = markerFile(root);
   let state = readMarker(file);
-  const parents = [head, ...mergeHeads(root)];
-  if (!state || state.head !== head) state = { head, parents, entries: {} };
-  else if (!(state.parents?.length > 1)) state.parents = parents;
+  if (!state || state.head !== head) state = { head, entries: {} };
   state.entries[path] = entry;
   writeFileSync(file, JSON.stringify(state));
 }
 
 function driver([base, ours, theirs, path]) {
   const group = GROUPS.find((candidate) => candidate.match(path));
-  if (group?.resolve) {
-    if (group.resolve(base, ours, theirs, path)) return 0;
-    const status = textMerge(ours, base, theirs, path);
-    return group.failClosed ? 1 : status;
-  }
+  if (group?.resolve) return group.resolve(base, ours, theirs, path) ? 0 : textMerge(ours, base, theirs, path);
   if (!group || !groupRunnable(group) || !inMergeCommand()) return textMerge(ours, base, theirs, path);
   try { recordPending(topLevel(), path, base, ours, theirs); } catch { return textMerge(ours, base, theirs, path); }
-  if (!group.normalize) return 0;
-  for (const file of [base, ours, theirs]) writeFileSync(file, group.normalize(readFileSync(file, 'utf8')));
-  return textMerge(ours, base, theirs, path);
+  return 0;
 }
 
-// A tool argument may be a function of the context, which holds the merge parents. A tool that needs
-// the parents fails closed when fewer than two are known: attestation needs both sides.
-// A "left stale" line from the manifest tool goes to ctx.notes, so the caller can name the domains.
-function runTools(group, root, ctx) {
+function runTools(group, root) {
   for (const [tool, ...args] of group.tools) {
-    if (args.some((arg) => typeof arg === 'function') && ctx.parents.length < 2) return `${tool} needs both merge parents, and git named only ${ctx.parents.length}`;
-    const result = spawnSync(process.execPath, [join(SCRIPTS, tool), ...args.map((arg) => (typeof arg === 'function' ? arg(ctx) : arg))], { cwd: root, encoding: 'utf8', timeout: TOOL_MS, killSignal: 'SIGKILL' });
+    const result = spawnSync(process.execPath, [join(SCRIPTS, tool), ...args], { cwd: root, encoding: 'utf8', timeout: TOOL_MS, killSignal: 'SIGKILL' });
     if (result.error?.code === 'ETIMEDOUT') return `${tool} did not finish within ${TOOL_MS / 1000} seconds`;
     if (result.status !== 0) return `${tool} exited ${result.status ?? 'without a status'}: ${`${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-6).join(' | ')}`;
-    ctx.notes.push(...(result.stdout || '').split('\n').filter((line) => line.startsWith('left stale')));
   }
   return '';
 }
-
-const toolCommand = (name, ...args) => ['node', relative(process.cwd(), join(SCRIPTS, name)).split(sep).join('/'), ...args].join(' ');
-// Domains the attested rule left alone still hold stale digests, and a driver merge left a placeholder in them.
-function reportStale(notes) {
-  if (!notes.length) return;
-  console.error([`note: the merge did not stamp these documentation domains, because a parent did not carry correct digests for them.`,
-    `Their digests are stale, and a merged placeholder reads "${PLACEHOLDER}". After you review the cause, stamp them with: ${toolCommand('docs-manifest.mjs', 'sync')}`,
-    ...notes.map((line) => `  ${line}`)].join('\n'));
-}
-const autofixOff = () => ['off', '0', 'false'].includes((process.env.CODE_OPS_DIGEST_AUTOFIX || '').toLowerCase());
 
 // The tree the commit must hold. A merge commit written from the earlier tree gets amended.
 const writeAmendMarker = (root, head) => writeFileSync(gitFile(root, AMEND_MARKER), JSON.stringify({ head, tree: git(['write-tree'], { cwd: root }).out }));
@@ -485,15 +309,13 @@ function regenerate(amendAfter) {
   if (flagged.length) stage(root, flagged);
   const failures = [];
   let blocked = '';
-  const ctx = { parents: state.parents?.length > 1 ? state.parents : [state.head, ...mergeHeads(root)], notes: [] };
   for (const group of GROUPS) {
     const paths = Object.keys(state.entries).filter((path) => group.match(path));
     if (!paths.length) continue;
     // Later groups read what earlier groups wrote, so one failure stops them all.
-    const why = blocked ? `skipped, the ${blocked} regeneration failed first` : runTools(group, root, ctx) || stage(root, group.stage || paths);
+    const why = blocked ? `skipped, the ${blocked} regeneration failed first` : runTools(group, root) || stage(root, group.stage || paths);
     if (why) { blocked ||= group.id; failures.push({ group: group.id, paths, why }); }
   }
-  reportStale(ctx.notes);
   if (!failures.length) {
     rmSync(file, { force: true });
     if (amendAfter) writeAmendMarker(root, state.head);
@@ -529,7 +351,7 @@ function amend() {
 }
 
 // Write HEAD again over `tree`, keeping its author and message. `git commit --amend` refuses inside
-// post-merge and re-enters pre-commit inside post-rewrite, so this writes the commit object directly.
+// post-merge, so this writes the commit object directly.
 // Returns '' when HEAD moved, else the first line of the failure.
 function replaceHead(root, tree, parents, reflog) {
   const show = (format) => git(['log', '-1', `--format=${format}`], { cwd: root }).out;
@@ -540,107 +362,26 @@ function replaceHead(root, tree, parents, reflog) {
   return moved && moved.status === 0 ? '' : (made.err || (moved && moved.err) || 'git could not write the commit').split('\n')[0];
 }
 
-// The attested restamp that reconcile and rewrite share. It runs only on a manifest the index and the
-// working tree agree on, because the tool writes the working file and the caller stages it whole.
-// `skip` is why nothing ran, `dirty` marks the case a person fixes, and `why` is a tool failure.
-function attestedRestamp(root, revs) {
-  const group = GROUPS.find((candidate) => candidate.id === 'docs-manifest');
-  if (!groupRunnable(group)) return { skip: 'docs-manifest.mjs is not installed here' };
-  const manifests = git(['ls-files', '-z', '--', '*DOCS_MANIFEST.json'], { cwd: root }).out.split('\0').filter((path) => path && group.match(path));
-  if (!manifests.length) return { skip: '' };
-  // Under "digestStore": "files" the digests are the files in the Digests directory beside the
-  // manifest, so the restamp's additions and deletions travel with it. A JSON-mode hub has no such
-  // directory, and a pathspec that matches nothing would fail the restore.
-  const digestDirs = manifests.map((path) => `${path.includes('/') ? dirname(path) : '.'}/Digests`.replace(/^\.\//, ''))
-    .filter((dir) => git(['ls-files', '-co', '--', dir], { cwd: root }).out);
-  const paths = [...manifests, ...digestDirs];
-  if (git(['ls-files', '-u'], { cwd: root }).out) return { skip: 'the index has unmerged paths' };
-  // diff alone misses untracked digest files, so list those too. git() trims its output, so a
-  // porcelain status line would lose its leading column.
-  const unstaged = git(['diff', '--quiet', '--', ...paths], { cwd: root }).status !== 0
-    || git(['ls-files', '--others', '--exclude-standard', '--', ...paths], { cwd: root }).out !== '';
-  if (unstaged) return { skip: `${paths[0]} has unstaged edits`, dirty: true };
-  const ctx = { parents: revs, notes: [] };
-  return { paths, ctx, why: runTools(group, root, ctx) };
-}
-
-// Merge-time restamp for every merge, including the one-sided merge that never calls the driver. It
-// stages only the manifest, and never refuses: the freshness check in pre-commit is the gate. With
-// --amend-after it records the tree that post-merge folds into the merge commit.
-function reconcile(amendAfter) {
-  if (autofixOff()) return 0;
-  const root = topLevel();
-  const head = headSha(root);
-  const heads = mergeHeads(root);
-  if (!head || !heads.length) return 0;
-  const done = attestedRestamp(root, [head, ...heads]);
-  if (done.dirty) console.error(`note: ${done.skip}, so the merge did not restamp it. Stage or discard them, then run: ${SELF} reconcile`);
-  if (done.skip || !done.paths) return 0;
-  if (done.why) { console.error(`note: the merge could not restamp the manifest: ${done.why}`); return 0; }
-  const staged = stage(root, done.paths);
-  if (staged) { console.error(`note: ${staged}`); return 0; }
-  reportStale(done.ctx.notes);
-  if (amendAfter) writeAmendMarker(root, head);
-  return 0;
-}
-
-// post-rewrite: a rebase has no merge commit and no driver, so the parents are the old tip, which the
-// author stamped, and the new base, which CI stamped. The restamped manifest is staged, and with
-// --amend it also replaces HEAD without running hooks. The result must pass check --index, or the
-// manifest goes back to HEAD, so a rewrite never leaves a half-stamped file behind.
-function rewrite(args) {
-  const [old, base, amendHead] = args;
-  if (autofixOff()) return 0;
-  const root = topLevel();
-  const command = `${SELF} rewrite --old ${old} --base ${base}${amendHead ? ' --amend' : ''}`;
-  const commit = (rev) => git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], { cwd: root }).out;
-  if (!commit(old) || !commit(base)) { console.error(`x rewrite: ${commit(old) ? base : old} is not a commit`); return 2; }
-  if (git(['diff', '--cached', '--quiet'], { cwd: root }).status !== 0) { console.error(`note: the index holds staged changes, so the rewrite did not restamp the manifest. Commit or unstage them, then run: ${command}`); return 0; }
-  const done = attestedRestamp(root, [commit(old), commit(base)]);
-  if (done.dirty) console.error(`note: ${done.skip}, so the rewrite did not restamp it. Stage or discard them, then run: ${command}`);
-  if (done.skip || !done.paths) return 0;
-  if (done.why) { console.error(`x rewrite: ${done.why}`); return 1; }
-  const changed = git(['diff', '--quiet', '--', ...done.paths], { cwd: root }).status !== 0;
-  const stale = () => { reportStale(done.ctx.notes); return 1; };
-  if (!changed) return done.ctx.notes.length ? stale() : 0;
-  const staged = stage(root, done.paths);
-  const verdict = staged ? { status: 1 } : spawnSync(process.execPath, [join(SCRIPTS, 'docs-manifest.mjs'), 'check', '--index'], { cwd: root, encoding: 'utf8', timeout: TOOL_MS, killSignal: 'SIGKILL' });
-  if (verdict.status !== 0) {
-    git(['restore', '--source=HEAD', '--staged', '--worktree', '--', ...done.paths], { cwd: root });
-    if (staged) console.error(`x rewrite: ${staged}`);
-    return stale();
-  }
-  if (!amendHead) { console.log(`ok restamped the manifest digests and staged them. Fold them into HEAD with: git commit --amend --no-edit`); return 0; }
-  const parents = git(['rev-list', '--parents', '-n1', 'HEAD'], { cwd: root }).out.split(' ').slice(1);
-  const replaced = replaceHead(root, git(['write-tree'], { cwd: root }).out, parents, 'rewrite: restamped manifest digests');
-  if (replaced) { console.error(`x the restamped manifest is staged but HEAD was not amended. Run: git commit --amend --no-edit\n  ${replaced}`); return 1; }
-  console.log('ok restamped the manifest digests and amended HEAD');
-  return 0;
-}
-
 const isEntry = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntry) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'driver' && rest.length === 4) process.exit(driver(rest));
   if (command === 'regenerate' && (!rest.length || (rest.length === 1 && rest[0] === '--amend-after'))) process.exit(regenerate(rest.length === 1));
   if (command === 'amend' && !rest.length) process.exit(amend());
-  if (command === 'reconcile' && (!rest.length || (rest.length === 1 && rest[0] === '--amend-after'))) process.exit(reconcile(rest.length === 1));
-  if (command === 'rewrite' && rest[0] === '--old' && rest[2] === '--base' && rest[1] && rest[3] && !rest[1].startsWith('-') && !rest[3].startsWith('-') && (rest.length === 4 || (rest.length === 5 && rest[4] === '--amend'))) {
-    process.exit(rewrite([rest[1], rest[3], rest.length === 5]));
-  }
   if (command === 'install' && !rest.length) {
     const root = topLevel();
     registerDriver(root);
     const changed = ensureAttributes(root);
-    console.log(`Registered merge driver ${DRIVER}${changed ? ' and added its attributes to .gitattributes' : ''}.`);
+    console.log(`Registered merge driver ${DRIVER}${changed ? ' and updated its attributes in .gitattributes' : ''}.`);
     process.exit(0);
   }
   if (command === 'check' && !rest.length) {
     const state = driverRegistered(topLevel());
     if (state.registered && state.attributes) { console.log(`OK merge driver ${DRIVER} is registered.`); process.exit(0); }
-    console.error(`x merge driver ${DRIVER} is not fully installed (driver ${state.registered ? 'set' : state.problem}, attributes ${state.attributes ? 'set' : 'missing'}). Run: ${SELF} install`);
+    const attributes = state.retired.length ? `retired line(s) remain: ${state.retired.join(', ')}` : state.attributes ? 'set' : 'missing';
+    console.error(`x merge driver ${DRIVER} is not fully installed (driver ${state.registered ? 'set' : state.problem}, attributes ${attributes}). Run: ${SELF} install`);
     process.exit(1);
   }
-  console.error(`usage: ${SELF} install | check | regenerate [--amend-after] | amend | reconcile [--amend-after] | rewrite --old <rev> --base <rev> [--amend] | driver <base> <ours> <theirs> <path>`);
+  console.error(`usage: ${SELF} install | check | regenerate [--amend-after] | amend | driver <base> <ours> <theirs> <path>`);
   process.exit(2);
 }

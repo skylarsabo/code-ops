@@ -91,7 +91,7 @@ which routes each plugin set supports, see
 | **Review locally before opening a PR** | `/code-ops-suite:local-review-gate` → `/rigor:deep-review` + `/privacy-opsec-suite:opsec-pr-gate` | code-ops-suite + rigor + privacy | Binds local deep review and OpSec reports to the exact base, HEAD, and diff; can publish required commit statuses before PR creation. Also plans local judgment evals. |
 | **Normalize a repo to one consistent style** | `/code-ops-suite:normalize` | code-ops-suite | Behavior-preserving; removes the artifacts of hasty/generated code. |
 | **Split a big branch into clean small PRs** | `/code-ops-suite:pr-split` | code-ops-suite (+ privacy) | **Optional:** `privacy-opsec-suite`: composes `authorship-hygiene` (fail-closed) when installed, else the bundled `scan-ai-tells.mjs` is the mechanical floor. Never auto-merges. |
-| **Bank what a run learned about a repo** | `/code-ops-suite:atlas` | code-ops-suite | Builds/refreshes `code-ops-docs/98 System/Atlas/`: judgment prose per section, each stamped and mechanically checked FRESH or STALE. |
+| **Bank what a run learned about a repo** | `/code-ops-suite:atlas` | code-ops-suite | Builds/refreshes `code-ops-docs/98 System/Atlas/`: judgment prose per section, each mechanically checked FRESH or STALE from its citations. |
 | **Check whether a repo is on the standard at all** | `/code-ops-suite:conform` | code-ops-suite | Assesses the standards contract, the vault, the atlas, and doc drift in one read-only pass, then repairs surface by surface under checkpoint. |
 | **Give design notes and decisions a standard home** | `/code-ops-suite:vault` | code-ops-suite | Scaffolds, migrates, or checks `<repo>-docs/`: the numbered Obsidian layout, a versioned `Standard.md`, and note frontmatter, checked fail-closed. |
 | **Hand a long run to a fresh session** | `/code-ops-suite:handoff` | code-ops-suite | Write verifiable state (decisions, dead ends, anchored pointers) before a context limit; Resume re-verifies every claim before continuing. |
@@ -152,7 +152,7 @@ them for you.
 | **Check a diff for over-building** | `co scan overbuild --git <range>` | Eight deterministic tells against the code-economy ladder. Advisory on every tell except an unrecorded dependency, which exits 1. |
 | **Find every deliberate simplification** | `co scan deferrals` | Collects `deferred(<ceiling>, <upgrade path>)` markers into `DEFERRALS_REGISTER.md`, in the grammar `revalidate-register.mjs` re-greps. `--check` reports drift. |
 | **Read what a session cost** | `co context audit receipts` | Summarizes the session-receipt ledger. Add `--by-arm` to compare an on-by-default mechanism against its control, and `--purge-before <ISO date>` to trim the ledger. |
-| **Check that an atlas section's claims still hold** | `co atlas check --atlas <dir> --claims-gate` | Classifies every `path:line` citation in a section's prose. Exits 1 on any claim the classifier did not call FRESH. |
+| **Check that an atlas section's citations still hold** | `co atlas check --atlas <dir> --gate` | Compares every `path:line` citation in a section's prose with the cited line in the commit that last changed the prose file. Exits 1 on any STALE section. Needs full git history; pass `--shallow-ok` in a depth-1 clone. |
 
 The digest, symbol index, ladder card, and session receipt run by default where the host
 supports their event contracts. Claude and Codex support all four; installed Grok 1.0.13

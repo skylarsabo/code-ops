@@ -1,7 +1,7 @@
 ---
 type: decision-register
 status: current
-updated: 2026-11-09
+updated: 2026-12-08
 ---
 
 # Decision register
@@ -23,6 +23,7 @@ Status is `in-force`, `amended`, `superseded`, or `historical`. A superseded or 
 | ADR-0005 | 2026-08-28 | Open record collections and authority batches. | in-force | [[0005-open-record-collections-and-authority-batches]] |
 | ADR-0006 | 2026-09-01 | Receipted long-horizon runtime. | in-force | [[0006-receipted-long-horizon-runtime]] |
 | ADR-0007 | 2026-09-01 | Local judgment before hosted CI. | in-force | [[0007-local-judgment-before-hosted-ci]] |
+| ADR-0008 | 2026-12-08 | Retire stored documentation stamps: no tracked file stores a value that depends on the merged tree (operator approved). | in-force | [[0008-retire-stored-documentation-stamps]] |
 | DEC-1 | 2026-09-27 | Extend W5 of the docs-state design and reuse its grammar-2 switch, instead of a parallel handoff grammar | in-force | `80 Runs/2026-09-27-handoff-fidelity-design/`, `80 Runs/programs/handoff-fidelity/PROGRAM.archive.md` |
 | DEC-2 | 2026-09-27 | Collision handling warns and never blocks (operator) | in-force | `80 Runs/2026-09-27-handoff-fidelity-design/`, `80 Runs/programs/handoff-fidelity/PROGRAM.archive.md` |
 | DEC-3 | 2026-09-27 | The handoff point moves from about 350k to about 225k (operator, D-1), from a replay model pending DSN-3 Amended by DEC-73. | amended | `80 Runs/2026-09-27-handoff-fidelity-design/`, `80 Runs/programs/handoff-fidelity/PROGRAM.archive.md` |

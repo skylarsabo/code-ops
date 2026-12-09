@@ -463,8 +463,8 @@ budget. It does not truncate either case.
 ## (h) DOCS_MANIFEST.json and extraction plans
 
 `code-ops-docs/98 System/DOCS_MANIFEST.json` is the only documentation registry. Each domain
-has a kebab ID, hub-relative target, `current` or `not-applicable` status, source patterns,
-source digest, and content digest. `not-applicable` requires concrete evidence.
+has a kebab ID, hub-relative target, `current` or `not-applicable` status, and source patterns.
+It stores no digest. `not-applicable` requires concrete evidence.
 
 An extraction plan records the manifest digest, changed-path digest, and one `DOC-NNN` task
 per affected domain. Each task names one canonical target and the changed source paths that

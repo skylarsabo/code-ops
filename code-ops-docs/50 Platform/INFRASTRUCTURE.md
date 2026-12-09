@@ -33,9 +33,9 @@ GitHub Actions provides CI. GitHub hosts pull requests, branch protection, and t
 
 Git hooks can regenerate derived host distributions and reject unsafe staging conditions. CI remains the backstop when hooks are missing or bypassed. Evidence: `AGENTS.md:106-108`.
 
-A commit that stages any file under `code-ops-docs/98 System/Atlas` now runs the full atlas gate and the staged-index manifest check, whether or not the hook changed other bytes (`.githooks/pre-commit`, the `atlas_staged` test). A commit made partway through a rebase, cherry-pick, or revert skips it, because the manifest is then intermediate. When the only stale digest is the atlas content digest and the atlas gate and claims gate both pass, the hook restamps that digest and stages the manifest. Any other stale digest, or a stale atlas section, aborts the commit with the stamp and sync commands. A merge reconciles its manifest in the hook, and `.githooks/post-rewrite` restamps the tip after a rebase. `CODE_OPS_DIGEST_AUTOFIX=off` removes the atlas trigger, the restamp, the merge reconcile, and the post-rewrite restamp. The freshness checks that follow a hook edit or a failed attempt stay on.
+A commit that stages any file under `code-ops-docs/98 System/Atlas` now runs the full atlas gate and the staged-index manifest check, whether or not the hook changed other bytes (`.githooks/pre-commit`, the `atlas_staged` test). A commit made partway through a rebase, cherry-pick, or revert skips it, because its tree is then intermediate and CI checks the final result. A merge commit is always checked, because two branches that each pass alone can combine into a STALE atlas section. The hook never writes the documentation manifest or the atlas: a STALE section or a failed manifest check aborts the commit, and the person re-verifies the section by editing its prose file. There is no atlas autofix and no post-rewrite restamp hook.
 
-The merge driver also covers each `98 System/Atlas/MANIFEST.json` (`scripts/derived-merge.mjs`, group `atlas`). It merges the sections by slug and needs no hook. Stamps that each side made on different sections merge as they are. A section that both sides stamped differently, or that one side stamped while the other changed its scope or prose file, resets to `unverified` with no digest and no claims. The same stamp on both sides is kept. The atlas gate then names it STALE, so this repository's merge commit stops until a person re-reads the section and stamps it. An authored field that both sides changed differently stays a conflict. A checkout installed before this rule fails `install-git-hooks.mjs --check` with missing attributes until the installer runs again.
+The documentation manifest and each `98 System/Atlas/MANIFEST.json` store no value that depends on the merged tree, so git merges them as text and the merge driver does not cover them. The driver (`scripts/derived-merge.mjs`) keeps only the versions group and the derived host distributions.
 
 `scripts/sync-global.mjs` keeps one operator machine current after a merge. It installs the user-wide contracts from `global-contracts/` for Claude Code, Codex, and Grok Build, and it refreshes the installed code-ops plugin caches on each host. It refuses to overwrite a contract it did not write unless the operator passes `--force` or `--capture`. `evals/sync-global/run.mjs` covers it. See the README section "Keep this machine current".
 
@@ -66,10 +66,9 @@ seconds. `enforce-traceless`, `dispatch-guard`, `peer-guard`, the `digest-rewrit
 the `handoff-card` `UserPromptSubmit` entry declare none, because a timeout on a hook that can deny or
 block lets the call through unchecked. The host default timeout for those is UNVERIFIED.
 The table lists each variable that switches off a hook or feature, read from the canonical
-`.claude/settings.json` environment. Three rows differ. `CODE_OPS_CONTEXT_CEILING` also takes an
+`.claude/settings.json` environment. Two rows differ. `CODE_OPS_CONTEXT_CEILING` also takes an
 integer that turns the ceiling on at that size; it is on by default on Grok only. `CODE_OPS_OPERATOR_SHELL` is not an off switch: it names
-the operator's shell on the routing card. `CODE_OPS_DIGEST_AUTOFIX` is read from the environment of
-the git process, not from `settings.json`.
+the operator's shell on the routing card.
 Rendered hosts use their documented process environment:
 
 ```json
@@ -109,7 +108,6 @@ Rendered hosts use their documented process environment:
 | `CODE_OPS_WORKSPACE_GUARD` | `off`, `0`, or `false` | the advisory about a write outside the repository and the temp directory, and about a `git worktree add` outside the host worktrees folder, inside `dispatch-guard.mjs`, and the `ensureLayout` session setup in `routing-card.mjs`; it never denies or rewrites a call |
 | `CODE_OPS_CLEAN` | `off`, `0`, or `false` | the once-a-day `cleanup:` line the `SessionStart` card prints at startup and clear (`routing-card.mjs`, `cleanAdvisory` in `scripts/clean.mjs`); `co clean` itself always works and the advisory never deletes |
 | `CODE_OPS_PROCS` | `off`, `0`, or `false` | the once-a-day `processes:` line the `SessionStart` card prints when a stray code-ops process exists (`routing-card.mjs`); `co ps` itself always works |
-| `CODE_OPS_DIGEST_AUTOFIX` | `off`, `0`, or `false` | the git-hook digest autofix, read from the git process environment: the `.githooks/pre-commit` atlas content restamp (block 0d), its atlas-staged trigger, the merge reconcile in `derived-merge.mjs`, and the `.githooks/post-rewrite` restamp; it leaves the freshness checks on every failure path and the merge driver unchanged |
 | `CODE_OPS_OPERATOR_SHELL` | not an off switch | the `operator shell:` line inside `routing-card.mjs` on hosts other than Claude Code; a value replaces the shell derived from `process.platform` |
 
 Any other `CODE_OPS_RECEIPTS` value names the receipt ledger path.

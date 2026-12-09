@@ -24,7 +24,7 @@ import { driverRegistered, ensureAttributes, registerDriver } from './derived-me
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOKS_PATH = '.githooks';
-const HOOK_NAMES = ['pre-commit', 'pre-push', 'pre-merge-commit', 'post-merge', 'post-rewrite'];
+const HOOK_NAMES = ['pre-commit', 'pre-push', 'pre-merge-commit', 'post-merge'];
 const HOOK_PATHS = HOOK_NAMES.map((name) => resolve(ROOT, HOOKS_PATH, name));
 const args = process.argv.slice(2);
 const check = args.includes('--check');
@@ -70,7 +70,8 @@ if (check) {
   if (ours) {
     const driver = driverRegistered(ROOT);
     if (!driver.registered || !driver.attributes) {
-      console.error(`x the derived-file merge driver is not fully installed (driver ${driver.registered ? 'set' : driver.problem}, attributes ${driver.attributes ? 'set' : 'missing'}). Run: node scripts/install-git-hooks.mjs`);
+      const attributes = driver.retired.length ? `retired line(s) remain: ${driver.retired.join(', ')}` : driver.attributes ? 'set' : 'missing';
+      console.error(`x the derived-file merge driver is not fully installed (driver ${driver.registered ? 'set' : driver.problem}, attributes ${attributes}). Run: node scripts/install-git-hooks.mjs`);
       process.exit(1);
     }
     console.log(`OK — repository hooks and the derived-file merge driver are installed (${current}).`);
@@ -89,8 +90,10 @@ if (current && !ours && !force) {
 if (current === HOOKS_PATH || !ours) git(['config', '--local', 'core.hooksPath', HOOKS_PATH]);
 if (process.platform !== 'win32') for (const hook of HOOK_PATHS) chmodSync(hook, 0o755);
 // A merge runs no pre-commit hook mid-merge, so the driver records the derived files that
-// conflicted and the commit hooks regenerate them. post-rewrite restamps the manifest after a
-// rebase, which has no merge commit. See scripts/derived-merge.mjs.
+// conflicted and the commit hooks regenerate them. ensureAttributes also deletes the merge
+// attributes an older install wrote for the two manifests, which are no longer derived. An older
+// install's post-rewrite hook needs no cleanup: core.hooksPath names the tracked folder, which no
+// longer holds it. See scripts/derived-merge.mjs.
 registerDriver(ROOT);
 ensureAttributes(ROOT);
-console.log(`Installed repository hooks (${HOOKS_PATH}). Pre-commit will regenerate and stage the derived host distributions. The derived-file merge driver is registered, so a merge regenerates conflicting derived files instead of stopping on them. Post-rewrite restamps the manifest after a rebase. Pre-commit and pre-push refuse a branch name with an AI-tool prefix or a generated token.`);
+console.log(`Installed repository hooks (${HOOKS_PATH}). Pre-commit will regenerate and stage the derived host distributions. The derived-file merge driver is registered, so a merge regenerates conflicting derived files instead of stopping on them. Pre-commit and pre-push refuse a branch name with an AI-tool prefix or a generated token.`);

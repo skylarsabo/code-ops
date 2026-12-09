@@ -21,16 +21,18 @@ modes, and the trust doctrine.
 
 An atlas is what the previous run should have remembered and did not. Every future run pays to
 re-derive the same understanding of a repo. The atlas banks that understanding so a reader can
-reuse it. A default stamp records `verifiedAt` and a scope-state `verifiedDigest`. The digest
-makes freshness survive a squash or a deleted branch.
+reuse it. Nothing is stamped. A section's baseline is the commit that last changed its prose
+file, and `check` compares each `path:line` citation with the cited line's text in that
+baseline. Editing the prose file is the act of re-verification.
 
 **The tool owns the manifest.** `<plugin-root>/scripts/atlas-check.mjs` writes every
-part of it. `add` registers a section. `stamp` is the only sanctioned writer of `verifiedAt`,
-`verifiedDigest`, and the `claims` it derives from a section's `path:line` citations. Never edit
-`MANIFEST.json` by hand.
+part of it. `add` registers a section with its slug, prose file, and scope. `migrate` converts a
+version 1 manifest and removes its retired stamp fields. Never edit `MANIFEST.json` by hand.
 
-`check --claims-gate` exits 1 when a citation no longer sits on the code it names, so a section
-that is fresh as a whole cannot carry a sentence that quietly stopped being true.
+`check --gate` exits 1 when a citation no longer sits on the code it names, so a FRESH section
+cannot carry a cited sentence that quietly stopped being true. The gate needs full git history.
+Pass `--shallow-ok` in a depth-1 CI clone. The per-section scope age counts the commits that
+changed the scope since the baseline. It is advisory and never changes a verdict.
 `scope <slug> --suggest` prints the depth-1 importers of a section's scope as a pathspec list
 for `add --scope`, so a scope can follow a module boundary instead of a directory name. It
 writes nothing.
@@ -42,7 +44,7 @@ how a flow crosses files, the invariants a change must not break, the gotchas, a
 looks wrong but is load-bearing. It holds **no** file inventories, export lists, signatures, or
 copied evidence bodies. Cite registered evidence by record ID, and let its generated index
 resolve the preserved bytes. A sentence comparing two code sites cites both by `path:line`, so
-the pair registers as two claims and either half drifting gates the section. `check` prints an
+the pair carries two anchors and either half drifting makes the section STALE. `check` prints an
 `!! uncited comparison` advisory when a comparison carries fewer than two citations. Open each
 section with a `#` title and a one-line charter naming what the section covers and what it
 deliberately leaves out.
@@ -51,8 +53,9 @@ deliberately leaves out.
 
 Find the atlas directory. When none exists, this run is an INIT. Otherwise run
 `node <plugin-root>/scripts/atlas-check.mjs check --atlas <atlas dir>` and read its
-report: per-section FRESH or STALE with the paths that triggered each verdict, plus any unmapped
-top-level paths. A malformed manifest exits non-zero and stops the run. Repair the manifest
+report: per-section FRESH or STALE with the citations that triggered each verdict and the scope
+age, plus any unmapped top-level paths. A version 1 manifest prints an advisory: run `migrate`
+first. A malformed manifest exits non-zero and stops the run. Repair the manifest
 before anything else, since every trust decision below rests on it. Pick the phase the state
 calls for: INIT, REFRESH, or CONSOLIDATE. All three are idempotent, so re-running one changes
 nothing that is already correct.
@@ -75,27 +78,28 @@ means the sectioning missed something.
 
 Register each designed section with
 `add --atlas <dir> --section <slug> --scope <pathspec>`, repeating `--scope` for each glob. It
-writes an `unverified` stub, which remains STALE until stamped. Write the section after the
-investigation. Stage the scoped changes before the default `stamp`. A default stamp rejects
-scoped unstaged changes and Git index ambiguity. Use `--at` only for a historical stamp, which
-clears the digest.
+writes a stub with no citations. Write the section after the investigation, citing the lines
+its load-bearing sentences rest on. Committing the prose sets its baseline.
 
 ## Phase 2: REFRESH, the default
 
-For each **STALE** section, and only those, read the diagnostic paths first. Rewrite the section
-and stage its scoped changes. Then run the default `stamp`. **FRESH** sections are not reopened,
-because re-reading a FRESH section defeats the token value of the atlas. A stale digest remains
-stale even when the diagnostics show no path.
+For each **STALE** section, and only those, read the drifted and gone citations first. Re-read
+the code they cite and rewrite the section. Run `retarget` for citations that only moved. The
+committed prose edit moves the baseline. **FRESH** sections are not reopened, because
+re-reading a FRESH section defeats the token value of the atlas. A high scope age on a FRESH
+section is a cue for what to re-read when this run needs its uncited sentences, not a reason
+to rewrite it.
 
 When a section's rewrite is genuinely out of scope for this run, append the observation to the
 inbox with the `inbox` subcommand and leave the section STALE. A STALE section is honest. A
-stamped section that nobody re-verified is a lie the checker can no longer catch.
+prose edit made only to clear the report, with no re-read, is a lie the checker can no longer
+catch.
 
 ## Phase 3: CONSOLIDATE, when the inbox has entries
 
 Fold each observation into the section that owns it, rewriting the prose so the section reads as
 one considered account rather than an accreted log. Remove the folded entries from the inbox and
-stamp every section touched. Anything that fits no section is the signal to add one, or evidence
+commit every section touched. Anything that fits no section is the signal to add one, or evidence
 that the sectioning needs revisiting.
 
 ## Done when

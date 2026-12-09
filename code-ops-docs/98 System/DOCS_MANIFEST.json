@@ -1,7 +1,6 @@
 {
   "version": 2,
   "hub": "code-ops-docs",
-  "digestStore": "files",
   "runs": {
     "tracking": "ignored"
   },

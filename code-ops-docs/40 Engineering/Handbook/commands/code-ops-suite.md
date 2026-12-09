@@ -828,22 +828,21 @@ sets. The operator confirms the finish line and each promotion. The result feeds
 `code-ops-docs/98 System/Atlas/`, with `atlas/` as the fallback, and holds `MANIFEST.json`,
 `INBOX.md`, and one prose section per area.
 
-A default stamp records `verifiedAt` plus a squash-safe `verifiedDigest` over the exact scope
-declarations and tracked state. `check` trusts a matching digest, and uses `verifiedAt` only
-for changed-path diagnostics. A mismatch or an unavailable digest is STALE. A legacy section
-without a digest retains commit-diff behavior.
+Nothing is stamped. A section's baseline is the commit that last changed its prose file, and
+`check` compares each `path:line` citation with the cited line's text in that baseline. Editing
+the prose file is the act of re-verification. The per-section scope age counts the commits that
+changed the scope since the baseline; it is advisory and never changes a verdict.
 
-`stamp` also derives a section's claims from its `path:line` citations.
-`check --claims-gate` exits 1 when a citation no longer sits on the code it names, so a section
-that is fresh as a whole cannot carry a sentence that quietly stopped being true.
+`check --gate` exits 1 when a citation no longer sits on the code it names, so a section
+cannot carry a sentence that quietly stopped being true. The gate needs full git history; pass
+`--shallow-ok` in a depth-1 clone.
 `scope <slug> --suggest` prints the depth-1 importers of a section's scope as a pathspec list
 for `add --scope`, so a scope can follow a module boundary instead of a directory name, and it
 writes nothing.
 
 The modes are INIT, which scaffolds 4 to 10 scoped sections, REFRESH, which rewrites only STALE
-sections, and CONSOLIDATE, which folds inbox observations. Stage scoped work before default
-stamping. The tool rejects index ambiguity. `--at` is historical mode and clears the digest.
-Only `atlas-check.mjs stamp` writes stamps.
+sections, and CONSOLIDATE, which folds inbox observations. `retarget` re-points citations that
+only moved. `init`, `add`, and `migrate` are the only writers of `MANIFEST.json`.
 
 **Why it's useful.** Every run on a repo re-derives the same understanding of it and then
 throws that understanding away. The atlas banks it. Unlike a README, it says mechanically
@@ -1095,8 +1094,8 @@ phase to the change, so a one-off is light and a feature gets the full treatment
 - **Phase 5** commits the final diff, runs the deterministic gate chain, and reads the diff. It runs `local-review-gate` for local deep and OpSec review only when the Phase 0 answer was yes. It finishes traceless, pushes the branch, publishes the SHA-bound local statuses when those gates ran, and only then opens the PR. Hosted CI runs deterministic checks and is the required merge gate.
 
 When the repo carries an atlas, Phase 5 also closes the loop on it. It runs
-`atlas-check.mjs check`, then refreshes and stamps any section this change turned STALE, in the
-same session. When a full section rewrite is out of scope, it appends the observation with the
+`atlas-check.mjs check`, then rewrites the prose of any section this change turned STALE, in the
+same session. The prose edit is the re-verification. When a full section rewrite is out of scope, it appends the observation with the
 `inbox` subcommand and leaves the section STALE.
 
 It never auto-merges.

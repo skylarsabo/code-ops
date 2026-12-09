@@ -111,9 +111,9 @@ The cache can be reused only when its identifier, generator identity, and payloa
 
 ## Atlas data
 
-An Atlas has a `MANIFEST.json` with versioned sections, scope declarations, and freshness state. `atlas-check.mjs` rejects missing or malformed manifests. Evidence: `scripts/atlas-check.mjs:350-418` and `scripts/atlas-check.mjs:494-708`.
+An Atlas has a `MANIFEST.json` at version 2: `{ "version": 2, "sections": [ { "slug", "file", "scope" } ] }`. `slug` is kebab-case, `file` is the section's prose path (`sections/<slug>.md`), and `scope` is a list of git pathspecs. A section holds nothing else, and the manifest stores no freshness state. `init`, `add`, and `migrate` write it, and no person edits it by hand. `atlas-check.mjs` rejects a missing or malformed manifest. Evidence: `scripts/atlas-check.mjs:24-31` and `scripts/atlas-check.mjs:479-537`.
 
-A section may also carry `claims`, one entry per `path:line` citation in its prose. Each entry has a repository-relative `file`, a positive `line`, and an optional `anchor` copied verbatim from that line at stamp time: backtick-free, at most 80 characters. A credential-shaped line records the `<REDACTED-LINE>` sentinel instead of its own text, and a line yielding no usable substring records no anchor and is checked for existence only. `stamp` is the only writer, and a malformed entry fails the manifest closed. Evidence: `scripts/atlas-check.mjs:255-288` and `scripts/atlas-check.mjs:404-414`.
+The version 1 stamp fields `verifiedAt`, `verifiedDigest`, and `claims` are retired. A version 2 section that carries one is malformed. A version 1 manifest still loads with those fields ignored, `check` prints one advisory line naming `migrate`, and `migrate` rewrites the manifest as version 2. Freshness is computed at check time from each section's citations and the commit that last changed its prose file. Evidence: `scripts/atlas-check.mjs:28-44` and `scripts/atlas-check.mjs:625-647`.
 
 Only fresh Atlas sections can contribute prose to a context bundle. A stale section contributes metadata, not an authoritative excerpt. Evidence: `scripts/context-bundle.mjs:58-74`.
 

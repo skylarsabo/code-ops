@@ -166,11 +166,10 @@ expect(preCommit.includes('case "$lock_error" in') && preCommit.includes('*index
 expect(preCommit.includes('node scripts/atlas-check.mjs check --atlas "$atlas_dir" --gate') && preCommit.includes('node scripts/docs-manifest.mjs check'), 'pre-commit hook does not run the atlas gate and the manifest check on derived paths it changed');
 expect(preCommit.includes('git write-tree') && preCommit.includes('[ "$(git write-tree)" != "$before_tree" ]'), 'pre-commit hook does not detect staged bytes it changed');
 expect(preCommit.includes('[ -e "$pending_marker" ]'), 'pre-commit hook lets a retry skip a freshness check an earlier attempt failed');
-// The hook never stamps an atlas section. Its one manifest write is the atlas content-digest
-// restamp (block 0d), so any executed `docs-manifest.mjs sync` must be `sync --index --only atlas`.
+// The hook checks the atlas and the manifest and writes neither: it runs no stamp and no sync.
 const hookCommands = preCommit.split('\n').filter((line) => !/^\s*(#|echo\b)/.test(line)).join('\n');
 expect(!/atlas-check\.mjs\s+stamp/.test(hookCommands), 'pre-commit hook stamps an atlas section itself');
-expect([...hookCommands.matchAll(/docs-manifest\.mjs\s+sync\b(?!\s+--index\s+--only\s+atlas(?![\w-]))/g)].length === 0, 'pre-commit hook runs a manifest sync other than the atlas-only index restamp');
+expect(!/docs-manifest\.mjs\s+sync\b/.test(hookCommands), 'pre-commit hook runs a manifest sync');
 
 const hookInstaller = read(join(root, 'scripts', 'install-git-hooks.mjs'));
 expect(hookInstaller.includes("git(['config', '--get', 'core.hooksPath'])"), 'hook installer does not protect an effective inherited hooks path');

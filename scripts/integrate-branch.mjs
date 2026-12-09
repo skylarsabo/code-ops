@@ -9,8 +9,8 @@
 // fragment, plugins/<plugin>/changelog.d/<branch-slug>.md, inside step 1, before the host
 // distributions regenerate. The bump runs with --fragment, so CHANGELOG.md is never edited and two
 // PRs never share a changelog line. The Codex distribution renders the fragment with the changelog,
-// so authoring it afterwards would change scoped bytes after the docs manifest sync and the atlas
-// stamp. The file is bullets only, no "## <version>" heading. The slug is the current branch name
+// so authoring it afterwards would change derived bytes after the regeneration and the gates ran.
+// The file is bullets only, no "## <version>" heading. The slug is the current branch name
 // (a detached HEAD, main, or master exits 2). An empty file, one that still holds **TODO**, or an
 // unreadable one exits 2 before any write. A plugin whose CHANGELOG.md still carries the bump
 // script's TODO stub (an earlier bump without --changelog) has that stub replaced instead, so no
@@ -26,13 +26,13 @@
 //      in write mode.
 //   3. Documentation manifest: first `docs-relocate.mjs forward --base <ref>` when the manifest is
 //      version 3, names a `removed` legacy root, and FORWARDING.json exists (no other repository sees
-//      it); then docs-manifest.mjs sync --base <ref> (drift-only stamp), then check, then `docs-gate.mjs --check` when the manifest
-//      is version 3. The gate never writes its baseline and never seals.
-//   4. Atlas freshness for this repo's own atlas (read-only). A stale section is a pending
-//      judgment item - this script prints the section and the stamp command and never stamps it;
-//      only a human (or an agent that has actually re-verified the prose) should run that. After the
-//      stamps it also prints the follow-up: git add the atlas folder, docs-manifest.mjs sync --index,
-//      then git add the manifest (and its Digests directory under "digestStore": "files").
+//      it); then docs-manifest.mjs check, then `docs-gate.mjs --check` when the manifest is
+//      version 3. No tracked file stores a value that depends on the merged tree, so nothing is
+//      synced or stamped. The gate never writes its baseline and never seals.
+//   4. Atlas citations for this repo's own atlas: atlas-check.mjs check --gate (read-only). A STALE
+//      section is a pending judgment item: the helper re-reads the section against its drifted or
+//      gone citations and fixes its prose file, and that committed prose edit re-verifies it. Any
+//      other gate failure (a malformed manifest, a crashed or timed-out check) fails the step.
 //   5. Gates: the structural chain from CLAUDE.md "Before declaring any change done" always runs,
 //      plus every applicable step from the required structural-lint job of
 //      .github/workflows/validate.yml and the shard jobs its `needs:` lists - applicable meaning its `run:` text names a changed path,
@@ -58,9 +58,9 @@
 // plugin.json and CHANGELOG.md and each STALE atlas section file, the paths a relayed summary
 // cites. The formatter is handoff-state.mjs linksBlock(), shared with `co handoff resume`.
 //
-// --dry-run performs no write and runs no build/sync/gate step: it prints the changed set, the
-// bump plan, and the selected/skipped gate steps, using only git plumbing and the two read-only
-// checkers (check-plugin-bump.mjs, atlas-check.mjs check) to keep that preview accurate.
+// --dry-run performs no write and runs no build, docs-manifest check, or gate step: it prints the
+// changed set, the bump plan, and the selected/skipped gate steps, using only git plumbing and the two read-only
+// checkers (check-plugin-bump.mjs, atlas-check.mjs check --gate) to keep that preview accurate.
 //
 // Exit: 0 = every step passed and no judgment item is pending (including under --dry-run, where
 // this is a verdict on the preview); 1 = a step failed or a judgment item is pending; 2 = bad
@@ -78,7 +78,7 @@ import { hubOf } from './promotion-lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // This repository's own atlas (CLAUDE.md "The documentation hub"; the same path
-// .github/workflows/validate.yml's "Atlas freshness" step stamps against).
+// .github/workflows/validate.yml's "Atlas freshness" step checks).
 const ATLAS_DIR = 'code-ops-docs/98 System/Atlas';
 const USAGE = 'usage: integrate-branch.mjs [--base <ref>] [--bump <plugin>:<major|minor|patch>]... [--changelog <plugin>=<file>]... [--full] [--dry-run] [--jobs <n>]';
 
@@ -304,13 +304,9 @@ function runBuildStep(log) {
 
 function runDocsStep(log, base) {
   const forward = runRelocateForwardStep(log, base);
-  const script = join(ROOT, 'scripts', 'docs-manifest.mjs');
-  // Plain sync, not --index: this runner stages nothing, so the index lacks the bump and the
-  // regenerated files that the commit will take. The pre-commit hook then checks the staged bytes.
-  const a = runNode([script, 'sync', '--base', base], { label: 'docs-manifest.mjs sync --base', log });
-  const b = runNode([script, 'check'], { label: 'docs-manifest.mjs check', log });
+  const b = runNode([join(ROOT, 'scripts', 'docs-manifest.mjs'), 'check'], { label: 'docs-manifest.mjs check', log });
   const c = runDocsGateStep(log);
-  return forward && a.ok && b.ok && c;
+  return forward && b.ok && c;
 }
 
 // A wave that removed a legacy root leaves a branch cut before it holding old paths. Forward
@@ -351,23 +347,26 @@ function runDocsGateStep(log) {
   return runNode([join(ROOT, 'scripts', 'docs-gate.mjs'), '--check'], { label: 'docs-gate.mjs --check', log }).ok;
 }
 
-// Read-only in every mode (atlas-check.mjs check never writes; only `stamp` does, and this
-// script never calls it). Returns { ok, judgmentItems }, one judgment item per stale section
-// naming the exact stamp command an operator who has re-verified the prose would run.
+// The STALE section slugs in an atlas-check report and one judgment item per slug. Pure, so the
+// eval pins the wording. No stamp or sync exists: an edit to the prose file re-verifies a section.
+export function atlasJudgment(reportText) {
+  const stale = [...reportText.matchAll(/!!\s+STALE\s+(\S+)/g)].map((m) => m[1]);
+  const judgmentItems = stale.map(
+    (slug) => `atlas section '${slug}' is STALE - re-read it against its drifted or gone citations, then fix and commit its prose file ${ATLAS_DIR}/sections/${slug}.md`
+  );
+  return { stale, judgmentItems };
+}
+
+// Read-only in every mode: atlas-check.mjs check writes nothing. --gate exits 1 on a STALE
+// section, which stays a judgment item. A failure with no STALE section (a malformed manifest, a
+// crashed or timed-out check) is a failed step, so it cannot hide behind an empty judgment list.
 function runAtlasStep(log) {
   const script = join(ROOT, 'scripts', 'atlas-check.mjs');
-  const r = execTry([script, 'check', '--atlas', ATLAS_DIR, '--root', ROOT], { timeout: 60000 });
+  const r = execTry([script, 'check', '--atlas', ATLAS_DIR, '--root', ROOT, '--gate'], { timeout: 60000 });
   const text = (r.out || '') + (r.err || '');
   for (const line of text.trim().split('\n')) log(`  [atlas] ${line}`);
-  const stale = [...text.matchAll(/!!\s+STALE\s+(\S+)/g)].map((m) => m[1]);
-  const judgmentItems = stale.map(
-    (slug) => `atlas section '${slug}' is STALE - re-verify the prose, then: node scripts/atlas-check.mjs stamp --atlas "${ATLAS_DIR}" --section ${slug}`
-  );
-  // A stamp edits the atlas folder, which the manifest hashes as the atlas content. Name the follow-up,
-  // since a stamp after the sync leaves that digest stale. The pre-commit hook restamps it only when
-  // nothing else is stale.
-  if (stale.length) judgmentItems.push(`after stamping: git add "${ATLAS_DIR}", then node scripts/docs-manifest.mjs sync --index, then git add the manifest and, under "digestStore": "files", the Digests directory beside it`);
-  return { ok: r.ok !== false, judgmentItems, stale };
+  const { stale, judgmentItems } = atlasJudgment(text);
+  return { ok: r.ok || stale.length > 0, judgmentItems, stale };
 }
 
 // The `links:` entries, as [label, repo-relative path], for the files this run names: each touched
@@ -694,8 +693,9 @@ async function main() {
   if (dryRun) {
     console.log('\n== step 4: atlas (read-only preview) ==');
     const atlas = runAtlasStep((l) => console.log(l));
+    if (!atlas.ok) anyFailed = true;
     judgmentItems.push(...atlas.judgmentItems);
-    console.log('\n--dry-run: no build, docs-manifest, or gate step was executed.');
+    console.log('\n--dry-run: no build, docs-manifest check, or gate step was executed.');
     const pending = judgmentItems.length > 0;
     if (pending) { console.log('\npending judgment item(s):'); for (const j of judgmentItems) console.log(`  - ${j}`); }
     printLinks(atlas.stale);
@@ -708,8 +708,9 @@ async function main() {
   console.log('\n== step 3: documentation manifest ==');
   if (!runDocsStep((l) => console.log(l), base)) anyFailed = true;
 
-  console.log('\n== step 4: atlas freshness ==');
+  console.log('\n== step 4: atlas citations ==');
   const atlas = runAtlasStep((l) => console.log(l));
+  if (!atlas.ok) anyFailed = true;
   judgmentItems.push(...atlas.judgmentItems);
 
   console.log(`\n== step 5: gates (${jobs} concurrent) ==`);
