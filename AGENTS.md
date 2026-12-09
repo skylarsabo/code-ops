@@ -84,8 +84,7 @@ Install `node scripts/install-git-hooks.mjs` once per checkout. Its pre-commit h
 regenerates only derived host paths and refuses dirty renderer inputs. When it changes staged
 derived bytes, it runs the atlas gate and `docs-manifest.mjs check` and aborts with the fix
 commands on failure. CI rejects derived drift when the hook is absent or bypassed. Write each CHANGELOG entry first and pass it as
-`integrate-branch.mjs --changelog <plugin>=<file>` so no authored edit follows the stamp and
-the manifest sync.
+`integrate-branch.mjs --changelog <plugin>=<file>` so no authored edit follows the stamp.
 
 `node scripts/integrate-branch.mjs [--base <ref>] [--bump <plugin>:<major|minor|patch>]...`
 runs the bump, the two regenerations, the manifest sync, and the applicable CI gates in one
@@ -117,6 +116,10 @@ save tokens.
 `code-ops-docs/Standard.md`. `code-ops-docs/98 System/DOCS_MANIFEST.json` is the sole topic
 and source registry: run `node scripts/docs-manifest.mjs check` before trusting it, and
 `node scripts/records.mjs check --collection <id>` for each record collection. CI runs both.
-`docs-manifest.mjs sync` stamps only drifted domains; `--base <ref>` limits it further and
-`--all` restamps every domain (`integrate-branch.mjs` passes `--base`).
+Nothing in the hub is stamped. `docs-manifest.mjs check` is structural and refuses the retired
+digest keys and the `98 System/Digests/` folder; `sync` only removes them. An atlas section is
+FRESH while its citations match the commit that last changed its prose file; re-verify it by
+editing that file. The atlas gate is `atlas-check.mjs check --atlas <dir> --gate` and needs full
+git history (`--shallow-ok` in a depth-1 clone). `atlas-check.mjs migrate` converts a version 1
+manifest. ADR 0008 records the rule.
 `code-ops-docs/80 Runs/` is gitignored run scratch (ADR 0001 treatment).

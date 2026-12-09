@@ -21,9 +21,11 @@
 // `plan` runs the same check, then prints one line per wave, `wave <n>: <id>, <id>`, where a wave
 // holds the units whose dependencies sit in earlier waves.
 //
-// GENERATED paths come from derived-merge.mjs GROUPS (vendored copies, host distributions, the docs
-// manifest) minus its `versions` group, which holds hand-bumped version files. The digest store
-// and the rendered global contracts have no exported list, so their patterns live here.
+// GENERATED paths come from derived-merge.mjs GROUPS (vendored copies, host distributions) minus its
+// `versions` group, which holds hand-bumped version files. The rendered global contracts have no
+// exported list, so their pattern lives here. The docs manifest and the retired digest store stay
+// listed: the manifest is one shared registry that no single unit owns, and a unit must not bring
+// the store back.
 //
 // Read-only: writes nothing but stdout and stderr. Exit: 0 = ok; 1 = problems; 2 = usage error.
 
@@ -40,8 +42,7 @@ const UNIT_KEYS = ['id', 'repo', 'scope', 'dependsOn', 'doneWhen', 'gate', 'roun
  * @typedef {{ id: string, repo: string, scope: string[], dependsOn: string[], doneWhen: string, gate: string, roundBudget: number }} Unit
  */
 
-// Patterns the derived-merge groups do not carry. Scopes are tested folded to lower case, and the
-// manifest pattern repeats a group match because that group matches the upper-case basename.
+// Patterns the derived-merge groups do not carry. Scopes are tested folded to lower case.
 const EXTRA_GENERATED = [
   /(^|\/)docs_manifest\.json$/,
   /(^|\/)98 system\/digests(\/|$)/,

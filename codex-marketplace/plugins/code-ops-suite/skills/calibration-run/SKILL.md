@@ -132,7 +132,7 @@ this step passes every other gate and fails only in CI.
 
 - The sanitized note passes `--validate-note`, with the Machine block included, carrying the `atlas:` line whenever the run had an atlas leg, and the `config:` and `host:` lines always.
 - Every prior fix the run was in a position to observe carries a `verified-in` edge or an explicit recurrence, never silence.
-- Every STALE section the run touched is refreshed, or left STALE with an inbox note, and never stamped to clear the report.
+- Every STALE section the run touched is refreshed, or left STALE with an inbox note, and never given a prose edit only to clear the report.
 - The run is ingested into `evals/calibration/` in the code-ops repository, the table is re-rendered from it, `calibration-graph.mjs validate` passes, and `evals/calibration-graph/run.mjs` passes against the updated store.
 - Nothing from the target's internals, meaning no path, code, or URL, appears anywhere outside the isolated session.
 - The sanitized note and the rendered table row are presented.

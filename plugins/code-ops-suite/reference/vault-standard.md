@@ -32,32 +32,29 @@ A profile may add domain folders in the `10` through `79` band. It may declare a
 
 Authored explanations, procedures, decisions, and references live in the hub. Source code, schemas, migrations, workflows, and configuration remain canonical for executable behavior. They feed documentation extraction but do not form a competing documentation tree. Host-required files such as `README.md`, `AGENTS.md`, and a package README may summarize or point into the hub.
 
-`98 System/DOCS_MANIFEST.json` is the sole registry for topic ownership and source coverage. It names each domain's canonical target, status, evidence paths, source digest, and content digest. Under `"digestStore": "files"` the two digests live outside the JSON, one file per digest under `98 System/Digests/`, so branches that restamp the same domain merge without a conflict. The optional top-level `digestRule` names what a digest hashes. The default, `raw-bytes-v1`, hashes checkout bytes, so CRLF and LF checkouts of one commit stamp different digests. `git-clean-object-v1` hashes each file's git clean-object ID, so every checkout of one commit stamps the same digests. An adopter whose contributors use different line endings sets `"digestRule": "git-clean-object-v1"`, runs `docs-manifest.mjs sync`, and restamps each state page that records a `sourceDigest`, because a page digest follows the same rule. Manifest v2 also declares record collections, legacy paths, and explicit run tracking. Manifest v3 adds run retention, draft policy, and state surfaces. `docs-manifest.mjs check` fails when required domains are absent, a target is missing, a source entry matches nothing, a digest is stale, or substantive authored Markdown remains under the legacy `docs/` tree without registered ownership.
+`98 System/DOCS_MANIFEST.json` is the sole registry for topic ownership and source coverage. It names each domain's canonical target, status, evidence paths, and sources. It stores no value that depends on the merged tree, so two branches that edit one domain's sources merge without a conflict. The domain digests `sourceDigest` and `contentDigest`, the top-level keys `digestStore` and `digestRule`, and the files under `98 System/Digests/` are retired. `docs-manifest.mjs check` fails while any of them remains, and `docs-manifest.mjs sync` removes them and stamps nothing. A changed source does not mark a domain stale: keeping a document aligned with its sources is a review duty. A state page's own `sourceDigest` frontmatter is a separate mechanism, which `check-vault-standard.mjs` still records and checks. Manifest v2 also declares record collections, legacy paths, and explicit run tracking. Manifest v3 adds run retention, draft policy, and state surfaces. `docs-manifest.mjs check` fails when required domains are absent, a target is missing, a source entry matches nothing, a retired digest key or file remains, or substantive authored Markdown remains under the legacy `docs/` tree without registered ownership.
 
 ### Domain sources
 
 A domain's `sources` array holds string entries of three forms:
 
-| Entry | Selects | Digests |
-| --- | --- | --- |
-| `<glob>` | Every repository file outside the hub that the glob matches. | The path and bytes of each selected file. |
-| `!<glob>` | Every file the glob matches, removed from the include matches. | Nothing of its own. |
-| `paths:<prefix>@<depth>` | The names under `<prefix>/`, outside the hub. | The names only, never file bytes. |
+| Entry | Selects |
+| --- | --- |
+| `<glob>` | Every repository file outside the hub that the glob matches. |
+| `!<glob>` | Every file the glob matches, removed from the include matches. |
+| `paths:<prefix>@<depth>` | The names under `<prefix>/`, outside the hub. |
 
 Globs use the context tools' matcher. `*` and `?` stop at `/`, and `**` crosses it. An entry with no `*` or `?` matches that exact path or any path under it. Matching folds case. Brackets are literal. The order of entries does not matter. A domain needs at least one include or path-only entry.
 
-A path-only entry names, for every file under `<prefix>/`, each ancestor directory from 1 to `<depth>` segments below the prefix, with a trailing `/`, and the file's own path when it sits within `<depth>` segments. The names are de-duplicated and sorted. A content edit changes no name, so it leaves the digest alone. An addition, a rename, or a deletion within the depth changes the digest. `<prefix>` is a safe relative directory path with no `*` or `?` and no trailing `/`. `<depth>` is an integer from 1 to 32 with no leading zero. Any other `paths:` entry is a structural error: `<id> has a malformed path-only source entry '<entry>'`. The prefix match is case-sensitive. Exclusions do not apply to path-only names.
+A path-only entry names, for every file under `<prefix>/`, each ancestor directory from 1 to `<depth>` segments below the prefix, with a trailing `/`, and the file's own path when it sits within `<depth>` segments. The names are de-duplicated and sorted. A content edit changes no name. An addition, a rename, or a deletion within the depth changes the names. `<prefix>` is a safe relative directory path with no `*` or `?` and no trailing `/`. `<depth>` is an integer from 1 to 32 with no leading zero. Any other `paths:` entry is a structural error: `<id> has a malformed path-only source entry '<entry>'`. The prefix match is case-sensitive. Exclusions do not apply to path-only names.
 
-The source digest hashes each selected file as its path and its bytes, from the snapshot `check` reads: the working tree by default, or the index blobs under `--index`. Path-only entries then append their names, in array order, after the file records. A domain with no path-only entry hashes exactly what it hashed before these forms existed, so the digests of a manifest that uses neither form are unchanged. No manifest version changed. These forms are valid in every manifest version.
+`check` reads sources from the working tree by default, or from the index under `--index`. These forms are valid in every manifest version.
 
-Every entry must select something. An include must match at least one file outside the hub. An exclusion must remove at least one included file. A path-only entry must yield at least one name. Each entry that fails gives one error, `<id> source pattern '<entry>' matches no repository files`. The error is structural, not digest drift, so it blocks `check`, `sync`, `plan`, and `migrate`.
+Every entry must select something. An include must match at least one file outside the hub. An exclusion must remove at least one included file. A path-only entry must yield at least one name. Each entry that fails gives one error, `<id> source pattern '<entry>' matches no repository files`. The error is structural, so it blocks `check`, `sync`, and `plan`.
 
-In `plan` output, a domain that declares exclusions gains `exclusions`, the globs without `!`, and `excludedSources`, the changed files an exclusion left out. A domain with path-only entries gains `pathSources`, the literal entries. A changed path under a path-only prefix counts in `affectedSources` at any depth, because a deeper file can still add or remove an ancestor name. A domain stays listed when an exclusion left out every changed file, so a reader sees why no restamp is due. A domain that declares neither form keeps its existing plan shape. `sync --base` counts a domain in scope when a changed path lies under a path-only prefix at any depth, even when the file no longer exists.
+In `plan` output, a domain that declares exclusions gains `exclusions`, the globs without `!`, and `excludedSources`, the changed files an exclusion left out. A domain with path-only entries gains `pathSources`, the literal entries. A changed path under a path-only prefix counts in `affectedSources` at any depth, because a deeper file can still add or remove an ancestor name. A domain stays listed when an exclusion left out every changed file, so a reader sees why no review is due. A domain that declares neither form keeps its existing plan shape.
 
 A state page's `sources:` frontmatter takes plain globs only. The exclusion and path-only forms apply to manifest domains.
-
-When a domain has the id `atlas`, its content digest reads the `MANIFEST.json` at the top of the domain's folder without the per-section stamp fields `verifiedAt`, `verifiedDigest`, and `claims`. An atlas `stamp` therefore needs no manifest restamp. Adding a section, or editing prose or scope, still does.
-
 ## Durable record collections
 
 A record collection preserves durable evidence that must retain its existing location. The hub remains the only authored authority. A registered historical record may remain at its stable path as governed evidence. Admission preserves its bytes and path. Curation and a canonical vault document can later supersede its authority.
@@ -268,9 +265,9 @@ Each switch is `CODE_OPS_INDEX`, `CODE_OPS_DIGEST`, `CODE_OPS_LADDER_CARD`, or `
 
 ## Trust model
 
-Trust code for behavior. Trust a manifest domain only when its source and content digests pass. Trust atlas prose only when its section is FRESH. A FRESH section does not vouch for a claim reported DRIFTED or GONE, so treat that claim as a lead. Treat stale artifacts as leads. Treat ignored files as unknown unless the run explicitly brings them into scope.
+Trust code for behavior. Trust a manifest domain's registry when `docs-manifest.mjs check` passes. That check is structural, so it does not prove a document matches its sources. Trust atlas prose only when its section is FRESH. Treat stale artifacts as leads. Treat ignored files as unknown unless the run explicitly brings them into scope.
 
-Atlas freshness reaches claim granularity. A claim is one `path:line` citation inside a section's prose, stamped with an anchor copied verbatim from the cited line. `atlas-check.mjs check` classifies every claim through the same rules a findings register uses, and `--claims-gate` exits non-zero on any claim it did not call FRESH.
+Atlas freshness reaches citation granularity. A citation is one `path:line` reference inside a section's prose. `atlas-check.mjs check` compares the cited line with its text in the section's baseline, the commit that last changed the prose file, and `--gate` exits non-zero on any section with a drifted or gone citation. The gate needs full git history, and takes `--shallow-ok` in a depth-1 CI clone. Scope age is advisory and never changes a verdict.
 
 Working notes use frontmatter: `type`, `status`, `updated`, and `tags`. Valid statuses are `draft`, `current`, `accepted`, and `superseded`, plus an explicitly declared profile status. Under manifest v3, `drafts.statuses` replaces the profile prose as the status list. Manifest-owned published references retain their reader-facing Markdown shape and use the manifest gate instead of note frontmatter.
 

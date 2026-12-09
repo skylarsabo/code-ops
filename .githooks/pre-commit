@@ -1,8 +1,8 @@
 #!/bin/sh
 # Keep the tracked Codex render in lockstep with the canonical Claude source, and keep
 # vendored plugins/*/scripts/ copies in lockstep with their canonical scripts/ source.
-# This hook stages only derived/vendored artifacts and the documentation manifest; it never
-# stages authored source files.
+# This hook stages only derived/vendored artifacts; it never stages authored source files, and
+# it never writes the documentation manifest or the atlas.
 set -eu
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -50,10 +50,9 @@ retry_on_index_lock() {
 }
 
 # ---- 0b. detect staged bytes this hook changes ----------------------------------
-# The regeneration and the vendored sync can rewrite staged derived files after the author
-# stamped the atlas and synced the documentation manifest. Both freshness digests then
-# describe bytes that no longer match the commit, and CI fails a commit that passed locally.
-# The first snapshot of the staged tree is taken only once the hook is about to do work, so a
+# The regeneration and the vendored sync can rewrite staged derived files after the author ran
+# the documentation checks. An atlas citation into a rewritten file can then drift, and CI fails a
+# commit that passed locally. The first snapshot of the staged tree is taken only once the hook is about to do work, so a
 # commit this hook skips pays nothing. A second snapshot at the end shows whether the hook
 # changed anything; only then do the two freshness checks below run.
 before_tree=''
@@ -64,67 +63,20 @@ snapshot_staged_tree() {
 atlas_dir='code-ops-docs/98 System/Atlas'
 pending_marker="$(git rev-parse --git-path code-ops-derived-pending)"
 
-# CODE_OPS_DIGEST_AUTOFIX=off (or 0, or false) turns off the two automatic steps this hook
-# adds around the manifest: the atlas content-digest restamp (0d) and the merge reconcile
-# (section 3). The freshness checks themselves stay on.
-autofix=1
-case "$(printf '%s' "${CODE_OPS_DIGEST_AUTOFIX:-}" | tr 'A-Z' 'a-z')" in
-  off|0|false) autofix=0 ;;
-esac
-
 # Run the atlas gate and the documentation manifest check against the staged result. The
-# manifest check reads the index with --index, so it hashes the bytes the commit records.
+# manifest check reads the index with --index, so it judges the bytes the commit records.
 run_freshness_checks() {
-  manifest_path="$(git ls-files -- '*DOCS_MANIFEST.json' | head -n 1)"
-  # Under "digestStore": "files" the digests are files in Digests beside the manifest. A JSON-mode
-  # hub has no such directory, and a pathspec that matches nothing makes git add fail.
-  digests_dir=''
-  if [ -n "$manifest_path" ]; then
-    digests_candidate="$(dirname "$manifest_path")/Digests"
-    [ -z "$(git ls-files -co -- "$digests_candidate")" ] || digests_dir="$digests_candidate"
-  fi
   atlas_out="$(unset GIT_DIR GIT_WORK_TREE; node scripts/atlas-check.mjs check --atlas "$atlas_dir" --gate 2>&1)" && atlas_ok=1 || atlas_ok=0
   manifest_out="$(unset GIT_DIR GIT_WORK_TREE; node scripts/docs-manifest.mjs check --index 2>&1)" && manifest_ok=1 || manifest_ok=0
 }
 
-# ---- 0d. restamp the atlas content digest, the one stamp this hook may write -----------
-# An author stamps atlas sections after the manifest sync, and the stamp edits the atlas folder
-# the manifest hashes as the atlas content. The atlas source digest does not read that folder,
-# so only the content digest goes stale. That is the one case where the stamp records no new
-# judgment: the person already re-read the prose and ran the stamp. Restamp it only when the
-# staged result shows exactly that:
-#   - the manifest check names one stale digest, the atlas content digest, and nothing else
-#     (so the atlas source digest still matches what the commit records);
-#   - the manifest has no unstaged edits, because the tool writes the working file and git add
-#     stages it whole;
-#   - the atlas gate and the claims gate both pass.
-# It runs only on the failure path of check_derived_freshness, which the hook calls once, at the
-# end of section 3. So it is the last mutation on every path: the merge regeneration, the vendored
-# sync, the renderers, and the merge reconcile have already written their bytes. Any other drift,
-# such as a source edit or a stale atlas section, keeps failing.
-restamp_atlas_content() {
-  [ "$autofix" -eq 1 ] || return 1
-  [ -n "$manifest_path" ] || return 1
-  [ "$(printf '%s\n' "$manifest_out" | sed -n 's/^  - //p')" = 'atlas content digest is stale' ] || return 1
-  # status, not diff: diff misses untracked digest files. A second-column mark is an unstaged change.
-  if git status --porcelain -- "$manifest_path" ${digests_dir:+"$digests_dir"} | grep -q '^.[^ ]'; then return 1; fi
-  (unset GIT_DIR GIT_WORK_TREE; node scripts/atlas-check.mjs check --atlas "$atlas_dir" --gate --claims-gate) >/dev/null 2>&1 || return 1
-  snapshot_staged_tree
-  (unset GIT_DIR GIT_WORK_TREE; node scripts/docs-manifest.mjs sync --index --only atlas) >/dev/null 2>&1 || return 1
-  retry_on_index_lock git add -A -- "$manifest_path" ${digests_dir:+"$digests_dir"}
-}
-
-# Check the staged result. Apart from the atlas content restamp above, these checks never
-# stamp or sync: a stamp asserts that the prose still holds, which only the author can judge.
-# On failure the commit aborts and a marker file in the git directory makes the next attempt
-# run the same checks even though the regenerated files are by then already staged and the
-# hook would change nothing.
+# Check the staged result. These checks never write: an atlas section is re-verified only when
+# its author edits its prose, which only the author can judge, and the manifest stores no value
+# a tool could restamp. On failure the commit aborts and a marker file in the git directory makes
+# the next attempt run the same checks even though the regenerated files are by then already
+# staged and the hook would change nothing.
 check_derived_freshness() {
   run_freshness_checks
-  if [ "$manifest_ok" -eq 0 ] && restamp_atlas_content; then
-    echo "Restamped the atlas content digest in the manifest: the atlas gate and the claims gate pass, and no other digest was stale." >&2
-    run_freshness_checks
-  fi
   if [ "$atlas_ok" -eq 1 ] && [ "$manifest_ok" -eq 1 ]; then
     rm -f "$pending_marker"
     return 0
@@ -145,23 +97,17 @@ check_derived_freshness() {
     [ "$atlas_ok" -eq 1 ] || { echo "atlas-check --gate:"; printf '%s\n' "$atlas_out" | grep '!!' | sed 's/^/  /'; }
     [ "$manifest_ok" -eq 1 ] || { echo "docs-manifest check:"; printf '%s\n' "$manifest_out" | tail -n 10 | sed 's/^/  /'; }
     echo "To fix it, then commit again:"
-    echo "  1. Re-read the prose of each STALE atlas section. Where it still holds, stamp it:"
-    stale_slugs="$(printf '%s\n' "$atlas_out" | sed -n 's/^ *!! *STALE *\([^ ][^ ]*\).*/\1/p')"
-    if [ -n "$stale_slugs" ]; then
-      printf '%s\n' "$stale_slugs" | while IFS= read -r slug; do
-        echo "       node scripts/atlas-check.mjs stamp --atlas \"$atlas_dir\" --section $slug"
-      done
-    else
-      echo "       (the atlas gate named no STALE section; fix what it reports above)"
+    if [ "$atlas_ok" -eq 0 ]; then
+      echo "  - A STALE atlas section: re-read its prose file in \"$atlas_dir\" against the code it cites."
+      echo "    Correct the prose, or fix the scope or the citations it reports. Editing the prose file"
+      echo "    re-verifies the section; no stamp command exists. Then git add the prose file."
     fi
-    echo "  2. git add \"$atlas_dir\""
-    echo "  3. node scripts/docs-manifest.mjs sync --index"
-    echo "  4. git add -A \"${manifest_path:-code-ops-docs/98 System/DOCS_MANIFEST.json}\"${digests_dir:+ \"$digests_dir\"}"
-    echo "  5. Run git commit again."
-    echo "Sync with --index so the digests hash the staged bytes, which is what CI checks."
-    if [ -n "$manifest_path" ] && git show ":$manifest_path" 2>/dev/null | grep -q '"regenerated"'; then
-      echo "The digest value \"regenerated\" is a placeholder. A merge left it on a domain that no parent had stamped."
+    if [ "$manifest_ok" -eq 0 ]; then
+      echo "  - A retired digest key or file: run node scripts/docs-manifest.mjs sync, which removes them,"
+      echo "    then git add -A the manifest and the Digests folder beside it."
+      echo "  - Any other manifest problem: fix the path, source, or entry it names, then git add it."
     fi
+    echo "  Then run git commit again."
   } >&2
   return 1
 }
@@ -171,9 +117,9 @@ check_derived_freshness() {
 # records its path, because git runs a driver before the merged tree exists. This hook sees the
 # merged tree, so it regenerates the flagged files here and stages them. A failed regeneration
 # restores the conflict and aborts, so a stale derived file never reaches a commit. The freshness
-# checks do not run here. They run once at the end (section 3), after the vendored sync, the
-# renderers, and the merge reconcile have written their bytes, so the atlas restamp (0d) is the
-# last mutation on every path. force_check makes section 3 run them.
+# checks do not run here. They run once at the end (section 3), after the vendored sync and the
+# renderers have written their bytes, so they judge the final staged tree. force_check makes
+# section 3 run them.
 derived_merge_pending="$(git rev-parse --git-path code-ops-derived-merge-pending)"
 force_check=0
 if [ -e "$derived_merge_pending" ]; then
@@ -277,38 +223,31 @@ render_hosts() {
 
 # Do no work for commits unrelated to either source or generated marketplace artifacts.
 # A commit that skips the renderers still reaches section 3, because a commit that stages only
-# atlas files, or only a merge, may need its manifest restamped or checked.
+# atlas files, or only a merge, still needs the documentation checks.
 if ! git diff --cached --quiet -- $renderer_paths; then
   render_hosts
 fi
 
-# ---- 3. last mutations and the freshness backstop --------------------------------
-# Everything above has written its bytes, so the steps here judge the final staged tree.
+# ---- 3. the freshness backstop ---------------------------------------------------
+# Everything above has written its bytes, so the checks here judge the final staged tree.
 #
-# A merge runs the attested reconcile (scripts/derived-merge.mjs): it restamps each manifest
-# domain that every parent of the merge already carried correct digests for, covers the
-# one-sided merge that never calls the merge driver, and stages only the manifest. Git names the
-# merged head in MERGE_HEAD, or for a clean merge in the environment that pre-merge-commit passes.
+# A merge commit is always checked: two branches that each pass alone can still combine into a
+# STALE atlas section, for example when one moves a line the other cites. Git names the merged head
+# in MERGE_HEAD, or for a clean merge in the environment that pre-merge-commit passes.
 merging=0
-if [ "$autofix" -eq 1 ] && [ -f scripts/derived-merge.mjs ] && { [ -n "${CODE_OPS_MERGE_COMMIT:-}" ] || [ -e "$(git rev-parse --git-path MERGE_HEAD)" ]; }; then
-  command -v node >/dev/null 2>&1 || {
-    echo "node is required to reconcile a merged manifest." >&2
-    exit 1
-  }
-  snapshot_staged_tree
-  node scripts/derived-merge.mjs reconcile ${CODE_OPS_MERGE_COMMIT:+--amend-after} || exit 1
+if [ -n "${CODE_OPS_MERGE_COMMIT:-}" ] || [ -e "$(git rev-parse --git-path MERGE_HEAD)" ]; then
   merging=1
 fi
 
-# A commit that stages atlas files may have been stamped after the manifest sync (0d). A commit made
-# partway through a rebase, cherry-pick, or revert sees an intermediate manifest, so it is not
-# checked here; post-rewrite restamps after a rebase, and CI checks the final result.
+# A commit that stages atlas files re-verifies sections, so it is checked. A commit made partway
+# through a rebase, cherry-pick, or revert holds an intermediate tree that a later commit of the
+# same operation may fix, so it is not checked here; CI checks the final result.
 midway=0
 for midway_state in rebase-merge rebase-apply CHERRY_PICK_HEAD REVERT_HEAD; do
   if [ -e "$(git rev-parse --git-path "$midway_state")" ]; then midway=1; fi
 done
 atlas_staged=0
-if [ "$autofix" -eq 1 ] && [ "$midway" -eq 0 ] && ! git diff --cached --quiet -- "$atlas_dir"; then
+if [ "$midway" -eq 0 ] && ! git diff --cached --quiet -- "$atlas_dir"; then
   atlas_staged=1
 fi
 

@@ -44,7 +44,7 @@ These mechanisms compress the run rather than the codebase. Each is a script the
 | Check a diff for over-building | `co scan overbuild --git <range>` |
 | List the deliberate simplifications a codebase has recorded | `co scan deferrals` |
 | Read what a session cost, by arm | `co context audit receipts --by-arm` |
-| Check that the atlas prose still cites live code | `co atlas check --atlas <dir> --claims-gate` |
+| Check that the atlas prose still cites live code | `co atlas check --atlas <dir> --gate` |
 
 The output digest, symbol-index refresh, ladder card, and session receipt run by default where
 the host exposes their event contract. Claude and Codex support all four. Installed Grok 1.0.13
@@ -107,7 +107,7 @@ Every page below sits under `code-ops-docs/` and is tracked in the repo.
 - [../Techniques/calibration-protocol.md](../Techniques/calibration-protocol.md): the one-way channel rule, run design, metric table, and sanitized-note template `calibration-run` follows.
 - [../Techniques/artifact-grammars.md](../Techniques/artifact-grammars.md): the SSOT for seven grammar sections covering eight run artifacts. A zero-parse on a non-empty file means shape drift, not absence.
 - [../Techniques/calibration-graph.md](../Techniques/calibration-graph.md): the SSOT for the calibration store's shape: runs and lessons as nodes, the fixes, enforcements, and verifying runs that close a lesson as edges, and `evals/CALIBRATION_TABLE.md` demoted to a rendered view of it.
-- [../Techniques/atlas.md](../Techniques/atlas.md): the SSOT for the per-repo atlas: judgment banked as durable sections with a squash-safe `verifiedDigest` and diagnostic `verifiedAt` stamp. A fresh section is consumed without re-verification. A stale section is a lead, not a fact.
+- [../Techniques/atlas.md](../Techniques/atlas.md): the SSOT for the per-repo atlas: judgment banked as durable sections whose `path:line` citations are checked against the commit that last changed each prose file, with nothing stamped. A fresh section is consumed without re-verification. A stale section is a lead, not a fact.
 - [../Techniques/writing-standard.md](../Techniques/writing-standard.md): the house writing standard every artifact is written to: one term per concept, active voice, one instruction per sentence, and the word caps, with clarity outranking conformance.
 - [../Techniques/code-standard.md](../Techniques/code-standard.md): the house code standard every change is built to: design first at a size proportionate to the change, the smallest correct, readable solution, earned modularity, measured optimization, reason-only comments, proportionate verification, and no repeated work, with each rule's mechanical backstop named.
 - [../Techniques/context-hygiene.md](../Techniques/context-hygiene.md): keeping a run's spend linear and letting it survive compaction: durable state on disk, deliberate compaction at phase boundaries, the subagent prompt cache, and rebuilding from artifacts instead of summaries.

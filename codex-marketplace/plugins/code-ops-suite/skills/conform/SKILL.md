@@ -46,7 +46,7 @@ and doc alignment reconciles what the first three surfaces reference.
 | --- | --- | --- | --- |
 | 1 | Repo standards contract | The contract pair exists, matches one accepted parity mode (byte-identical, or a pointer file naming the contract as required reading), and carries the routing section | The repo contract procedure below |
 | 2 | Documentation hub | `<repo>-docs/` exists; vault and manifest checks exit 0; manifest-v2 collections also pass `records check` | `code-ops-suite:vault` in the mode Phase B detects |
-| 3 | Atlas | `<repo>-docs/98 System/Atlas/` exists (fallback `atlas/`), its manifest parses, and `node <plugin-root>/scripts/atlas-check.mjs check --atlas <atlas dir> --gate --claims-gate` exits 0. A STALE section, or a claim that is not FRESH (MOVED, DRIFTED, or GONE), makes the surface DRIFTED, never CONFORMANT | `code-ops-suite:atlas` |
+| 3 | Atlas | `<repo>-docs/98 System/Atlas/` exists (fallback `atlas/`), its manifest parses, and `node <plugin-root>/scripts/atlas-check.mjs check --atlas <atlas dir> --gate` exits 0 with full git history (`--shallow-ok` only in a depth-1 clone). A STALE section, which includes one with a DRIFTED or GONE citation, makes the surface DRIFTED, never CONFORMANT. A manifest at version 1 needs `atlas-check.mjs migrate` first | `code-ops-suite:atlas` |
 | 4 | Doc alignment | Only when surfaces 1-3 surfaced drift signals: a contract, vault note, or repo doc referencing something the others contradict or no longer carry | `code-ops-suite:doc-alignment` |
 | 5 | Global contract *(optional, ask first)* | The user's global contracts (`~/.claude/CLAUDE.md`, `~/.claude/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.grok/rules/code-ops-global.md`) match current marketplace doctrine, and `<marketplace>/scripts/sync-global.mjs --check` exits 0 | `code-ops-suite:conform` in global scope |
 
@@ -228,7 +228,7 @@ Then run `docs-gate.mjs --baseline-init` once, review the violations it records,
 
 ## Derived-file merge driver: install
 
-A derived file is a documentation manifest, a host distribution, or a vendored script copy. Two branches that both regenerate one conflict on it, and no person should hand-merge it. The merge driver regenerates it instead. Install it only when the developer approves, as one reviewed adopter commit.
+A derived file is a host distribution or a vendored script copy. The documentation manifest and the atlas manifest are not derived: they store no value that depends on the merged tree, so git merges them as text. Two branches that both regenerate one conflict on it, and no person should hand-merge it. The merge driver regenerates it instead. Install it only when the developer approves, as one reviewed adopter commit.
 
 1. Run `node <scripts dir>/derived-merge.mjs install`. It registers the driver in the local git config by absolute path, because every linked worktree shares that config, and adds the `merge=code-ops-derived` lines to `.gitattributes`. In the code-ops repository, `node scripts/install-git-hooks.mjs` registers the driver and the hooks together.
 2. Add three git hook entries. The pre-commit hook runs `node <scripts dir>/derived-merge.mjs regenerate`. The pre-merge-commit hook runs the same command with `--amend-after`. The post-merge hook runs it with the final word changed to amend.

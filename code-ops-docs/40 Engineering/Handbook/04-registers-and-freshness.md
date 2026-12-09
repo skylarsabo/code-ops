@@ -179,7 +179,7 @@ Without these flags the default behavior above is unchanged. Both are fail-close
 
 ### The same classifier checks the atlas
 
-Register freshness and atlas freshness are now one mechanism. A claim in the atlas is a `path:line` citation in a section's prose, and `atlas-check.mjs stamp` records one entry per citation with the anchor copied verbatim from the cited line. `atlas-check.mjs check` then classifies every claim through `revalidate-register.mjs` over one temporary register it deletes when it ends, so the atlas and a findings register cannot disagree about what a drifted citation is. Add `--claims-gate` to exit 1 on any claim the classifier did not call FRESH, including one it could not classify. Run it as `co atlas check --atlas <dir> --claims-gate`, and read [../Techniques/atlas.md](../Techniques/atlas.md) for the trust doctrine that decides what a stale section means.
+Atlas freshness uses the same idea as register freshness: a `path:line` citation is checked against the text it pointed at. The atlas stores no anchor. A section's baseline is the commit that last changed its prose file, and `atlas-check.mjs check` compares each citation with the cited line's text in that baseline. A citation is `fresh`, `moved`, `drifted`, or `gone`, and a drifted or gone citation makes the section STALE. Edit the prose file to re-verify the section. Run the gate as `co atlas check --atlas <dir> --gate`; it needs full git history, and `--shallow-ok` allows an existence-only check in a depth-1 clone. Read [../Techniques/atlas.md](../Techniques/atlas.md) for the trust doctrine that decides what a stale section means.
 
 ### The deferrals register
 

@@ -11,6 +11,7 @@ history.
 
 | ADR | Title | Status | Date |
 | --- | --- | --- | --- |
+| [0008](0008-retire-stored-documentation-stamps.md) | Retire stored documentation stamps | Accepted | 2026-12-08 |
 | [0007](0007-local-judgment-before-hosted-ci.md) | Local judgment before hosted CI | Accepted | 2026-09-01 |
 | [0006](0006-receipted-long-horizon-runtime.md) | Receipted long-horizon runtime | Accepted | 2026-09-01 |
 | [0005](0005-open-record-collections-and-authority-batches.md) | Open record collections and authority batches | Accepted | 2026-08-28 |

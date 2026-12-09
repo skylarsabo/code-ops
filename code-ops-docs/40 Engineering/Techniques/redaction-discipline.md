@@ -140,8 +140,8 @@ that requirement dangerous, so the schema carves out a rule for it.
 On a secret-bearing line the Anchor must be a non-secret substring: the variable name or
 the keyword, never any part of the value. When no safe substring exists, use
 `Anchor: <REDACTED-LINE>`, which the checker treats as a line-existence check only. The
-atlas stamper follows the same rule and writes the same sentinel for a credential-shaped
-line, so an atlas claim never carries a secret either.
+atlas stores no anchor, and its checker never prints a cited line's text, so an atlas
+citation never carries a secret either.
 
 ## The special case: a live secret
 

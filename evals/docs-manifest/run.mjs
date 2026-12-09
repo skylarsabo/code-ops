@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Regression coverage for generic manifest discovery, interior globs, and installed extraction.
+// Regression coverage for generic manifest discovery, interior globs, installed extraction, the
+// structural checks, the retired digest store, and the page digest helpers.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { tally, withDetail } from '../harness.mjs';
 import { DIGEST_RULES, RUN_TIER_DAYS, digestPaths, digestRuleOf, hashPaths, listRunTiers, runRetentionTier } from '../../scripts/docs-manifest.mjs';
@@ -376,42 +377,48 @@ try {
   }
   git(['init', '--quiet', '-b', 'main'], upgrade);
   git(['add', '-A'], upgrade);
-  // Only the manifest's own scripts are needed to stamp the digests, and they are removed again so
-  // neither chain sees them as repository files.
-  mkdirSync(join(upgrade, 'scripts'), { recursive: true });
-  for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(upgrade, 'scripts', file));
-  result = run(join(upgrade, 'scripts', 'docs-manifest.mjs'), ['sync', '--root', upgrade], upgrade);
+  // The previous docs-manifest check needs the digests the previous sync stamps, and the current
+  // check refuses them, so each chain runs on its own copy of the fixture: the previous chain on a
+  // copy stamped by HEAD's sync, the current chain on a copy synced by the current script.
+  const upgradeOld = join(work, 'upgrade-old');
+  cpSync(upgrade, upgradeOld, { recursive: true });
+  result = run(join(headScripts, 'docs-manifest.mjs'), ['sync', '--root', upgradeOld], upgradeOld);
+  check('v2 upgrade fixture syncs under the previous scripts', result.status === 0, result.out);
+  result = run(join(ROOT, 'scripts', 'docs-manifest.mjs'), ['sync', '--root', upgrade], upgrade);
   check('v2 upgrade fixture syncs', result.status === 0, result.out);
-  rmSync(join(upgrade, 'scripts'), { recursive: true, force: true });
+  git(['add', '-A'], upgradeOld);
   git(['add', '-A'], upgrade);
-  const chain = (scripts) => [
-    run(join(scripts, 'docs-manifest.mjs'), ['check', '--root', upgrade], upgrade),
-    run(join(scripts, 'check-vault-standard.mjs'), [hub], upgrade),
+  const chain = (scripts, dir) => [
+    run(join(scripts, 'docs-manifest.mjs'), ['check', '--root', dir], dir),
+    run(join(scripts, 'check-vault-standard.mjs'), [join(dir, 'docs-hub')], dir),
   ];
-  const oldChain = chain(headScripts);
-  const newChain = chain(join(ROOT, 'scripts'));
+  const oldChain = chain(headScripts, upgradeOld);
+  const newChain = chain(join(ROOT, 'scripts'), upgrade);
   check('upgrade-without-conform-adds-no-failure: the current chain passes a v2 vault whose notes break every v3 draft rule',
     newChain.every((r) => r.status === 0), newChain.map((r) => r.out).join('\n'));
   check('upgrade-without-conform-adds-no-failure: the previous chain (HEAD scripts) reaches the same outcome',
-    oldChain.every((r, i) => r.status === newChain[i].status), `old ${oldChain.map((r) => r.status)} new ${newChain.map((r) => r.status)}`);
+    oldChain.every((r, i) => r.status === newChain[i].status), `old ${oldChain.map((r) => r.status)} new ${newChain.map((r) => r.status)}\n${oldChain.map((r) => r.out).join('\n')}`);
   const renderSkipped = run(join(ROOT, 'scripts', 'check-vault-standard.mjs'), [hub, '--render'], upgrade);
   check('upgrade-without-conform-adds-no-failure: --render on the v2 vault writes nothing', renderSkipped.status === 0
     && !existsSync(join(hub, '98 System', 'TRIAGE.md')) && !existsSync(join(hub, '10 Design', 'INDEX.md')), renderSkipped.out);
 
-  // Read modes: --index, --attested, --only, and the plain-sync unstaged warning. One fixture with
-  // distinct sources per domain, so a single edit drifts a known set. `atlas` digests all of src/**,
-  // `architecture` src/a/** and `contracts` src/b/**. The rest digest scripts/**.
+  // The retired digest store. One fixture with distinct sources per domain: `atlas` reads src/**,
+  // `architecture` src/a/**, and `contracts` src/b/**. The rest read scripts/**.
   const modes = join(work, 'modes');
   const script = join(modes, 'scripts', 'docs-manifest.mjs');
   const modesManifest = join(modes, 'project-docs', '98 System', 'DOCS_MANIFEST.json');
+  const digestsDir = join(modes, 'project-docs', '98 System', 'Digests');
   const sourcesOf = { architecture: ['src/a/**'], contracts: ['src/b/**'], atlas: ['src/**'] };
   const both = (args) => {
     const r = spawnSync(process.execPath, [script, ...args, '--root', modes], { cwd: modes, encoding: 'utf8' });
     return { status: r.status, out: r.stdout, err: r.stderr, all: `${r.stdout}${r.stderr}` };
   };
-  const stampedDomains = () => Object.fromEntries(JSON.parse(readFileSync(modesManifest, 'utf8')).domains.map((d) => [d.id, `${d.sourceDigest}${d.contentDigest}`]));
-  const commitAll = (message) => { git(['add', '-A'], modes); git(['-c', 'user.email=eval@example.com', '-c', 'user.name=Eval', 'commit', '-qm', message], modes); return git(['rev-parse', 'HEAD'], modes).trim(); };
-  const staleIds = () => [...both(['check']).all.matchAll(/- ([a-z-]+) (?:source|content) digest is stale/g)].map((m) => m[1]).filter((id, i, all) => all.indexOf(id) === i).sort();
+  const ident = ['-c', 'user.email=eval@example.com', '-c', 'user.name=Eval'];
+  const commitAll = (message) => { git(['add', '-A'], modes); git([...ident, 'commit', '-qm', message], modes); return git(['rev-parse', 'HEAD'], modes).trim(); };
+  const resetTo = (rev) => { git(['reset', '--hard', '--quiet', rev], modes); git(['clean', '-fdq'], modes); };
+  const modesBytes = () => readFileSync(modesManifest, 'utf8');
+  const writeModes = (manifest) => writeFileSync(modesManifest, `${JSON.stringify(manifest, null, 2)}\n`);
+  const SYNC_HINT = 'run docs-manifest.mjs sync';
   mkdirSync(join(modes, 'scripts'), { recursive: true });
   mkdirSync(join(modes, 'src', 'a'), { recursive: true });
   mkdirSync(join(modes, 'src', 'b'), { recursive: true });
@@ -421,92 +428,109 @@ try {
   writeFileSync(join(modes, 'src', 'a', 'x.txt'), 'a0\n');
   writeFileSync(join(modes, 'src', 'b', 'x.txt'), 'b0\n');
   for (const id of required) writeFileSync(join(modes, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
-  writeFileSync(modesManifest, `${JSON.stringify({
-    version: 1, hub: 'project-docs',
-    domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: sourcesOf[id] || ['scripts/**'], sourceDigest: '', contentDigest: '' })),
-  }, null, 2)}\n`);
+  writeModes({ version: 1, hub: 'project-docs', domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: sourcesOf[id] || ['scripts/**'] })) });
   git(['init', '--quiet', '-b', 'main'], modes);
-  let r = both(['sync']);
-  check('modes fixture syncs', r.status === 0 && both(['check']).status === 0, r.all);
-  const seed = commitAll('seed');
-
-  // --index reads the index: unstaged edits and untracked files never enter a digest.
-  writeFileSync(join(modes, 'src', 'a', 'x.txt'), 'a-unstaged\n');
-  writeFileSync(join(modes, 'src', 'a', 'untracked.txt'), 'new\n');
-  check('check fails on a working tree with unstaged edits and untracked files', staleIds().join() === 'architecture,atlas', staleIds().join());
-  r = both(['check', '--index']);
-  check('check --index ignores unstaged edits and untracked files', r.status === 0, r.all);
-  const before = readFileSync(modesManifest, 'utf8');
-  r = both(['sync', '--index']);
-  check('sync --index with only unstaged edits stamps nothing and does not warn', r.status === 0 && readFileSync(modesManifest, 'utf8') === before && !r.err.includes('unstaged'), r.all);
+  const clean = modesBytes();
+  let r = both(['check']);
+  check('retired: a manifest with no retired item checks clean', r.status === 0 && r.out.includes('ok documentation manifest (11 domains)'), r.all);
   r = both(['sync']);
-  check('plain sync warns about unstaged inputs and does not refuse', r.status === 0 && /warn 2 unstaged path\(s\)/.test(r.err) && r.err.includes('src/a/untracked.txt'), r.all);
-  git(['checkout', '--', 'project-docs'], modes);
-  rmSync(join(modes, 'src', 'a', 'untracked.txt'));
-  git(['add', 'src/a/x.txt'], modes);
-  check('check --index fails once the edit is staged and the manifest is stale', both(['check', '--index']).status === 1, both(['check', '--index']).all);
-  r = both(['sync', '--index']);
-  check('sync --index writes the manifest without staging it', r.status === 0 && !r.err.includes('unstaged')
-    && both(['check', '--index']).status === 1, r.all);
-  git(['add', 'project-docs'], modes);
-  check('check --index passes once the stamped manifest is staged', both(['check', '--index']).status === 0, both(['check', '--index']).all);
-  writeFileSync(join(modes, 'src', 'a', 'x.txt'), 'a-later-unstaged\n');
-  check('check --index passes while an unstaged edit sits on top', both(['check', '--index']).status === 0, both(['check', '--index']).all);
-  git(['checkout', '--', 'src'], modes);
-  git(['reset', '--hard', '--quiet', seed], modes);
-
-  // --only stamps one domain. The other drifted domain keeps its bytes.
-  writeFileSync(join(modes, 'src', 'a', 'x.txt'), 'a-only\n');
-  const preOnly = stampedDomains();
-  r = both(['sync', '--only', 'atlas']);
-  const postOnly = stampedDomains();
-  check('--only atlas stamps atlas and no other domain', r.status === 0 && postOnly.atlas !== preOnly.atlas
-    && Object.keys(preOnly).filter((id) => id !== 'atlas').every((id) => postOnly[id] === preOnly[id]), r.all);
-  check('--only atlas leaves architecture stale', staleIds().join() === 'architecture', staleIds().join());
-  check('--only rejects an unknown domain', both(['sync', '--only', 'nope']).status === 1, both(['sync', '--only', 'nope']).all);
-  git(['reset', '--hard', '--quiet', seed], modes);
-
-  // --attested: side one (s1) edits src/a and syncs. Side two edits src/b, stamps atlas only, and
-  // leaves contracts stale. `merged` takes side two's manifest with side one's src/a, as a merge
-  // that kept our manifest would. architecture and atlas drift only through the combination and both
-  // sides attested them. contracts was stale on side two, so it stays stale.
-  git(['checkout', '-q', '-b', 's1'], modes);
+  check('retired: sync on a clean manifest removes nothing and keeps every byte', r.status === 0 && modesBytes() === clean
+    && r.out.includes('removed 0 retired key(s) and 0 digest file(s)') && !existsSync(digestsDir), r.all);
+  const seed = commitAll('seed');
   writeFileSync(join(modes, 'src', 'a', 'x.txt'), 'a1\n');
-  both(['sync']);
-  const side1 = commitAll('side one');
-  git(['checkout', '-q', '-b', 's2', seed], modes);
-  writeFileSync(join(modes, 'src', 'b', 'x.txt'), 'b2\n');
-  both(['sync', '--only', 'atlas']);
-  const side2 = commitAll('side two');
-  git(['checkout', '-q', '-b', 'merged'], modes);
-  git(['checkout', side1, '--', 'src/a/x.txt'], modes);
-  commitAll('combined trees, manifest from side two');
-  check('the combined tree is stale for architecture, atlas and contracts', staleIds().join() === 'architecture,atlas,contracts', staleIds().join());
-  const preAtt = stampedDomains();
-  r = both(['sync', '--attested', `${side2},${side1}`]);
-  const postAtt = stampedDomains();
-  check('--attested stamps the domains fresh at both revs', r.status === 0 && postAtt.architecture !== preAtt.architecture && postAtt.atlas !== preAtt.atlas, r.all);
-  check('--attested leaves a domain stale at one rev untouched and names it', postAtt.contracts === preAtt.contracts
-    && r.out.includes('left stale, not attested') && r.out.includes('contracts') && staleIds().join() === 'contracts', r.all);
-  check('--attested keeps the bytes of every domain it did not stamp', Object.keys(preAtt).filter((id) => !['architecture', 'atlas'].includes(id)).every((id) => postAtt[id] === preAtt[id]), r.all);
-  git(['checkout', '--', 'project-docs'], modes);
-  r = both(['sync', '--attested', side1]);
-  check('--attested with one rev attests contracts, which was fresh there', r.status === 0 && staleIds().length === 0, r.all);
-  git(['checkout', '--', 'project-docs'], modes);
-  const reshaped = JSON.parse(readFileSync(modesManifest, 'utf8'));
-  reshaped.domains.find((d) => d.id === 'architecture').sources = ['src/**'];
-  writeFileSync(modesManifest, `${JSON.stringify(reshaped, null, 2)}\n`);
-  r = both(['sync', '--attested', side1]);
-  check('--attested does not attest a domain whose sources changed since the rev', r.status === 0 && r.out.includes('left stale') && r.out.includes('architecture'), r.all);
-  git(['checkout', '--', 'project-docs'], modes);
+  writeFileSync(join(modes, 'project-docs', '40 Engineering', 'architecture.md'), '# architecture\n\nEdited.\n');
+  r = both(['check']);
+  check('retired: a source edit and a page edit leave check at exit 0, with no digest to drift', r.status === 0, r.all);
+  resetTo(seed);
+
+  // Each retired item alone fails check with the sync hint and is not an unknown key. sync removes it.
+  for (const [label, mutate, line] of [
+    ['top-level digestStore', (m) => { m.digestStore = 'files'; }, 'manifest carries retired key digestStore'],
+    ['top-level digestRule', (m) => { m.digestRule = 'git-clean-object-v1'; }, 'manifest carries retired key digestRule'],
+    ['a digestRule no script knows', (m) => { m.digestRule = 'sha1'; }, 'manifest carries retired key digestRule'],
+    ['domain sourceDigest', (m) => { m.domains[0].sourceDigest = 'a'.repeat(64); }, 'architecture carries retired key sourceDigest'],
+    ['domain contentDigest', (m) => { m.domains[0].contentDigest = ''; }, 'architecture carries retired key contentDigest'],
+  ]) {
+    const manifest = JSON.parse(clean); mutate(manifest); writeModes(manifest);
+    r = both(['check']);
+    check(`retired: ${label} fails check and names sync as the fix`, r.status === 1 && r.all.includes(`${line}; ${SYNC_HINT} to remove it`) && !r.all.includes('unknown key'), r.all);
+    r = both(['sync']);
+    check(`retired: sync removes ${label} and check then passes`, r.status === 0 && modesBytes() === clean && r.out.includes('removed 1 retired key(s)') && both(['check']).status === 0, r.all);
+  }
+  for (const [label, file] of [['a digest file', 'architecture.source.0123456789abcdef'], ['a file of any name in a subfolder', 'sub/notes.txt']]) {
+    mkdirSync(join(digestsDir, file, '..'), { recursive: true });
+    writeFileSync(join(digestsDir, file), 'x\n');
+    r = both(['check']);
+    check(`retired: ${label} left under 98 System/Digests fails check and names sync as the fix`, r.status === 1
+      && r.all.includes('1 retired digest file(s) remain under project-docs/98 System/Digests/') && r.all.includes(`${SYNC_HINT} to delete them`), r.all);
+    r = both(['sync']);
+    check(`retired: sync deletes ${label} and the folder, and check then passes`, r.status === 0 && !existsSync(digestsDir)
+      && r.out.includes('and 1 digest file(s)') && modesBytes() === clean && both(['check']).status === 0, r.all);
+  }
+
+  // A manifest of the stamped design: both top-level keys, both keys on every domain, and 22 digest files.
+  const stamped = JSON.parse(clean);
+  stamped.digestStore = 'files'; stamped.digestRule = 'git-clean-object-v1';
+  for (const domain of stamped.domains) Object.assign(domain, { sourceDigest: 'a'.repeat(64), contentDigest: 'b'.repeat(64) });
+  writeModes(stamped);
+  mkdirSync(digestsDir, { recursive: true });
+  for (const id of required) for (const kind of ['source', 'content']) writeFileSync(join(digestsDir, `${id}.${kind}.${'c'.repeat(16)}`), `${'c'.repeat(64)}\n`);
+  const stampedRev = commitAll('stamped design');
+  const stampedBytes = modesBytes();
+  r = both(['check']);
+  check('retired: check lists every retired item of a stamped manifest', r.status === 1 && r.all.includes('manifest carries retired key digestStore')
+    && r.all.includes('manifest carries retired key digestRule') && required.every((id) => r.all.includes(`${id} carries retired key sourceDigest`) && r.all.includes(`${id} carries retired key contentDigest`))
+    && r.all.includes('22 retired digest file(s)') && r.all.split('\n').filter((l) => l.startsWith('  - ')).length === 25, r.all);
+  r = both(['check', '--index']);
+  check('retired: check --index fails on a stamped manifest in the index', r.status === 1 && r.all.includes('manifest carries retired key digestStore'), r.all);
+  r = both(['plan']);
+  check('retired: plan does not depend on digests and runs on a stamped manifest', r.status === 0 && JSON.parse(r.out).hub === 'project-docs', r.all);
+  r = both(['sync']);
+  check('retired: sync removes every retired key and file and writes the canonical manifest', r.status === 0 && modesBytes() === clean && !existsSync(digestsDir)
+    && r.out.includes('ok documentation manifest synced (11 domains, removed 24 retired key(s) and 22 digest file(s))'), r.all);
+  r = both(['check']);
+  check('retired: check passes after sync while the deletions are unstaged', r.status === 0, r.all);
+  check('retired: check --index still fails until the sync is staged', both(['check', '--index']).status === 1, both(['check', '--index']).all);
+  r = both(['sync']);
+  check('retired: sync is idempotent', r.status === 0 && modesBytes() === clean && r.out.includes('removed 0 retired key(s) and 0 digest file(s)'), r.all);
+  git(['add', '-A'], modes);
+  check('retired: check --index passes once the sync is staged', both(['check', '--index']).status === 0, both(['check', '--index']).all);
+  const unstagedKey = JSON.parse(clean); unstagedKey.digestRule = 'raw-bytes-v1'; writeModes(unstagedKey);
+  check('retired: check --index reads the staged manifest, not an unstaged retired key', both(['check']).status === 1 && both(['check', '--index']).status === 0, both(['check', '--index']).all);
+
+  // sync accepts and ignores the flags of the stamped design, so an older caller does not fail on one.
+  for (const flags of [['--base', 'no-such-ref'], ['--all'], ['--index'], ['--only', 'no-such-domain'], ['--attested', 'no-such-rev'],
+    ['--attested', `${seed},`], ['--attested', seed, '--all'], ['--base', seed, '--all', '--index', '--only', 'atlas', '--attested', `${seed},${stampedRev}`]]) {
+    resetTo(stampedRev);
+    r = both(['sync', ...flags]);
+    check(`retired: sync ${flags.join(' ')} is ignored and still removes the store`, r.status === 0 && modesBytes() === clean && !existsSync(digestsDir) && both(['check']).status === 0, r.all);
+  }
+  resetTo(stampedRev);
+  both(['sync', '--index']);
+  check('retired: sync --index edits the working tree and leaves the index alone', git(['diff', '--cached', '--name-only'], modes) === '' && modesBytes() === clean, git(['diff', '--cached', '--name-only'], modes));
+
+  // sync refuses a structurally invalid manifest and then removes nothing.
+  resetTo(stampedRev);
+  const invalid = JSON.parse(stampedBytes); invalid.domains[0].status = 'bogus'; writeModes(invalid);
+  const invalidBytes = modesBytes();
+  r = both(['sync']);
+  check('retired: sync refuses a structural error and removes no retired key or file', r.status === 1 && r.all.includes('architecture has invalid status')
+    && !r.all.includes('retired') && modesBytes() === invalidBytes && readdirSync(digestsDir).length === 22, r.all);
+  r = both(['check']);
+  check('retired: check reports the structural error and the retired items together', r.status === 1 && r.all.includes('architecture has invalid status') && r.all.includes('manifest carries retired key digestStore'), r.all);
+  r = both(['plan']);
+  check('retired: plan still refuses a structural error', r.status === 1 && r.all.includes('architecture has invalid status'), r.all);
+  resetTo(seed);
+
   for (const [name, args, code] of [
-    ['--attested rejects an unknown rev', ['sync', '--attested', 'no-such-rev'], 1],
-    ['--attested rejects an empty rev', ['sync', '--attested', `${side1},`], 2],
-    ['--attested is sync only', ['check', '--attested', side1], 2],
+    ['--attested is sync only', ['check', '--attested', seed], 2],
     ['--only is sync only', ['check', '--only', 'atlas'], 2],
     ['--index is not valid for plan', ['plan', '--index'], 2],
-    ['--attested and --all conflict', ['sync', '--attested', side1, '--all'], 2],
+    ['a value flag without its value is a usage error', ['sync', '--base'], 2],
+    ['an unknown subcommand is a usage error', ['stamp'], 2],
   ]) { r = both(args); check(name, r.status === code, r.all); }
+  r = both(['migrate']);
+  check('migrate is retired, exits 2, and names sync', r.status === 2 && r.all.includes('migrate is retired') && r.all.includes(SYNC_HINT) && modesBytes() === clean, r.all);
 
   // Run retention tiers: age from the YYYY-MM-DD name prefix, mtime when the name has no valid date,
   // and the day constants pinned on both sides of each boundary. The fixture "today" is 2026-10-07.
@@ -560,379 +584,87 @@ try {
     ['--now rejects an impossible date', ['runs', '--now', '2026-02-30']]]) {
     r = both(args); check(name, r.status === 2, r.all);
   }
-
-  // Atlas stamp bytes: the atlas domain digest ignores exactly the per-section fields that
-  // `atlas-check.mjs stamp` writes (verifiedAt, verifiedDigest, claims) and nothing else. A mutant
-  // copy of the script, with the strip reverted or widened, must fail this block.
-  const realScript = readFileSync(join(ROOT, 'scripts', 'docs-manifest.mjs'), 'utf8');
-  const STRIP = "new Set(['verifiedAt', 'verifiedDigest', 'claims'])";
-  const atlasOutcomes = (name, scriptText) => {
-    const fx = join(work, `atlas-${name}`);
-    const atlasDir = join(fx, 'project-docs', '98 System', 'Atlas');
-    mkdirSync(join(fx, 'scripts'), { recursive: true });
-    mkdirSync(join(atlasDir, 'sections'), { recursive: true });
-    mkdirSync(join(fx, 'project-docs', '40 Engineering'), { recursive: true });
-    for (const file of ['context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(fx, 'scripts', file));
-    writeFileSync(join(fx, 'scripts', 'docs-manifest.mjs'), scriptText);
-    for (const id of required.filter((entry) => entry !== 'atlas')) writeFileSync(join(fx, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
-    const atlasManifest = join(atlasDir, 'MANIFEST.json');
-    const section = (extra) => ({ slug: 's', file: 'sections/s.md', scope: ['scripts'], verifiedAt: 'a'.repeat(40), ...extra });
-    const writeAtlas = (s) => writeFileSync(atlasManifest, `${JSON.stringify({ version: 1, sections: [s] }, null, 2)}\n`);
-    writeAtlas(section({ verifiedDigest: 'b'.repeat(64), claims: [{ file: 'scripts/context-index-lib.mjs', line: 1, anchor: 'one' }] }));
-    writeFileSync(join(atlasDir, 'sections', 's.md'), '# S\n\nThe script cites scripts/context-index-lib.mjs:1.\n');
-    writeFileSync(join(fx, 'project-docs', '98 System', 'DOCS_MANIFEST.json'), `${JSON.stringify({
-      version: 1, hub: 'project-docs',
-      domains: required.map((id) => ({ id, path: id === 'atlas' ? '98 System/Atlas' : `40 Engineering/${id}.md`, status: 'current', sources: ['scripts/**'], sourceDigest: '', contentDigest: '' })),
-    }, null, 2)}\n`);
-    git(['init', '--quiet', '-b', 'main'], fx);
-    git(['add', '-A'], fx);
-    git(['-c', 'user.email=eval@example.com', '-c', 'user.name=Eval', 'commit', '-qm', 'seed'], fx);
-    const probe = (args) => run(join(fx, 'scripts', 'docs-manifest.mjs'), [...args, '--root', fx], fx);
-    const out = { synced: probe(['sync']).status === 0 && probe(['check']).status === 0 };
-    const stampedAtlas = JSON.parse(readFileSync(atlasManifest, 'utf8'));
-    stampedAtlas.sections[0] = section({ verifiedAt: 'c'.repeat(40), verifiedDigest: 'd'.repeat(64), claims: [{ file: 'scripts/context-index-lib.mjs', line: 2, anchor: 'two' }] });
-    writeFileSync(atlasManifest, `${JSON.stringify(stampedAtlas, null, 2)}\n`);
-    out.stampOnly = probe(['check']).status === 0;
-    stampedAtlas.sections[0] = section({});
-    writeFileSync(atlasManifest, `${JSON.stringify(stampedAtlas, null, 2)}\n`);
-    out.stampRemoved = probe(['check']).status === 0;
-    writeAtlas(section({ verifiedDigest: 'b'.repeat(64), claims: [{ file: 'scripts/context-index-lib.mjs', line: 1, anchor: 'one' }] }));
-    const proseFile = join(atlasDir, 'sections', 's.md');
-    const prose = readFileSync(proseFile, 'utf8');
-    writeFileSync(proseFile, prose.replace('cites', 'no longer cites'));
-    const proseCheck = probe(['check']);
-    out.proseCaught = proseCheck.status === 1 && proseCheck.out.includes('atlas content digest is stale');
-    writeFileSync(proseFile, prose);
-    writeAtlas(section({ scope: ['plugins'], verifiedDigest: 'b'.repeat(64), claims: [{ file: 'scripts/context-index-lib.mjs', line: 1, anchor: 'one' }] }));
-    out.scopeCaught = probe(['check']).status === 1;
-    writeAtlas(section({ slug: 'renamed', verifiedDigest: 'b'.repeat(64), claims: [{ file: 'scripts/context-index-lib.mjs', line: 1, anchor: 'one' }] }));
-    out.slugCaught = probe(['check']).status === 1;
-    return out;
-  };
-  const atlasReal = atlasOutcomes('real', realScript);
-  check('atlas fixture syncs and checks', atlasReal.synced, JSON.stringify(atlasReal));
-  check('atlas: a stamp-only change (verifiedAt, verifiedDigest, claims) passes check', atlasReal.stampOnly, JSON.stringify(atlasReal));
-  check('atlas: removing the stamp fields passes check', atlasReal.stampRemoved, JSON.stringify(atlasReal));
-  check('atlas: a section prose edit without a sync fails check', atlasReal.proseCaught, JSON.stringify(atlasReal));
-  check('atlas: a scope edit without a sync fails check', atlasReal.scopeCaught, JSON.stringify(atlasReal));
-  check('atlas: a slug edit without a sync fails check', atlasReal.slugCaught, JSON.stringify(atlasReal));
-  check('the strip definition is present for the mutants', realScript.includes(STRIP), STRIP);
-  const revert = atlasOutcomes('revert', realScript.replace(STRIP, 'new Set([])'));
-  check('mutant: a reverted strip fails the stamp-only case', revert.synced && !revert.stampOnly, JSON.stringify(revert));
-  const widened = atlasOutcomes('widen', realScript.replace(STRIP, "new Set(['verifiedAt', 'verifiedDigest', 'claims', 'scope', 'slug'])"));
-  check('mutant: a widened strip fails the scope and slug cases', widened.synced && !widened.scopeCaught && !widened.slugCaught, JSON.stringify(widened));
-  const everything = atlasOutcomes('all', realScript.replace('return Buffer.from(JSON.stringify({ ...atlas, sections }));', 'return Buffer.from("");'));
-  check('mutant: ignoring the whole manifest fails the scope case', everything.synced && !everything.scopeCaught, JSON.stringify(everything));
-
-  // Digest file store (`"digestStore": "files"`): each domain digest is its own file under
-  // `<hub>/98 System/Digests/`, named `<id>.<source|content>.<first 16 hex of the digest>`. The fixture starts in JSON
-  // mode so the unchanged path and `migrate` are covered, then every case runs on a copy of the
-  // migrated base.
-  const ident = ['-c', 'user.email=eval@example.com', '-c', 'user.name=Eval'];
-  const fixtureTool = (dir) => (args) => {
-    const r = spawnSync(process.execPath, [join(dir, 'scripts', 'docs-manifest.mjs'), ...args, '--root', dir], { cwd: dir, encoding: 'utf8' });
-    return { status: r.status, out: r.stdout, err: r.stderr, all: `${r.stdout}${r.stderr}` };
-  };
-  const commitIn = (dir, message) => { git(['add', '-A'], dir); git([...ident, 'commit', '-qm', message], dir); return git(['rev-parse', 'HEAD'], dir).trim(); };
-  const digestDirOf = (dir) => join(dir, 'project-docs', '98 System', 'Digests');
-  const digestNames = (dir) => (existsSync(digestDirOf(dir)) ? readdirSync(digestDirOf(dir)).sort() : []);
-  const manifestOf = (dir) => join(dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json');
-  const staleOf = (tool) => [...tool(['check']).all.matchAll(/- ([a-z-]+) (?:source|content) digest is stale/g)].map((m) => m[1]).filter((id, i, all) => all.indexOf(id) === i).sort().join();
-  const hex = (char) => char.repeat(64);
-  const short = (digest) => digest.slice(0, 16);
-
-  const fmJson = join(work, 'fm-json');
-  for (const sub of ['scripts', 'src/a', 'src/b', 'project-docs/98 System', 'project-docs/40 Engineering']) mkdirSync(join(fmJson, sub), { recursive: true });
-  for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(fmJson, 'scripts', file));
-  writeFileSync(join(fmJson, 'src', 'a', 'x.txt'), 'a0\n');
-  writeFileSync(join(fmJson, 'src', 'b', 'x.txt'), 'b0\n');
-  writeFileSync(join(fmJson, 'project-docs', 'Standard.md'), '---\nstandard-version: 4\n---\n\n# Standard\n');
-  for (const id of required) writeFileSync(join(fmJson, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
-  writeFileSync(manifestOf(fmJson), `${JSON.stringify({
-    version: 2, hub: 'project-docs', runs: { tracking: 'ignored' }, recordCollections: [], legacyPaths: [],
-    domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: sourcesOf[id] || ['scripts/**'], sourceDigest: '', contentDigest: '' })),
-  }, null, 2)}\n`);
-  git(['init', '--quiet', '-b', 'main'], fmJson);
-  const jsonTool = fixtureTool(fmJson);
-  r = jsonTool(['sync']);
-  const jsonManifest = JSON.parse(readFileSync(manifestOf(fmJson), 'utf8'));
-  check('files store: JSON mode is unchanged (digests in the manifest, no Digests folder, no digestStore key)', r.status === 0
-    && jsonTool(['check']).status === 0 && digestNames(fmJson).length === 0 && !('digestStore' in jsonManifest)
-    && jsonManifest.domains.every((d) => /^[0-9a-f]{64}$/.test(d.sourceDigest) && /^[0-9a-f]{64}$/.test(d.contentDigest)), r.all);
-  const jsonBase = commitIn(fmJson, 'json base');
-  writeFileSync(join(fmJson, 'src', 'a', 'x.txt'), 'a-stale\n');
-  const staleJson = readFileSync(manifestOf(fmJson), 'utf8');
-  r = jsonTool(['migrate']);
-  check('files store: migrate refuses a stale manifest and writes nothing', r.status === 1 && readFileSync(manifestOf(fmJson), 'utf8') === staleJson && digestNames(fmJson).length === 0, r.all);
-  git(['checkout', '--', 'src'], fmJson);
-  r = jsonTool(['migrate', '--index']);
-  check('files store: migrate takes no flag but --root', r.status === 2, r.all);
-  r = jsonTool(['migrate']);
-  const migrated = JSON.parse(readFileSync(manifestOf(fmJson), 'utf8'));
-  check('files store: migrate sets the key, strips the digests, and writes 22 files', r.status === 0 && migrated.digestStore === 'files'
-    && migrated.domains.every((d) => !('sourceDigest' in d) && !('contentDigest' in d)) && digestNames(fmJson).length === 22, r.all);
-  check('files store: JSON-mode and files-mode check give the same verdict on the migration', jsonTool(['check']).status === 0, jsonTool(['check']).all);
-  check('files store: migrate refuses a manifest that already uses the store', jsonTool(['migrate']).status === 1, jsonTool(['migrate']).all);
-  check('files store: JSON-mode manifest and digest files agree on the digest', (() => {
-    const old = JSON.parse(git(['show', `${jsonBase}:project-docs/98 System/DOCS_MANIFEST.json`], fmJson));
-    return old.domains.every((d) => digestNames(fmJson).includes(`${d.id}.source.${short(d.sourceDigest)}`) && digestNames(fmJson).includes(`${d.id}.content.${short(d.contentDigest)}`));
-  })(), digestNames(fmJson).join());
-  const fmBase = commitIn(fmJson, 'files base');
-  const scenario = (name) => {
-    const dir = join(work, `fm-${name}`);
-    cpSync(fmJson, dir, { recursive: true });
-    return { dir, tool: fixtureTool(dir) };
-  };
-  const manifestBytes = (dir) => readFileSync(manifestOf(dir), 'utf8');
-
-  {
-    const { dir, tool } = scenario('drift');
-    const json = manifestBytes(dir);
-    writeFileSync(join(dir, 'src', 'a', 'x.txt'), 'a1\n');
-    check('files store: a source edit makes check fail with the stale text', tool(['check']).status === 1 && staleOf(tool) === 'architecture,atlas', staleOf(tool));
-    r = tool(['sync']);
-    check('files store: sync restamps the drifted domains and leaves the manifest bytes alone', r.status === 0 && tool(['check']).status === 0
-      && manifestBytes(dir) === json && digestNames(dir).length === 22, r.all);
-    const names = digestNames(dir);
-    r = tool(['sync', '--all']);
-    check('files store: sync --all on a fresh store changes nothing', r.status === 0 && digestNames(dir).join() === names.join() && manifestBytes(dir) === json, r.all);
-    r = tool(['sync', '--only', 'atlas']);
-    check('files store: sync --only works', r.status === 0, r.all);
-  }
-  {
-    const { dir, tool } = scenario('two');
-    const extra = join(digestDirOf(dir), `architecture.source.${short(hex('f'))}`);
-    writeFileSync(extra, `${hex('f')}\n`);
-    r = tool(['check']);
-    check('files store: two files for one domain and kind fail check as stale', r.status === 1 && staleOf(tool) === 'architecture'
-      && r.all.includes('architecture source digest is stale'), r.all);
-    r = tool(['sync']);
-    check('files store: sync resolves a duplicate and leaves one file', r.status === 0 && tool(['check']).status === 0 && !existsSync(extra)
-      && digestNames(dir).filter((n) => n.startsWith('architecture.source.')).length === 1, r.all);
-  }
-  {
-    const { dir, tool } = scenario('missing');
-    const doomed = digestNames(dir).find((n) => n.startsWith('contracts.content.'));
-    rmSync(join(digestDirOf(dir), doomed));
-    r = tool(['check']);
-    check('files store: a missing digest file is stale (also while git still lists it)', r.status === 1 && r.all.includes('contracts content digest is stale'), r.all);
-    r = tool(['sync']);
-    check('files store: sync writes the missing file back', r.status === 0 && digestNames(dir).includes(doomed) && tool(['check']).status === 0, r.all);
-  }
-  for (const [label, mutate, fragment] of [
-    ['a malformed name', (dir) => writeFileSync(join(digestDirOf(dir), 'architecture.source.xyz'), 'x\n'), 'malformed digest file name'],
-    ['an uppercase digest name', (dir) => writeFileSync(join(digestDirOf(dir), `architecture.source.${short(hex('A'))}`), `${hex('A')}\n`), 'malformed digest file name'],
-    ['a file in a subfolder', (dir) => { mkdirSync(join(digestDirOf(dir), 'sub'), { recursive: true }); writeFileSync(join(digestDirOf(dir), 'sub', 'x'), 'x\n'); }, 'malformed digest file name'],
-    ['an orphan file', (dir) => writeFileSync(join(digestDirOf(dir), `nope.source.${short(hex('c'))}`), `${hex('c')}\n`), 'digest file for unknown domain nope'],
-    ['content whose prefix differs from the name', (dir) => {
-      const name = digestNames(dir).find((n) => n.startsWith('guides.source.'));
-      writeFileSync(join(digestDirOf(dir), name), `${hex('e')}\n`);
-    }, 'digest file content is not the 64-hex digest its name prefixes'],
-    ['content shorter than 64 hex', (dir) => {
-      const name = digestNames(dir).find((n) => n.startsWith('guides.source.'));
-      writeFileSync(join(digestDirOf(dir), name), `${name.split('.')[2]}\n`);
-    }, 'digest file content is not the 64-hex digest its name prefixes'],
-    ['a full 64-hex file name', (dir) => writeFileSync(join(digestDirOf(dir), `architecture.source.${hex('f')}`), `${hex('f')}\n`), 'malformed digest file name'],
-  ]) {
-    const { dir, tool } = scenario(`bad-${label.replace(/\W+/g, '-')}`);
-    mutate(dir);
-    const before = digestNames(dir).join();
-    r = tool(['check']);
-    const refused = tool(['sync']);
-    check(`files store: ${label} is a structural error for check`, r.status === 1 && r.all.includes(fragment), r.all);
-    check(`files store: sync refuses ${label}`, refused.status === 1 && refused.all.includes('documentation manifest invalid') && digestNames(dir).join() === before, refused.all);
-  }
-  {
-    // A 64-bit prefix collision: a file with the right name and a valid-looking but different digest.
-    // It parses, yet differs from the computed digest, so check fails closed and sync repairs it.
-    const { dir, tool } = scenario('collision');
-    const name = digestNames(dir).find((n) => n.startsWith('guides.source.'));
-    const genuine = readFileSync(join(digestDirOf(dir), name), 'utf8');
-    writeFileSync(join(digestDirOf(dir), name), `${name.split('.')[2]}${'0'.repeat(48)}
-`);
-    r = tool(['check']);
-    check('files store: a same-prefix file with a different digest fails closed as stale', r.status === 1 && staleOf(tool) === 'guides' && r.all.includes('guides source digest is stale'), r.all);
-    r = tool(['sync']);
-    check('files store: sync replaces the same-prefix forgery with the genuine digest', r.status === 0 && tool(['check']).status === 0 && readFileSync(join(digestDirOf(dir), name), 'utf8') === genuine, r.all);
-  }
-  {
-    const { dir, tool } = scenario('leftover');
-    const leftover = JSON.parse(manifestBytes(dir));
-    leftover.domains[0].sourceDigest = hex('1');
-    writeFileSync(manifestOf(dir), `${JSON.stringify(leftover, null, 2)}\n`);
-    r = tool(['check']);
-    const refused = tool(['sync']);
-    check('files store: a digest key left on a domain is a structural error', r.status === 1 && r.all.includes('must not carry sourceDigest'), r.all);
-    check('files store: sync refuses a domain that still carries a digest key', refused.status === 1 && refused.all.includes('documentation manifest invalid'), refused.all);
-    leftover.digestStore = 'json'; delete leftover.domains[0].sourceDigest;
-    writeFileSync(manifestOf(dir), `${JSON.stringify(leftover, null, 2)}\n`);
-    check('files store: digestStore accepts only "files"', tool(['check']).all.includes('digestStore must be "files"'), tool(['check']).all);
-    const v1 = JSON.parse(manifestBytes(dir)); v1.digestStore = 'files'; v1.version = 1;
-    delete v1.runs; delete v1.recordCollections; delete v1.legacyPaths;
-    writeFileSync(manifestOf(dir), `${JSON.stringify(v1, null, 2)}\n`);
-    check('files store: version 1 does not take the key', tool(['check']).all.includes('manifest has unknown key digestStore'), tool(['check']).all);
-  }
-  {
-    // --index: the file deleted on disk but still staged counts as present, and a staged deletion counts as missing.
-    const { dir, tool } = scenario('index');
-    const victim = digestNames(dir).find((n) => n.startsWith('observability.source.'));
-    rmSync(join(digestDirOf(dir), victim));
-    check('files store: an unstaged deletion fails the working-tree check', tool(['check']).status === 1 && staleOf(tool) === 'observability', staleOf(tool));
-    check('files store: --index still sees the unstaged deletion as present', tool(['check', '--index']).status === 0, tool(['check', '--index']).all);
-    git(['rm', '--cached', '-q', '--', `project-docs/98 System/Digests/${victim}`], dir);
-    r = tool(['check', '--index']);
-    check('files store: --index counts a staged deletion as missing', r.status === 1 && r.all.includes('observability source digest is stale'), r.all);
-    r = tool(['sync', '--index']);
-    check('files store: sync --index restores the staged deletion on disk', r.status === 0 && digestNames(dir).includes(victim), r.all);
-    git(['add', '-A'], dir);
-    check('files store: --index passes once the file is staged again', tool(['check', '--index']).status === 0, tool(['check', '--index']).all);
-  }
-  {
-    // --attested: the same shape as the JSON-mode case above, with the store holding the digests.
-    const { dir, tool } = scenario('attested');
-    git(['checkout', '-q', '-b', 's1'], dir);
-    writeFileSync(join(dir, 'src', 'a', 'x.txt'), 'a1\n');
-    tool(['sync']);
-    const one = commitIn(dir, 'side one');
-    git(['checkout', '-q', '-b', 's2', fmBase], dir);
-    writeFileSync(join(dir, 'src', 'b', 'x.txt'), 'b2\n');
-    tool(['sync', '--only', 'atlas']);
-    const two = commitIn(dir, 'side two');
-    git(['checkout', '-q', '-b', 'merged'], dir);
-    git(['checkout', one, '--', 'src/a/x.txt'], dir);
-    commitIn(dir, 'combined trees, digest files from side two');
-    check('files store: the combined tree is stale for architecture, atlas and contracts', staleOf(tool) === 'architecture,atlas,contracts', staleOf(tool));
-    r = tool(['sync', '--attested', `${two},${one}`]);
-    check('files store: --attested restamps the domains fresh at both revs and names the rest', r.status === 0
-      && r.out.includes('left stale, not attested') && r.out.includes('contracts') && staleOf(tool) === 'contracts', r.all);
-    git(['checkout', '--', 'project-docs'], dir); git(['clean', '-fdq', '--', 'project-docs'], dir);
-    r = tool(['sync', '--attested', one]);
-    check('files store: --attested with one rev attests contracts, which was fresh there', r.status === 0 && staleOf(tool) === '', r.all);
-    git(['checkout', '--', 'project-docs'], dir); git(['clean', '-fdq', '--', 'project-docs'], dir);
-    git(['checkout', '-q', '-b', 'dup', one], dir);
-    writeFileSync(join(digestDirOf(dir), `architecture.source.${hex('f')}`), `${hex('f')}\n`);
-    const duplicated = commitIn(dir, 'ambiguous architecture');
-    git(['checkout', '-q', 'merged'], dir);
-    r = tool(['sync', '--attested', duplicated]);
-    check('files store: a rev with two files for the domain does not attest it', r.status === 0 && r.out.includes('left stale') && r.out.includes('architecture'), r.all);
-  }
-  {
-    // Two branches restamp the same domain and git merges the digest files without a conflict.
-    const { dir, tool } = scenario('merge');
-    git(['checkout', '-q', '-b', 'b1'], dir);
-    writeFileSync(join(dir, 'src', 'a', 'x.txt'), 'a-left\n');
-    tool(['sync']);
-    commitIn(dir, 'left');
-    git(['checkout', '-q', '-b', 'b2', fmBase], dir);
-    writeFileSync(join(dir, 'src', 'a', 'y.txt'), 'a-right\n');
-    tool(['sync']);
-    commitIn(dir, 'right');
-    const tree = spawnSync('git', ['merge-tree', '--write-tree', 'b1', 'b2'], { cwd: dir, encoding: 'utf8' });
-    check('files store: merge-tree of two branches that restamp one domain exits 0', tree.status === 0, `${tree.stdout}${tree.stderr}`);
-    git(['checkout', '-q', 'b1'], dir);
-    const merge = spawnSync('git', [...ident, 'merge', '--no-edit', 'b2'], { cwd: dir, encoding: 'utf8' });
-    check('files store: the real merge exits 0', merge.status === 0, `${merge.stdout}${merge.stderr}`);
-    check('files store: the merged tree fails check (two files per restamped domain)', tool(['check']).status === 1 && staleOf(tool) === 'architecture,atlas', staleOf(tool));
-    r = tool(['sync']);
-    check('files store: sync resolves the merged tree', r.status === 0 && tool(['check']).status === 0, r.all);
-  }
+  resetTo(seed);
 
   // Deleted tracked file: `git ls-files -co` still lists a tracked file that is gone from disk while
-  // the deletion is unstaged. The working snapshot must drop it from the digest inputs, so check
-  // reports a stale digest and never an uncaught read error. An uncaught exception also exits 1,
-  // so every case asserts the verdict line and the absence of an error trace.
+  // the deletion is unstaged. The working snapshot must drop it, so check never reads a missing file.
+  // An uncaught exception also exits 1, so every case asserts the verdict line and the absence of an
+  // error trace.
   {
-    const { dir, tool } = scenario('deleted');
     const noTrace = (res) => !res.all.includes('ENOENT') && !/\n\s+at /.test(res.all);
-    const guides = join(dir, 'project-docs', '40 Engineering', 'guides');
+    const guides = join(modes, 'project-docs', '40 Engineering', 'guides');
     mkdirSync(guides);
     renameSync(`${guides}.md`, join(guides, 'a.md'));
     writeFileSync(join(guides, 'b.md'), '# b\n');
-    const manifest = JSON.parse(manifestBytes(dir));
+    const manifest = JSON.parse(modesBytes());
     manifest.domains.find((d) => d.id === 'guides').path = '40 Engineering/guides';
-    writeFileSync(manifestOf(dir), `${JSON.stringify(manifest, null, 2)}\n`);
-    writeFileSync(join(dir, 'src', 'a', 'y.txt'), 'y\n');
-    r = tool(['sync']);
-    const deletedBase = commitIn(dir, 'deleted base');
-    check('deleted source: the fixture syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
-    // Pinned against the tool before the deleted-file filter: a folder domain with every file present.
-    check('pinned digest: a folder content digest with no deleted file is unchanged', digestNames(dir).includes('guides.content.d0078bb6f6300fb3'), digestNames(dir).filter((n) => n.startsWith('guides.')).join());
-
-    rmSync(join(dir, 'src', 'a', 'y.txt'));
-    r = tool(['check']);
-    check('deleted source: check exits 1 naming the stale domains, with no error trace', r.status === 1 && noTrace(r)
-      && r.all.includes('architecture source digest is stale') && r.all.includes('atlas source digest is stale') && !r.all.includes('contracts source digest'), r.all);
-    r = tool(['check', '--index']);
-    check('deleted source: check --index reads the index blob and stays exit 0', r.status === 0, r.all);
-    r = tool(['plan']);
+    writeModes(manifest);
+    writeFileSync(join(modes, 'src', 'a', 'y.txt'), 'y\n');
+    commitAll('deleted base');
+    check('deleted source: the fixture checks', both(['check']).status === 0, both(['check']).all);
+    rmSync(join(modes, 'src', 'a', 'y.txt'));
+    r = both(['check']);
+    check('deleted source: an unstaged deletion of one of several matches leaves check at exit 0, with no error trace', r.status === 0 && noTrace(r), r.all);
+    r = both(['check', '--index']);
+    check('deleted source: check --index reads the index and stays exit 0', r.status === 0, r.all);
+    r = both(['plan']);
     const plannedArch = r.status === 0 ? JSON.parse(r.out).domains.find((d) => d.id === 'architecture') : undefined;
     check('deleted source: plan lists the deleted file as an affected source', noTrace(r) && JSON.stringify(plannedArch?.affectedSources) === '["src/a/y.txt"]', r.all);
-    r = tool(['sync', '--base', deletedBase]);
-    check('deleted source: sync --base puts the deleted file in scope and restamps cleanly', r.status === 0 && noTrace(r) && r.out.includes('2 changed vs') && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
-    check('deleted source: sync warns that the unstaged deletion fed the digests', r.err.includes('1 unstaged path(s) fed these digests (src/a/y.txt)'), r.err);
-    // Back to the committed digests with the file still deleted. HEAD was consistent, so --attested
-    // stamps both drifted domains from the working tree, and the rev itself is read as blobs.
-    git(['checkout', '--', 'project-docs'], dir);
-    git(['clean', '-fdq', '--', 'project-docs'], dir);
-    r = tool(['sync', '--attested', 'HEAD']);
-    check('deleted source: sync --attested stamps the drifted domains with no error trace', r.status === 0 && noTrace(r) && r.out.includes('2 attested') && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
-    git(['add', '-A'], dir);
-    r = tool(['check', '--index']);
-    check('deleted source: check --index passes once the deletion and the restamp are staged', r.status === 0, r.all);
-
     rmSync(join(guides, 'b.md'));
-    r = tool(['check']);
-    check('deleted content: a file gone from a folder domain reads as a stale content digest', r.status === 1 && noTrace(r)
-      && r.all.includes('guides content digest is stale'), r.all);
-    r = tool(['sync', '--base', 'HEAD']);
-    check('deleted content: sync --base restamps cleanly and check then passes', r.status === 0 && noTrace(r) && tool(['check']).status === 0, `${r.all}${tool(['check']).all}`);
-
-    rmSync(join(dir, 'src', 'b', 'x.txt'));
-    r = tool(['check']);
+    r = both(['check']);
+    check('deleted content: a folder domain with one file left still checks', r.status === 0 && noTrace(r), r.all);
+    rmSync(join(guides, 'a.md'));
+    r = both(['check']);
+    check('deleted content: a folder domain with every file gone is missing or empty', r.status === 1 && noTrace(r)
+      && r.all.includes('guides target is missing or empty: 40 Engineering/guides'), r.all);
+    rmSync(join(modes, 'src', 'b', 'x.txt'));
+    r = both(['check']);
     check('deleted source: a pattern whose only match is deleted is a dead pattern, not a read error', r.status === 1 && noTrace(r)
       && r.all.includes("contracts source pattern 'src/b/**' matches no repository files"), r.all);
+    resetTo(seed);
   }
-
-  // Pinned digest: a domain that uses no exclusion or path-only entry hashes the same bytes as the
-  // tool before those forms existed. The literals came from the earlier hashPaths over fm-json's files.
-  const pinned = Object.fromEntries(jsonManifest.domains.map((d) => [d.id, d.sourceDigest]));
-  check('pinned digest: plain-glob domains keep their pre-change source digests', pinned.atlas === 'd633eb2e6692beb512794645f843f3760eaab60ea213b1f25e981dbd3e73223c'
-    && pinned.architecture === 'fa08c1c661ff5c231d38aa255e405564e2d29ba270c9f2cdaa2389bfdada2805', JSON.stringify(pinned));
 
   // Scope precision: per-entry dead checks, exclusions `!<glob>`, and path-only `paths:<prefix>@<depth>`.
   {
     const dir = join(work, 'scope');
+    const manifestFile = join(dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json');
     for (const sub of ['scripts', 'src/keep', 'src/gen', 'src/tree/sub/deep', 'project-docs/98 System', 'project-docs/40 Engineering']) mkdirSync(join(dir, sub), { recursive: true });
     for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
-    const seed = { 'src/keep/a.txt': 'a\n', 'src/gen/b.txt': 'b\n', 'src/tree/x.txt': 'x\n', 'src/tree/sub/y.txt': 'y\n', 'src/tree/sub/deep/z.txt': 'z\n' };
-    for (const [file, text] of Object.entries(seed)) writeFileSync(join(dir, file), text);
+    const seedFiles = { 'src/keep/a.txt': 'a\n', 'src/gen/b.txt': 'b\n', 'src/tree/x.txt': 'x\n', 'src/tree/sub/y.txt': 'y\n', 'src/tree/sub/deep/z.txt': 'z\n' };
+    for (const [file, text] of Object.entries(seedFiles)) writeFileSync(join(dir, file), text);
     for (const id of required) writeFileSync(join(dir, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
     git(['init', '--quiet', '-b', 'main'], dir);
-    const tool = fixtureTool(dir);
-    const setSources = (sources) => writeFileSync(manifestOf(dir), `${JSON.stringify({
+    const tool = (args) => {
+      const p = spawnSync(process.execPath, [join(dir, 'scripts', 'docs-manifest.mjs'), ...args, '--root', dir], { cwd: dir, encoding: 'utf8' });
+      return { status: p.status, out: p.stdout, all: `${p.stdout}${p.stderr}` };
+    };
+    const commitIn = (message) => { git(['add', '-A'], dir); git([...ident, 'commit', '-qm', message], dir); };
+    const bytesNow = () => readFileSync(manifestFile, 'utf8');
+    const setSources = (sources) => writeFileSync(manifestFile, `${JSON.stringify({
       version: 1, hub: 'project-docs',
-      domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: { architecture: sources, contracts: ['src/keep/**'] }[id] || ['scripts/**'], sourceDigest: '', contentDigest: '' })),
+      domains: required.map((id) => ({ id, path: `40 Engineering/${id}.md`, status: 'current', sources: { architecture: sources, contracts: ['src/keep/**'] }[id] || ['scripts/**'] })),
     }, null, 2)}\n`);
     const deadLine = (pattern) => `architecture source pattern '${pattern}' matches no repository files`;
+    const restore = () => { git(['checkout', '--', 'src'], dir); git(['clean', '-fdq', '--', 'src'], dir); };
 
     setSources(['src/keep/**', 'src/typo/**']);
-    let bytes = manifestBytes(dir);
+    let bytes = bytesNow();
     r = tool(['check']);
     check('scope: one dead pattern among live ones fails check, naming the domain and the pattern', r.status === 1 && r.all.includes(deadLine('src/typo/**'))
       && !r.all.includes(deadLine('src/keep/**')) && !r.all.includes('architecture source patterns match no repository files'), r.all);
     r = tool(['sync']);
-    check('scope: sync refuses a dead pattern and writes nothing', r.status === 1 && r.all.includes(deadLine('src/typo/**')) && manifestBytes(dir) === bytes, r.all);
+    check('scope: sync refuses a dead pattern and writes nothing', r.status === 1 && r.all.includes(deadLine('src/typo/**')) && bytesNow() === bytes, r.all);
     r = tool(['plan']);
     check('scope: plan refuses a dead pattern', r.status === 1 && r.all.includes(deadLine('src/typo/**')), r.all);
     setSources(['src/typo/**']);
     r = tool(['check']);
     check('scope: an all-dead domain keeps the whole-domain error', r.status === 1 && r.all.includes('architecture source patterns match no repository files') && r.all.includes(deadLine('src/typo/**')), r.all);
     setSources(['src/**', '!src/none/**']);
-    bytes = manifestBytes(dir);
+    bytes = bytesNow();
     r = tool(['check']);
     check('scope: a dead exclusion fails check with the same error', r.status === 1 && r.all.includes(deadLine('!src/none/**')), r.all);
     r = tool(['sync']);
-    check('scope: sync refuses a dead exclusion and writes nothing', r.status === 1 && r.all.includes(deadLine('!src/none/**')) && manifestBytes(dir) === bytes, r.all);
+    check('scope: sync refuses a dead exclusion and writes nothing', r.status === 1 && r.all.includes(deadLine('!src/none/**')) && bytesNow() === bytes, r.all);
     setSources(['!src/gen/**']);
     r = tool(['check']);
     check('scope: a domain of exclusions only is a structural error', r.status === 1 && r.all.includes('architecture needs an include or path-only source entry'), r.all);
@@ -943,18 +675,17 @@ try {
     }
     setSources(['src/keep/**', 'paths:src/none@1']);
     r = tool(['check']);
-    check('scope: a path-only entry with no name is dead', r.status === 1 && r.all.includes(deadLine('paths:src/none@1')), r.all);
+    check('scope: a path-only entry with no file below its prefix is dead', r.status === 1 && r.all.includes(deadLine('paths:src/none@1')), r.all);
 
     // Exclusions.
     setSources(['src/**', '!src/gen/**']);
     r = tool(['sync']);
-    commitIn(dir, 'exclusion base');
+    commitIn('exclusion base');
     check('scope: an exclusion domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
     writeFileSync(join(dir, 'src', 'gen', 'b.txt'), 'b1\n');
-    r = tool(['check']);
-    check('scope: an excluded path change leaves check at exit 0', r.status === 0, r.all);
     writeFileSync(join(dir, 'src', 'keep', 'a.txt'), 'a1\n');
-    check('scope: a non-excluded sibling change goes stale', staleOf(tool) === 'architecture,contracts', staleOf(tool));
+    r = tool(['check']);
+    check('scope: changed included and excluded sources leave check at exit 0', r.status === 0, r.all);
     r = tool(['plan']);
     const planned = r.status === 0 ? JSON.parse(r.out).domains : [];
     const arch = planned.find((d) => d.id === 'architecture'); const contracts = planned.find((d) => d.id === 'contracts');
@@ -966,227 +697,66 @@ try {
     check('scope: plan keeps a domain whose only changed sources are excluded', JSON.stringify(onlyExcluded?.affectedSources) === '[]'
       && JSON.stringify(onlyExcluded?.excludedSources) === '["src/gen/b.txt"]', JSON.stringify(onlyExcluded));
     check('scope: plan adds no key to a domain that declares neither form', JSON.stringify(Object.keys(contracts || {})) === '["id","path","affectedSources","status"]', r.all);
-    git(['checkout', '--', 'src'], dir);
+    restore();
 
-    // Path-only: names under src/tree to depth 2 are src/tree/x.txt, src/tree/sub/, src/tree/sub/y.txt, src/tree/sub/deep/.
+    // Path-only.
     setSources(['paths:src/tree@2']);
     r = tool(['sync']);
-    const pathBase = commitIn(dir, 'path-only base');
+    commitIn('path-only base');
     check('scope: a path-only domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
-    const pathCase = (label, mutate, undo, stale) => {
-      mutate();
-      const got = staleOf(tool);
-      const index = tool(['check', '--index']);
-      check(`scope: path-only ${label} ${stale ? 'goes stale' : 'stays fresh'}`, got === (stale ? 'architecture' : ''), got);
-      check(`scope: path-only ${label} leaves check --index on the index`, index.status === 0, index.all);
-      undo();
-    };
-    const restore = () => { git(['checkout', '--', 'src'], dir); git(['clean', '-fdq', '--', 'src'], dir); };
-    pathCase('content edit', () => writeFileSync(join(dir, 'src', 'tree', 'x.txt'), 'x1\n'), restore, false);
-    pathCase('change deeper than the depth', () => {
-      writeFileSync(join(dir, 'src', 'tree', 'sub', 'deep', 'z.txt'), 'z1\n');
-      writeFileSync(join(dir, 'src', 'tree', 'sub', 'deep', 'w.txt'), 'w\n');
-    }, restore, false);
-    pathCase('rename on disk', () => renameSync(join(dir, 'src', 'tree', 'x.txt'), join(dir, 'src', 'tree', 'x2.txt')), restore, true);
-    pathCase('new directory within the depth', () => { mkdirSync(join(dir, 'src', 'tree', 'new')); writeFileSync(join(dir, 'src', 'tree', 'new', 'f.txt'), 'f\n'); }, restore, true);
-    git(['mv', 'src/tree/x.txt', 'src/tree/x2.txt'], dir);
-    check('scope: path-only staged rename goes stale in check --index too', staleOf(tool) === 'architecture' && tool(['check', '--index']).status === 1, staleOf(tool));
-    git(['mv', 'src/tree/x2.txt', 'src/tree/x.txt'], dir);
-    check('scope: path-only rename back is fresh', tool(['check']).status === 0, tool(['check']).all);
-    rmSync(join(dir, 'src', 'tree', 'sub'), { recursive: true });
-    check('scope: path-only directory deletion goes stale', staleOf(tool) === 'architecture', staleOf(tool));
-    r = tool(['sync', '--base', pathBase]);
-    check('scope: sync --base restamps a path-only domain after a directory is deleted', r.status === 0 && r.out.includes('1 changed vs') && tool(['check']).status === 0, r.all);
-
-    // A new file two segments below a depth-1 prefix adds the ancestor name src/tree/newdir/, so
-    // check goes stale and plan must list that file at any depth, not only within the depth.
+    renameSync(join(dir, 'src', 'tree', 'x.txt'), join(dir, 'src', 'tree', 'x2.txt'));
+    check('scope: a rename under a path-only prefix leaves check at exit 0', tool(['check']).status === 0, tool(['check']).all);
     restore();
+    rmSync(join(dir, 'src', 'tree'), { recursive: true });
+    r = tool(['check']);
+    check('scope: deleting every file under a path-only prefix makes the entry dead', r.status === 1 && r.all.includes(deadLine('paths:src/tree@2'))
+      && r.all.includes('architecture source patterns match no repository files'), r.all);
+    check('scope: check --index still sees the staged files under the prefix', tool(['check', '--index']).status === 0, tool(['check', '--index']).all);
+    restore();
+
+    // plan lists a new file two segments below a depth-1 prefix: it adds a folder the entry names.
     setSources(['paths:src/tree@1']);
     r = tool(['sync']);
-    commitIn(dir, 'path-only depth-1 base');
+    commitIn('path-only depth-1 base');
     check('scope: a depth-1 path-only domain syncs and checks', r.status === 0 && tool(['check']).status === 0, r.all);
     mkdirSync(join(dir, 'src', 'tree', 'newdir'));
     writeFileSync(join(dir, 'src', 'tree', 'newdir', 'f.txt'), 'f\n');
-    r = tool(['check']);
-    check('scope: a new file below the depth makes the path-only source digest stale', r.status === 1 && r.all.includes('architecture source digest is stale'), r.all);
     r = tool(['plan']);
     const deepArch = r.status === 0 ? JSON.parse(r.out).domains.find((d) => d.id === 'architecture') : undefined;
     check('scope: plan lists a file below the path-only depth in affectedSources', JSON.stringify(deepArch?.affectedSources) === '["src/tree/newdir/f.txt"]'
       && JSON.stringify(deepArch?.pathSources) === '["paths:src/tree@1"]', r.all);
     restore();
-
-    // Pinned against the tool before the deleted-file filter: includes, an exclusion and a path-only
-    // entry together, with every file present.
-    setSources(['src/**', '!src/gen/**', 'paths:src/tree@2']);
-    r = tool(['sync']);
-    const mixed = JSON.parse(manifestBytes(dir)).domains.find((d) => d.id === 'architecture').sourceDigest;
-    check('pinned digest: a domain with an exclusion and a path-only entry keeps its source digest', r.status === 0 && mixed === 'c82c9b9afd7d7abbe5a9950bcad04dc6eb4d51d18a28eddbbadc0a05a012cc43', `${mixed}
-${r.all}`);
   }
 
-  // Atlas stamp file: a real `atlas-check.mjs stamp` leaves the atlas domain digest alone, and an
-  // atlas domain on the sections folder beside a second domain on INBOX.md stays valid.
-  for (const [label, atlasPath] of [['whole', '98 System/Atlas'], ['split', '98 System/Atlas/sections']]) {
-    const dir = join(work, `stamp-${label}`);
-    const atlasRel = 'project-docs/98 System/Atlas';
-    for (const sub of ['scripts', 'project-docs/40 Engineering']) mkdirSync(join(dir, sub), { recursive: true });
-    for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
-    for (const id of required.filter((id) => id !== 'atlas')) writeFileSync(join(dir, 'project-docs', '40 Engineering', `${id}.md`), `# ${id}\n`);
-    git(['init', '--quiet', '-b', 'main'], dir);
-    // init and add take no --root; they resolve --atlas from the working directory.
-    const atlas = (args) => run(join(ROOT, 'scripts', 'atlas-check.mjs'), [...args, '--atlas', atlasRel, ...(args[0] === 'stamp' ? ['--root', dir] : [])], dir);
-    const setup = [atlas(['init']), atlas(['add', '--section', 's', '--scope', 'scripts'])];
-    const prosePath = join(dir, atlasRel, 'sections', 's.md');
-    if (existsSync(prosePath)) writeFileSync(prosePath, '# S\n\nThe digest helpers live in scripts/record-lib.mjs:1.\n');
-    writeFileSync(join(dir, atlasRel, 'INBOX.md'), '# Inbox\n');
-    const domains = required.map((id) => ({ id, path: id === 'atlas' ? atlasPath : `40 Engineering/${id}.md`, status: 'current', sources: ['scripts/**'], sourceDigest: '', contentDigest: '' }));
-    if (label === 'split') domains.push({ id: 'atlas-inbox', path: '98 System/Atlas/INBOX.md', status: 'current', sources: ['scripts/**'], sourceDigest: '', contentDigest: '' });
-    writeFileSync(manifestOf(dir), `${JSON.stringify({ version: 1, hub: 'project-docs', domains }, null, 2)}\n`);
-    const tool = fixtureTool(dir);
-    r = tool(['sync']);
-    commitIn(dir, 'atlas base');
-    check(`atlas stamp (${label}): the fixture syncs and checks`, setup.every((s) => s.status === 0) && r.status === 0 && tool(['check']).status === 0, `${setup.map((s) => s.out).join('')}${r.all}`);
-    const atlasDigest = () => JSON.parse(manifestBytes(dir)).domains.find((d) => d.id === 'atlas').contentDigest;
-    const before = { atlas: readFileSync(join(dir, atlasRel, 'MANIFEST.json'), 'utf8'), digest: atlasDigest() };
-    const stamp = atlas(['stamp', '--section', 's']);
-    check(`atlas stamp (${label}): the real stamp rewrites MANIFEST.json`, stamp.status === 0 && readFileSync(join(dir, atlasRel, 'MANIFEST.json'), 'utf8') !== before.atlas, stamp.out);
-    r = tool(['check']);
-    check(`atlas stamp (${label}): check stays exit 0 after the stamp`, r.status === 0, r.all);
-    git(['add', '-A'], dir);
-    r = tool(['check', '--index']);
-    check(`atlas stamp (${label}): check --index stays exit 0 after the stamp`, r.status === 0, r.all);
-    r = tool(['sync', '--all']);
-    check(`atlas stamp (${label}): the atlas content digest is unchanged by the stamp`, r.status === 0 && atlasDigest() === before.digest, r.all);
-  }
-
-  // Digest rule (`digestRule`). One commit is cloned twice, once with LF and once with CRLF working
-  // files (`* text=auto` plus core.eol, so the result does not depend on this machine's git config).
-  // No domain digests scripts/**, so every pinned literal below depends on the fixture text alone.
-  // The raw literals come from the script before the rule existed (b918ae22). The clean-object
-  // literals come from the downstream fork that first carried the rule, run on the LF clone.
+  // Page digest helpers. check-vault-standard.mjs imports them to digest the sources a state page
+  // declares. One commit is cloned twice, once with LF and once with CRLF working files (`* text=auto`
+  // plus core.eol, so the result does not depend on this machine's git config). The pinned literals
+  // are the digests the stamped design gave a domain whose only source was src/a/x.txt, under each rule.
   {
     const CLEAN = 'git-clean-object-v1';
     const seedDir = join(work, 'rule-seed');
-    const ruleSources = { contracts: ['src/a/**', 'paths:src/tree@2'], atlas: ['src/**'] };
-    const section = (extra) => ({ slug: 's', file: 'sections/s.md', scope: ['src'], verifiedAt: 'a'.repeat(40), verifiedDigest: 'b'.repeat(64), claims: [{ file: 'src/a/x.txt', line: 1, anchor: 'one' }], ...extra });
-    const atlasText = (s) => `${JSON.stringify({ version: 1, sections: [s] }, null, 2)}\n`;
-    const ruleFiles = {
-      '.gitattributes': '* text=auto\n',
-      'src/a/x.txt': 'line one\nline two\n',
-      'src/tree/d/f.txt': 'leaf\n',
-      'project-docs/98 System/Atlas/MANIFEST.json': atlasText(section({})),
-      'project-docs/98 System/Atlas/sections/s.md': '# S\n\nThe section cites src/a/x.txt:1.\n',
-      ...Object.fromEntries(required.filter((id) => id !== 'atlas').map((id) => [`project-docs/40 Engineering/${id}.md`, `# ${id}\n\nBody.\n`])),
-      'project-docs/98 System/DOCS_MANIFEST.json': `${JSON.stringify({
-        version: 1, hub: 'project-docs',
-        domains: required.map((id) => ({ id, path: id === 'atlas' ? '98 System/Atlas' : `40 Engineering/${id}.md`, status: 'current', sources: ruleSources[id] || ['src/a/**'], sourceDigest: '', contentDigest: '' })),
-      }, null, 2)}\n`,
-    };
-    for (const [path, text] of Object.entries(ruleFiles)) { mkdirSync(join(seedDir, path, '..'), { recursive: true }); writeFileSync(join(seedDir, path), text); }
+    for (const [path, text] of Object.entries({ '.gitattributes': '* text=auto\n', 'src/a/x.txt': 'line one\nline two\n' })) {
+      mkdirSync(join(seedDir, path, '..'), { recursive: true }); writeFileSync(join(seedDir, path), text);
+    }
     git(['init', '--quiet', '-b', 'main'], seedDir);
     git(['add', '-A'], seedDir);
     git([...ident, 'commit', '-qm', 'seed'], seedDir);
-    // The script sits outside each clone, so it is no digest input and no untracked file.
-    const ruleScripts = join(work, 'rule-scripts');
-    mkdirSync(ruleScripts, { recursive: true });
-    for (const file of ['docs-manifest.mjs', 'context-index-lib.mjs', 'record-lib.mjs']) cpSync(join(ROOT, 'scripts', file), join(ruleScripts, file));
     const checkout = (eol) => {
       const dir = join(work, `rule-${eol}`);
       execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', '-c', `core.eol=${eol}`, seedDir, dir], { encoding: 'utf8' });
-      const manifestFile = join(dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json');
-      const tool = (args) => {
-        const p = spawnSync(process.execPath, [join(ruleScripts, 'docs-manifest.mjs'), ...args, '--root', dir], { cwd: dir, encoding: 'utf8' });
-        return { status: p.status, out: p.stdout, all: `${p.stdout}${p.stderr}` };
-      };
-      const read = () => JSON.parse(readFileSync(manifestFile, 'utf8'));
-      return {
-        dir, tool, read,
-        write: (manifest) => writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`),
-        setRule: (rule) => { const { version, hub, digestRule: _old, ...rest } = read(); writeFileSync(manifestFile, `${JSON.stringify({ version, hub, ...(rule ? { digestRule: rule } : {}), ...rest }, null, 2)}\n`); },
-        digests: () => Object.fromEntries(read().domains.map((d) => [d.id, `${d.sourceDigest} ${d.contentDigest}`])),
-        stale: () => [...tool(['check']).all.matchAll(/- ([a-z-]+) (source|content) digest is stale/g)].map((m) => `${m[1]}.${m[2]}`).sort().join(),
-        commit: (message) => { git(['add', '-A'], dir); git([...ident, 'commit', '-qm', message], dir); return git(['rev-parse', 'HEAD'], dir).trim(); },
-      };
+      return dir;
     };
     const lf = checkout('lf'); const crlf = checkout('crlf');
-    const bytesOf = (side, path) => readFileSync(join(side.dir, path), 'utf8');
+    const bytesOf = (dir, path) => readFileSync(join(dir, path), 'utf8');
     check('digest rule: the two checkouts hold different bytes for one commit', bytesOf(crlf, 'src/a/x.txt') === 'line one\r\nline two\r\n' && bytesOf(lf, 'src/a/x.txt') === 'line one\nline two\n'
-      && git(['rev-parse', 'HEAD'], lf.dir) === git(['rev-parse', 'HEAD'], crlf.dir) && git(['status', '--porcelain'], crlf.dir) === '', JSON.stringify(bytesOf(crlf, 'src/a/x.txt')));
-
-    // Default rule: no key, the digests of the script before the rule, and a CRLF checkout that differs.
-    r = lf.tool(['sync']); const rawLf = lf.digests();
-    check('digest rule: a manifest without the key syncs and checks', r.status === 0 && lf.tool(['check']).status === 0 && !('digestRule' in lf.read()), r.all);
-    check('digest rule: the default rule keeps the pre-change digests (plain, path-only, atlas)',
-      rawLf.architecture === 'b000e9d871382b4349c79f8bffbbdf69009c2a58cae6718e4bc8564fbbb5aa7c 99be50a4acfaf19600e5ef33241726d9f5f7813f28ab447c31405d04262f2087'
-      && rawLf.contracts === 'f2c83e315d5e5b796f6d27c88a1880e9e461ff8dcf184d7dc1c018e92ebe2746 57f6b93fc1d2dab6be17beaeba87a537b14f20467bdb96b75458b79efe51e1e4' && rawLf.atlas === '5af357ef6b463b32151f356a691dc007f7f3a8db536d063f6f5282c2687a2563 870012249bca4a5efdf1c532c6da605bed20663c401efaf778fd0c210c2224bb', JSON.stringify({ architecture: rawLf.architecture, contracts: rawLf.contracts, atlas: rawLf.atlas }));
-    crlf.tool(['sync']); const rawCrlf = crlf.digests();
-    check('digest rule: raw digests differ between the CRLF and LF checkouts', required.every((id) => rawCrlf[id] !== rawLf[id]), JSON.stringify(rawCrlf));
-    lf.setRule('raw-bytes-v1');
-    check('digest rule: naming the default rule changes no digest', lf.tool(['check']).status === 0, lf.stale());
-    for (const bad of ['sha1', '', null, 1]) {
-      const withBad = lf.read(); withBad.digestRule = bad; lf.write(withBad);
-      r = lf.tool(['check']); const synced = lf.tool(['sync']);
-      check(`digest rule: ${JSON.stringify(bad)} is a structural error for check and sync`, r.status === 1 && r.all.includes('digestRule must be "raw-bytes-v1" or "git-clean-object-v1" when present') && synced.status === 1, `${r.all}${synced.all}`);
-    }
-    lf.setRule(null);
-    const rawRev = lf.commit('raw stamped');
-
-    // Clean-object rule: selecting it drifts every digest, and the two checkouts then stamp the same ones.
-    // A rev whose manifest names an unknown rule attests nothing, though its digests are right under the default rule.
-    const withUnknown = lf.read(); withUnknown.digestRule = 'sha1'; lf.write(withUnknown);
-    const badRev = lf.commit('a rule no script knows');
-    lf.setRule(CLEAN); crlf.setRule(CLEAN);
-    r = lf.tool(['sync', '--attested', badRev]);
-    check('digest rule: a rev whose manifest names an unknown rule attests nothing', r.status === 0 && r.out.includes('left stale') && JSON.stringify(lf.digests()) === JSON.stringify(rawLf), r.all);
-    check('digest rule: selecting the clean-object rule makes every stored raw digest stale', lf.stale().split(',').length === required.length * 2, lf.stale());
-    // --attested: the raw-stamped commit vouches for each domain under its own rule, so the switch restamps them.
-    r = lf.tool(['sync', '--attested', rawRev]);
-    check('digest rule: --attested judges a rev under that rev\'s own rule', r.status === 0 && !r.out.includes('left stale') && lf.tool(['check']).status === 0, r.all);
-    const cleanLf = lf.digests();
-    r = crlf.tool(['sync']); const cleanCrlf = crlf.digests();
-    check('digest rule: clean-object digests are identical on the CRLF and LF checkouts', r.status === 0 && crlf.tool(['check']).status === 0 && JSON.stringify(cleanCrlf) === JSON.stringify(cleanLf), JSON.stringify({ cleanLf, cleanCrlf }));
-    check('digest rule: clean-object digests differ from raw digests', required.every((id) => cleanLf[id] !== rawLf[id]), JSON.stringify(cleanLf));
-    check('digest rule: clean-object digests equal the downstream fork\'s (plain, path-only, atlas)',
-      cleanLf.architecture === '4e6696e1839ffdd1ba50b56e7f24db4938b81ddec07da8a70f9e0421bf54b7ab 006de1edce0152eb2b80de99a2fcc3fb2772eb8e7dfb08b8b5d8a1dd2c15fcd1' && cleanLf.contracts === '3e23dc9979b745561649133fd95b912757b873b5a5863ee8d68b51c832f520fb 9bc958ebe6054d8bb66ab6ca8f2f0b23074a51342747f2588281b320cbb9d18a' && cleanLf.atlas === 'c7bf6112d61198d6cb60a72ce6f9b3b61602fa80e964c09a4847cc6174485e93 c519173c8e5f24fe28daed74d4e8888595fb1f56be03733cf372b917991a7a7f', JSON.stringify({ architecture: cleanLf.architecture, contracts: cleanLf.contracts, atlas: cleanLf.atlas }));
-
-    // --index and a commit tree hash the blob ids, which equal the CRLF working tree's clean ids.
-    git(['add', '-A'], crlf.dir);
-    const beforeIndex = readFileSync(join(crlf.dir, 'project-docs', '98 System', 'DOCS_MANIFEST.json'), 'utf8');
-    r = crlf.tool(['check', '--index']);
-    check('digest rule: check --index agrees with the CRLF working tree under the clean-object rule', r.status === 0, r.all);
-    r = crlf.tool(['sync', '--index', '--all']);
-    check('digest rule: sync --index --all rewrites the same digests', r.status === 0 && JSON.stringify(crlf.digests()) === JSON.stringify(cleanCrlf) && beforeIndex.includes(`"digestRule": "${CLEAN}"`), r.all);
-    const cleanRev = crlf.commit('clean stamped');
-    writeFileSync(join(crlf.dir, 'src', 'a', 'x.txt'), 'line one\r\nline two\r\nline three\r\n');
-    const driftRev = crlf.commit('source edit without a sync');
-    check('digest rule: a source edit is stale under the clean-object rule', crlf.tool(['check']).status === 1 && crlf.tool(['check', '--index']).status === 1, crlf.stale());
-    r = crlf.tool(['sync', '--attested', driftRev]);
-    check('digest rule: --attested does not attest a rev whose tree is stale under its rule', r.status === 0 && r.out.includes('left stale') && crlf.tool(['check']).status === 1, r.all);
-    writeFileSync(join(crlf.dir, 'src', 'a', 'x.txt'), 'line one\r\nline two\r\n');
-    r = crlf.tool(['sync', '--attested', cleanRev]);
-    check('digest rule: with the edit undone the tree matches the clean-stamped rev and nothing drifts', r.status === 0 && crlf.tool(['check']).status === 0 && JSON.stringify(crlf.digests()) === JSON.stringify(cleanCrlf), r.all);
-
-    // Atlas stamp-field rule and the path-only record keep their meaning under the clean-object rule.
-    const atlasFile = join(lf.dir, 'project-docs', '98 System', 'Atlas', 'MANIFEST.json');
-    writeFileSync(atlasFile, atlasText(section({ verifiedAt: 'c'.repeat(40), verifiedDigest: 'd'.repeat(64), claims: [] })).replaceAll('\n', '\r\n'));
-    check('digest rule: an atlas stamp-only change passes check under the clean-object rule', lf.tool(['check']).status === 0, lf.stale());
-    writeFileSync(atlasFile, atlasText(section({ scope: ['plugins'] })));
-    check('digest rule: an atlas scope edit is stale under the clean-object rule', lf.stale() === 'atlas.content', lf.stale());
-    writeFileSync(atlasFile, 'not json\n');
-    const fallbackLf = lf.stale();
-    writeFileSync(atlasFile, ruleFiles['project-docs/98 System/Atlas/MANIFEST.json']);
-    check('digest rule: an unparsable atlas manifest is hashed whole and reads stale', fallbackLf === 'atlas.content' && lf.tool(['check']).status === 0, fallbackLf);
-    writeFileSync(join(lf.dir, 'src', 'tree', 'd', 'f.txt'), 'other bytes\n');
-    check('digest rule: a byte edit under a path-only prefix drifts the globbed domain only', lf.stale() === 'atlas.source', lf.stale());
-    writeFileSync(join(lf.dir, 'src', 'tree', 'd', 'g.txt'), 'new\n');
-    check('digest rule: a new name under a path-only prefix drifts the path-only domain', lf.stale() === 'atlas.source,contracts.source', lf.stale());
-
-    // The exported helpers: hashPaths stays raw, digestPaths follows a named rule and refuses an unknown one.
+      && git(['rev-parse', 'HEAD'], lf) === git(['rev-parse', 'HEAD'], crlf) && git(['status', '--porcelain'], crlf) === '', JSON.stringify(bytesOf(crlf, 'src/a/x.txt')));
     const sample = ['src/a/x.txt'];
-    check('digest rule: digestPaths with the raw rule equals hashPaths', digestPaths(crlf.dir, sample, 'raw-bytes-v1') === hashPaths(crlf.dir, sample) && digestPaths(crlf.dir, sample) === hashPaths(crlf.dir, sample)
-      && hashPaths(crlf.dir, sample) !== hashPaths(lf.dir, sample), '');
-    check('digest rule: digestPaths with the clean-object rule is the same on both checkouts', digestPaths(crlf.dir, sample, CLEAN) === digestPaths(lf.dir, sample, CLEAN) && digestPaths(lf.dir, sample, CLEAN) !== hashPaths(lf.dir, sample), '');
-    let refused = false; try { digestPaths(lf.dir, sample, 'sha1'); } catch { refused = true; }
+    check('digest rule: hashPaths keeps the pinned raw digest', hashPaths(lf, sample) === 'b000e9d871382b4349c79f8bffbbdf69009c2a58cae6718e4bc8564fbbb5aa7c', hashPaths(lf, sample));
+    check('digest rule: digestPaths with the clean-object rule keeps the pinned digest', digestPaths(lf, sample, CLEAN) === '4e6696e1839ffdd1ba50b56e7f24db4938b81ddec07da8a70f9e0421bf54b7ab', digestPaths(lf, sample, CLEAN));
+    check('digest rule: digestPaths with the raw rule equals hashPaths', digestPaths(crlf, sample, 'raw-bytes-v1') === hashPaths(crlf, sample) && digestPaths(crlf, sample) === hashPaths(crlf, sample)
+      && hashPaths(crlf, sample) !== hashPaths(lf, sample), '');
+    check('digest rule: digestPaths with the clean-object rule is the same on both checkouts', digestPaths(crlf, sample, CLEAN) === digestPaths(lf, sample, CLEAN) && digestPaths(lf, sample, CLEAN) !== hashPaths(lf, sample), '');
+    let refused = false; try { digestPaths(lf, sample, 'sha1'); } catch { refused = true; }
     check('digest rule: digestPaths refuses an unknown rule', refused, '');
     check('digest rule: digestRuleOf defaults to raw and returns null for an unknown value', digestRuleOf({}) === 'raw-bytes-v1' && digestRuleOf({ digestRule: CLEAN }) === CLEAN
       && digestRuleOf({ digestRule: 'sha1' }) === null && digestRuleOf({ digestRule: null }) === null && DIGEST_RULES.join() === `raw-bytes-v1,${CLEAN}`, '');

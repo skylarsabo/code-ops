@@ -168,6 +168,9 @@ jobs:
       - name: Atlas-check regression eval
         run: node evals/atlas-check/run.mjs
 
+      - name: Stamp-free merge acceptance eval (no merge driver, plain and squash merges, gates write nothing)
+        run: node evals/stamp-free-merge/run.mjs
+
   # Shard 3: the structural gates and the remaining evals (median 126 s).
   structural-lint-shard-3:
     runs-on: ubuntu-latest
@@ -447,7 +450,7 @@ jobs:
         run: node evals/calibration-graph/run.mjs
 
       - name: Atlas freshness (this repo's own Atlas)
-        run: node scripts/atlas-check.mjs check --atlas "code-ops-docs/98 System/Atlas" --gate --claims-gate
+        run: node scripts/atlas-check.mjs check --atlas "code-ops-docs/98 System/Atlas" --gate
 
       - name: Performance measurement regression eval
         run: node evals/benchmark-command/run.mjs
@@ -616,7 +619,7 @@ jobs:
       # It exercises scripts/records.mjs, scripts/record-lib.mjs, and their eval,
       # so it runs here only when the range under test touched those inputs, the generated record
       # authority, or this workflow. The documentation manifest is deliberately not on the list: it
-      # re-syncs on nearly every change, and a manifest-only edit cannot alter record behavior
+      # changes with many documentation edits, and a manifest-only edit cannot alter record behavior
       # that the Ubuntu copy of the same eval would miss. Ubuntu still runs it on every change, and
       # the weekly schedule and manual dispatch run it here unconditionally.
       - name: Detect record-collection inputs
@@ -648,7 +651,7 @@ jobs:
           node evals/record-collections/run.mjs
           node -e "const m=require('./code-ops-docs/98 System/DOCS_MANIFEST.json'); for (const c of m.recordCollections || []) require('node:child_process').execFileSync(process.execPath,['scripts/records.mjs','check','--collection',c.id],{stdio:'inherit'});"
 
-  # Shard 5: the agent-ledger, compact-snapshot, lint-gate, atlas-check, and long-horizon evals (median 171.5 s). The two transcript recall evals were added after that measurement.
+  # Shard 5: the agent-ledger, compact-snapshot, lint-gate, atlas-check, and long-horizon evals (median 171.5 s). The two transcript recall evals and the stamp-free merge eval were added after that measurement.
   structural-lint-windows-shard-5:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -688,6 +691,9 @@ jobs:
 
       - name: Atlas-check regression eval
         run: node evals/atlas-check/run.mjs
+
+      - name: Stamp-free merge acceptance eval (no merge driver, plain and squash merges, gates write nothing)
+        run: node evals/stamp-free-merge/run.mjs
 
       - name: Long-horizon runtime regression eval
         run: node evals/run-runtime/run.mjs
@@ -845,7 +851,7 @@ jobs:
         run: node evals/route-judgment/run.mjs
 
       - name: Atlas freshness (this repo's own Atlas)
-        run: node scripts/atlas-check.mjs check --atlas "code-ops-docs/98 System/Atlas" --gate --claims-gate
+        run: node scripts/atlas-check.mjs check --atlas "code-ops-docs/98 System/Atlas" --gate
 
       - name: Performance measurement regression eval
         run: node evals/benchmark-command/run.mjs

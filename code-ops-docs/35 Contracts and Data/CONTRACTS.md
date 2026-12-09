@@ -45,7 +45,7 @@ shapes, and the [infrastructure reference](../50%20Platform/INFRASTRUCTURE.md) o
 - [Process report command](#process-report-command)
 - [Change feed](#change-feed)
 - [Symbol index and query](#symbol-index-and-query)
-- [Atlas claims and scope suggestion](#atlas-claims-and-scope-suggestion)
+- [Atlas citations and scope suggestion](#atlas-citations-and-scope-suggestion)
 - [Documentation manifest](#documentation-manifest)
 - [Record operations](#record-operations)
 
@@ -2149,28 +2149,31 @@ works; and that sidechain and compact-summary rows are never leaves. Three mutan
 fail the eval: an offset off by one, a scrambled id map, and masking disabled. One
 paraphrase-only fact is a declared miss, reported and not gated.
 
-## Atlas claims and scope suggestion
+## Atlas citations and scope suggestion
 
-`atlas-check.mjs check` prints a claim report beneath each section's freshness verdict. A
-claim is a `path:line` citation in the section's prose. Its statuses come from
-`revalidate-register.mjs`, run once over one temporary register the check deletes when it
-ends. Atlas then overrides an explicit path containing a directory separator to GONE
-when that exact path is missing, preventing a same-tail file from satisfying the claim.
-This missing-path rule is Atlas-local; other classifications retain the register result. A
-section citing nothing reports `claims: none`. The digest verdict and `--gate` keep their
-existing meaning. `--claims-gate` is separate, and exits 1 on any claim the classifier did
-not call FRESH, an unclassifiable one included. Evidence: `scripts/atlas-check.mjs:333-459`
-and `scripts/atlas-check.mjs:635-893`.
+`atlas-check.mjs check` reads every `path:line` citation in a section's prose at check time
+and prints the citations beneath the section verdict. Nothing is stamped. A section's
+baseline is the commit that last changed its prose file, or the working tree when the prose
+file differs from HEAD or is untracked. A citation's anchor is the cited line's text in the
+baseline tree. Against the current tree a citation is `fresh`, `moved`, `drifted`, or `gone`,
+and cited paths are literal in both trees. A section is FRESH when no scope entry is dead, its
+prose file exists, and no citation is drifted or gone. `--gate` exits 1 on a STALE section,
+and `--claims-gate` is an older alias with the same result. A section citing nothing reports
+`citations: none`. The check never prints a cited line's text. Scope age, the commits that
+changed the scope after the baseline, is advisory and never changes a verdict. When the
+baseline cannot be read in a shallow clone, `--gate` fails and names full history and
+`--shallow-ok`, which reduces that section to an existence check. Evidence:
+`scripts/atlas-check.mjs:346-430` and `scripts/atlas-check.mjs:648-857`.
 
-An atlas scope entry is a git pathspec, and git is authoritative for the digest and the
-staleness diff. `check` also reads each entry through `pathMatchesGlob`, the context tools'
+An atlas scope entry is a git pathspec, and git is authoritative for the dead-scope answer
+and the scope age. `check` also reads each entry through `pathMatchesGlob`, the context tools'
 matcher, on the tracked tree with the atlas directory left out of both readings. When the
 two file sets differ, `check` prints a `scope mismatch` line beneath the section verdict
 with both counts and the first differing path. The verdict does not change, plain `check`
 exits 0, and `--gate` exits 1. `add` refuses a mismatching entry and an entry git cannot
 read. A section with one dead entry beside live ones reads STALE and names every dead entry
-on its one verdict line. Evidence: `scripts/atlas-check.mjs:207-245`,
-`scripts/atlas-check.mjs:584-634`, and `scripts/atlas-check.mjs:741-770`.
+on its one verdict line. Evidence: `scripts/atlas-check.mjs:187-206`,
+`scripts/atlas-check.mjs:572-624`, and `scripts/atlas-check.mjs:648-857`.
 
 `atlas-check.mjs scope <slug> --suggest` reads `context-query.mjs blast --json` over the
 section's scoped files and prints the depth-1 importers that the current scope does not
@@ -2178,7 +2181,7 @@ already cover, as a pathspec list for `add --scope`. It writes nothing. `blast` 
 importer direction only, so the suggestion never names what the scope itself imports. A
 missing symbol index exits 1 naming the refresh command rather than building one, and the
 query is capped at 200 scoped files with an explicit advisory. Evidence:
-`scripts/atlas-check.mjs:959-1028`.
+`scripts/atlas-check.mjs:877-947`.
 
 ## Documentation manifest
 
@@ -2188,21 +2191,11 @@ Each record collection declares `id`, permanent `collectionUuid`, `identityVersi
 
 `classificationVersion: 2` selects scopes containing exactly `id`, `match`, `paths`, `kind`, and `policy`. Exact tracked `paths` outrank glob `match` selectors. The manifest gate rejects stale exact paths and case mismatches. Record classification rejects multiple exact owners, multiple surviving glob owners, and zero owners. The single-owner rule makes scope order non-authoritative.
 
-Legacy paths contain `path`, `disposition`, hub-owned `target`, and qualifying `requiredBy` evidence. Manifest synchronization updates domain digests only. It never creates pointers, tombstones, inventories, citation baselines, or curation events.
-A v2 or v3 manifest may set the top-level `digestStore` to `"files"`. Domains then carry no `sourceDigest` or `contentDigest` key. Each digest lives in `<hub>/98 System/Digests/<id>.<source|content>.<first 16 hex>`, which holds the full SHA-256 digest and a newline. Synchronization adds the new file and deletes the old one. `check` fails a missing digest or two digests for one domain as stale. It fails a malformed name, an unknown domain, a name that does not match its content, or a leftover digest key as a structural error. `migrate` moves a fresh JSON-mode manifest to files mode. Evidence: `scripts/docs-manifest.mjs`.
+Legacy paths contain `path`, `disposition`, hub-owned `target`, and qualifying `requiredBy` evidence. Manifest synchronization never creates pointers, tombstones, inventories, citation baselines, or curation events.
 
-A manifest of any version may set the top-level `digestRule` to `"raw-bytes-v1"` or `"git-clean-object-v1"`. A manifest without the key uses `raw-bytes-v1`, so its stored digests do not change. Any other value is a structural error, and `sync` and `migrate` refuse it.
+No manifest stores a value that depends on the merged tree ([ADR 0008](../20%20Decisions/ADRs/0008-retire-stored-documentation-stamps.md)). The domain keys `sourceDigest` and `contentDigest`, the top-level keys `digestStore` and `digestRule`, and every file under `<hub>/98 System/Digests/` are retired. `check` fails while any of them is present and names `docs-manifest.mjs sync` as the fix. `sync` removes the retired keys and files, rewrites the manifest in its canonical form, and stamps nothing. It accepts and ignores `--base`, `--all`, `--index`, `--only`, and `--attested`. `migrate` is retired and exits 2. `check-vault-standard.mjs` still digests a state page's `sources:` into its `sourceDigest` through the exported `digestPaths`, and with no `digestRule` key that digest is always `raw-bytes-v1`. Evidence: `scripts/docs-manifest.mjs:1-8`, `scripts/docs-manifest.mjs:60-75`, `scripts/docs-manifest.mjs:340-360`, `scripts/docs-manifest.mjs:483-520`, and `evals/docs-manifest/run.mjs`.
 
-- `raw-bytes-v1` hashes, for each file in path order, the path, a NUL, the snapshot bytes, and a NUL.
-- `git-clean-object-v1` hashes the rule name and a NUL, then for each file the path, a NUL, the git object ID of the file's clean form, and a NUL. The working tree takes the ID from `git hash-object`, and `--index` and `--attested` take the blob ID, so all three agree for one commit on any checkout.
-- Under both rules a `paths:` record appends names only, and the atlas domain hashes its `MANIFEST.json` without `verifiedAt`, `verifiedDigest`, and `claims`. Under `git-clean-object-v1` that file's ID is the ID of the stamp-free bytes.
-- `sync --attested` judges each named commit under the rule of that commit's manifest. A commit whose manifest names no known rule attests nothing.
-- `migrate` keeps the key. A change of rule drifts every digest, and the next `sync` restamps them.
-- `check-vault-standard.mjs` computes a state page's `sourceDigest` under the manifest's rule through `digestPaths`, and fails the page when the rule is unknown. The exported `hashPaths` stays the raw-bytes hash.
-
-Evidence: `scripts/docs-manifest.mjs`, `scripts/check-vault-standard.mjs`, `evals/docs-manifest/run.mjs`.
-
-A domain `sources` entry is an include glob, an exclusion `!<glob>`, or a path-only entry `paths:<prefix>@<depth>` with a depth from 1 to 32. An include digests the path and bytes of each matched file outside the hub. An exclusion removes matched files from the includes. A path-only entry digests the sorted directory and file names within the depth, appended after the file records, and reads no bytes. A domain without a path-only entry hashes the same input as before. In working-tree mode a tracked file deleted on disk drops out of the source and content inputs while the deletion is unstaged, so the domain reads stale and no read fails. `sync --base` and the unstaged-path warning match a changed path by name, so a deleted file still puts its domain in scope. Each entry that selects nothing is a structural error, `<id> source pattern '<entry>' matches no repository files`, that blocks `check`, `sync`, `plan`, and `migrate`. A malformed `paths:` entry is a structural error that names the entry. `plan` adds `exclusions` and `excludedSources`, or `pathSources`, only to a domain that declares those forms. The manifest version and its top-level keys are unchanged. The `atlas` domain's content digest omits the per-section `verifiedAt`, `verifiedDigest`, and `claims` of its `MANIFEST.json`. Evidence: `scripts/docs-manifest.mjs:120-141`, `scripts/docs-manifest.mjs:205-312`, `scripts/docs-manifest.mjs:715-720`, and `scripts/docs-manifest.mjs:752-764`.
+A domain `sources` entry is an include glob, an exclusion `!<glob>`, or a path-only entry `paths:<prefix>@<depth>` with a depth from 1 to 32. An exclusion removes matched files from the includes. A path-only entry names the directory and file names within the depth and reads no bytes. Each entry that selects nothing is a structural error, `<id> source pattern '<entry>' matches no repository files`, that blocks `check`, `sync`, and `plan`. A malformed `paths:` entry is a structural error that names the entry. `plan` adds `exclusions` and `excludedSources`, or `pathSources`, only to a domain that declares those forms. Evidence: `scripts/docs-manifest.mjs:171-205` and `scripts/docs-manifest.mjs:360-380`.
 
 ## Record operations
 

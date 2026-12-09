@@ -570,7 +570,7 @@ try {
 
   // ================================================================================
   // 1f. integrate-branch.mjs — pure, git-free exports only (parseWorkflowJobSteps,
-  // classifyStep, selectSteps, pluginNeedsBump, integrationLinks). Everything else in that script shells out
+  // classifyStep, selectSteps, pluginNeedsBump, integrationLinks, atlasJudgment). Everything else in that script shells out
   // to git and to the real gate/build scripts, which is what its --dry-run smoke run
   // (invoked directly, not through this eval) exercises instead.
   // ================================================================================
@@ -773,6 +773,16 @@ try {
       ]));
     check('integrate-branch: integrationLinks is empty with nothing touched or stale',
       mod.integrationLinks({ touched: [], stale: [], exists: () => true }).length === 0);
+
+    // atlasJudgment: one item per STALE section that sends the helper to the prose file. Stamps and
+    // manifest syncs are retired, so no item may name either.
+    const report = '  ok  FRESH  hooks  (baseline abc1234; 2 citation(s); scope: hooks)\n  !!  STALE  host-render  - 1 citation(s) drifted or gone since the prose was last changed\n';
+    const judged = mod.atlasJudgment(report);
+    check('integrate-branch: atlasJudgment lists only the STALE section', JSON.stringify(judged.stale) === '["host-render"]' && judged.judgmentItems.length === 1, JSON.stringify(judged));
+    check('integrate-branch: a STALE judgment item names the prose file and no stamp or sync',
+      judged.judgmentItems[0].includes('code-ops-docs/98 System/Atlas/sections/host-render.md') && /re-read/.test(judged.judgmentItems[0])
+        && !/stamp|sync/i.test(judged.judgmentItems[0]), judged.judgmentItems[0]);
+    check('integrate-branch: an all-FRESH report yields no judgment item', mod.atlasJudgment('  ok  FRESH  hooks  (baseline abc1234)\n').judgmentItems.length === 0);
 
     // --changelog: the entry replaces the bump script's stub before regeneration. An empty entry,
     // one that still carries **TODO**, and a changelog with no stub (a re-run) are the three edges.
