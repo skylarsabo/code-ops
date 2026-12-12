@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.100.0
+## 2.101.0
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
 - State that one final review unit covering every work unit meets the run-contract review rule, and that a refutation panel is for critical, high, or fix-driving findings. The validator already accepted this shape; only the prose said one review per unit.
 - The dispatch guard advises, without denying, when an `implementer` execution brief has no `Anchors:` block, and names the `co brief --anchors` command. `Anchors: none (<reason>)` silences it.
@@ -131,6 +131,8 @@ Transcript recall: `co recall` and the `transcript_recall` MCP tool find and ope
 - Plugin version conflicts in `plugin.json` and the marketplace file now resolve through the derived merge driver.
 - `context-index-lib.mjs` exports `receiptSha256`, the receipt digest that `judgment-evals.mjs`, `local-review-gate.mjs` and `runtime-lib.mjs` each defined. `runtime-lib.mjs` re-exports it for its callers. The digest bytes are unchanged.
 - The rendered agent files for the second host no longer open with a doubled blank line, because the renderer trims the leading blank line of each agent body.
+- Record up to eight finished reports with `co run ledger collect`. The command checks the entire selection before writing and keeps one journal entry per worker. Grading and acceptance remain separate.
+- Reject bound reports that point to the ledger or journal. Preserve trailing spaces and Windows line endings when updating a row.
 - `subagentFilesFor` in `transcript-lib.mjs` also reads the agents a Workflow run writes under `subagents/workflows/<run>/`, one level deep. So `cost-split`, the context audit and the session receipt now count Workflow agents. A Workflow agent groups by the `agentType` in its sibling meta file, or `unknown` when that file is missing. On the local corpus this added about 1,049 transcripts that were skipped before.
 - `cost-split` counts each message id once across every file it reads. Before, a forked or resumed session counted about 1.3 percent of messages twice. This rule covers usage, Haiku tier pricing and advisor tokens. A line with no message id still counts per line.
 - The cost-split eval adds a nested Workflow tree and a forked pair that shares ids, each with a mutant. The context-audit eval asserts the nested file list.

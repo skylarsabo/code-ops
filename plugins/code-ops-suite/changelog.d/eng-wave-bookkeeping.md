@@ -1,0 +1,2 @@
+- Record up to eight finished reports with `co run ledger collect`. The command checks the entire selection before writing and keeps one journal entry per worker. Grading and acceptance remain separate.
+- Reject bound reports that point to the ledger or journal. Preserve trailing spaces and Windows line endings when updating a row.

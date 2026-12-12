@@ -25,7 +25,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, linkSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,124 @@ const run = (args, cwd = undefined) => {
     return { status: e.status ?? 1, stdout: e.stdout || '', stderr: e.stderr || '' };
   }
 };
+
+function checkCollect(dir, writeContract) {
+  const ledger = join(dir, 'COLLECT.md');
+  const journal = `${ledger}.journal.jsonl`;
+  const units = Array.from({ length: 9 }, (_, index) => ({
+    id: `D-00${index + 1}`, role: 'explorer', model: 'claude-sonnet-5',
+    brief: `map lane ${index + 1}`, artifact: `lane-${index + 1}.md`,
+  }));
+  const first = units[0];
+  const report = join(dir, first.artifact);
+  const contract = writeContract('collect.json', { units: [{ ...first, reportSections: ['Evidence'] }, ...units.slice(1)] });
+  for (const { id, role, model, brief, artifact } of units) {
+    const added = run(['add', '--ledger', ledger, '--contract', contract, '--unit', id, '--role', role,
+      '--model', model, '--brief', brief, '--artifact', artifact, '--actor-id', `agent-${id}`], dir);
+    check(`collect seeds ${id}`, added.status === 0, added.stderr);
+    if (id !== first.id) writeFileSync(join(dir, artifact), `Findings for ${id}\n`);
+  }
+
+  // Put the retry last so its failures exercise preflight after seven valid reports.
+  const ids = units.map(({ id }) => id);
+  const selected = ids.slice(0, 8).reverse();
+  const collect = ['collect', '--ledger', ledger, '--contract', contract, '--ids'];
+  const read = (path) => readFileSync(path, 'utf8');
+  const readHistory = () => existsSync(journal) ? read(journal) : null;
+  const refuse = (label, selection = selected.join(','), ...extra) => {
+    const before = read(ledger);
+    const history = readHistory();
+    const result = run([...collect, selection, ...extra], dir);
+    check(`collect refuses ${label} without writes`, [1, 2].includes(result.status) && /^x /m.test(result.stderr)
+      && read(ledger) === before && readHistory() === history, result.stderr);
+  };
+  refuse('missing final report');
+  const stale = '## Evidence\nInitial result.\n## Limits\nOne file.\n';
+  writeFileSync(report, stale);
+  const update = ['update', '--ledger', ledger, '--id', first.id, '--status'];
+  const failed = run([...update, 'failed'], dir);
+  check('collect seeds a failed attempt', failed.status === 0, failed.stderr);
+  refuse('failed attempt');
+  const retry = run([...update, 'redispatched', '--actor-id', 'replacement'], dir);
+  check('collect seeds a replacement actor', retry.status === 0, retry.stderr);
+  refuse('unchanged retry evidence');
+  const revised = [{ ...first, reportSections: ['Limits'] }, ...units.slice(1)];
+  writeContract('collect.json', { units: revised });
+  writeFileSync(report, '## Limits\nOne file.\n');
+  refuse('missing dispatch section');
+  writeFileSync(report, '## Evidence\nFresh result.\n');
+  refuse('missing current contract section');
+  rmSync(report);
+  linkSync(join(dir, units[1].artifact), report);
+  writeFileSync(report, stale.replace('Initial', 'Shared'));
+  refuse('two reports sharing one file');
+  rmSync(report);
+  writeFileSync(report, stale.replace('Initial', 'Fresh'));
+
+  for (const invalid of ['D-001,', 'D-001,D-001', 'D-001,D-2', 'D-001,D-099', ids.join(',')]) {
+    refuse(invalid, invalid);
+  }
+  for (const flag of ['--actor-id', '--status', '--report', '--sections', '--ids']) {
+    refuse(`caller override ${flag}`, 'D-002', flag, 'D-001');
+  }
+  const other = mkdtempSync(join(dir, 'wrong-'));
+  writeFileSync(join(other, units[1].artifact), read(join(dir, units[1].artifact)));
+  refuse('different root', 'D-002', '--root', other);
+  for (const [label, overrides] of [
+    ['older contract', { version: 3 }], ['another run', { runId: 'another-run' }],
+    ['changed brief', { units: [{ ...revised[0], brief: 'changed' }, ...units.slice(1)] }],
+    ['invalid current sections', { units: [{ ...first, reportSections: null }, ...units.slice(1)] }],
+  ]) {
+    writeContract('collect.json', { units: revised, ...overrides });
+    refuse(label);
+  }
+  writeContract('collect.json', { units: revised });
+  const before = read(ledger).replaceAll('|\n', '|  \r\n');
+  const history = read(journal);
+  const second = join(dir, units[1].artifact);
+  const saved = read(second);
+  rmSync(second);
+  for (const output of [ledger, journal]) {
+    linkSync(output, second);
+    refuse('report aliases ' + output, 'D-002');
+    rmSync(second);
+  }
+  writeFileSync(second, saved);
+  writeFileSync(ledger, before.replace('| redispatched |', '| failed |'));
+  refuse('unselected ledger status differs from journal', 'D-002');
+  writeFileSync(ledger, before.replace('D-003', 'D-002'));
+  refuse('duplicate ledger id', 'D-002');
+  writeFileSync(ledger, before.replace(first.artifact, units[1].artifact));
+  refuse('edited artifact');
+  writeFileSync(ledger, before);
+  writeFileSync(journal, history.replace('"replacement"', '"agent-D-002"'));
+  refuse('replacement actor already assigned to another unit');
+  writeFileSync(journal, history + 'invalid-journal-sentinel\n');
+  refuse('broken journal');
+  const invalid = run([...collect, 'D-002'], dir);
+  check('collect omits malformed journal contents', invalid.status === 1
+    && !/invalid-journal-sentinel/.test(invalid.stderr + invalid.stdout), invalid.stderr);
+  rmSync(journal);
+  refuse('missing journal');
+  writeFileSync(journal, history);
+
+  // Exact parity includes the untouched ninth unit and the active actor, attempt and report digest.
+  const single = join(dir, 'SINGLE.md');
+  writeFileSync(single, before);
+  writeFileSync(`${single}.journal.jsonl`, history);
+  for (const id of selected) {
+    const result = run(['update', '--ledger', single, '--id', id, '--status', 'reported'], dir);
+    check(`reference update reports ${id}`, result.status === 0, result.stderr);
+  }
+  const batch = run([...collect, selected.join(','), '--root', dir]);
+  check('collect matches eight ordered updates exactly', batch.status === 0 && read(ledger) === read(single)
+    && read(ledger).includes('| reported |  \r\n') && read(journal) === read(`${single}.journal.jsonl`), batch.stderr);
+  refuse('terminal final row', 'D-009,D-001');
+  const last = run([...collect, 'D-009'], dir);
+  const strict = run(['check', '--ledger', ledger, '--strict'], dir);
+  check('collect accepts a single id and leaves a strict ledger', last.status === 0 && strict.status === 0,
+    last.stderr + strict.stderr + strict.stdout);
+}
 
 const cleanupDirs = [];
 try {
@@ -396,6 +514,7 @@ try {
     return p;
   };
   const contractPath = writeContract('contract.json');
+  checkCollect(dir, writeContract);
 
   // z1. dispatching D-002 before D-001 keys the row D-002 — the id comes from the contract unit,
   // never the ledger's own nextId sequence.

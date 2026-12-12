@@ -116,7 +116,7 @@ reconciliation. The graph enforces family diversity and realistic chain closure,
 shared locations and traces them to terminal impact or an open chain. Evidence:
 `scripts/attack-chain-graph.mjs`.
 
-The dispatch ledger records planned work and state transitions. A failed dispatch can move only to `redispatched`. A reported dispatch is terminal. Evidence: `scripts/dispatch-ledger.mjs:323-326`.
+The dispatch ledger records planned work and state transitions. A failed dispatch can move only to `redispatched`. A reported dispatch is terminal. The writer checks both transitions against the shared grammar (`scripts/dispatch-ledger.mjs:624`, `scripts/ledger-grammar.mjs:77-81`).
 
 ## Context compiler
 
