@@ -191,8 +191,9 @@ For a resumable run, place positive `input`, `output`, and `reasoning` caps in e
 ## 4 · Measured cost: session receipts and the four context mechanisms
 
 For a checkpointed Codex run, use `node scripts/co.mjs run cost --root . --runs "<run-folder>" --json "<output>"`.
-Read the measured and expected worker counts before interpreting `observedPerVerifiedRun`.
-The local worker subtotal excludes the lead. Keep cache reads, cache writes and uncached input separate.
+Check the lead status and measured and expected worker counts. Use `outcomes.delivery.tokensPerVerifiedRun`
+for combined usage within the run boundaries. `observedPerVerifiedRun` can cover only part of a task.
+Keep cache reads, cache writes and uncached input separate.
 The [accounting contract](../../35%20Contracts%20and%20Data/CONTRACTS.md#local-worker-accounting)
 defines matching, opt-out, conflict handling and legacy recovery.
 

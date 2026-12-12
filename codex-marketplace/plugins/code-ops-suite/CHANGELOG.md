@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.98.0
+## 2.99.0
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
 - State that one final review unit covering every work unit meets the run-contract review rule, and that a refutation panel is for critical, high, or fix-driving findings. The validator already accepted this shape; only the prose said one review per unit.
 - The dispatch guard advises, without denying, when an `implementer` execution brief has no `Anchors:` block, and names the `co brief --anchors` command. `Anchors: none (<reason>)` silences it.
@@ -34,6 +34,9 @@ the source plugin manifest and matching marketplace entries.
 - The compact snapshot infers a run folder for a session no `SESSION.json` names, from the session's time window. Everything read from it is labelled `inferred, unverified`, its grants are never rendered as authority, and the file goes to the home directory. `CODE_OPS_SNAPSHOT_RUN_FALLBACK=off` disables the guess.
 - The compact card adds one gap line on the `compact` source when the run folder is inferred or unresolved, telling the lead to tag `Grant:`, `Decision:`, and `Next:` lines in `RUN_LOG.md`.
 - CONTRACTS.md and INFRASTRUCTURE.md document the new hook, the seven new switches, and the guard and snapshot changes.
+- Measure lead responses within the local checkpoint interval and report separate lead and worker totals, elapsed time and tokens per verified run. Keep incomplete results unknown and exclude overlapping responses.
+- Include measured worker duration in cost exports and document how to compare delivery cost at matched quality.
+- Ask implementers to batch related reads while preserving reproduction, failure handling and verification.
 - The dispatch guard holds every Agent or Task call to an `effort` of low, medium, or high. The check ran only inside the routing review, so an agent whose brief lists no Tier, such as mech, probe, or explorer, accepted `max` or `xhigh`. The dispatch-guard eval adds max on explorer, xhigh on probe, a miscased High on mech, and a silent medium.
 - The `explorer` agent declares `effort: medium`, the Haiku 5.5 default, and lint check 30 now requires an `effort:` on every agent, the light rung included. Haiku 5.5 takes an effort setting, so an omitted value inherited the session dial. The lint eval adds a Haiku agent with no effort.
 The handoff draft now lists the open rows of PLAN.md, or warns when it cannot read a source. The init step records the host session id from CLAUDE_CODE_HOST_SESSION_ID.

@@ -179,6 +179,9 @@ function compilePrepared(root, inputs, view, request, facts) {
     `Anchors: ${anchors}`,
     `Worker context: ${JSON.stringify(view.ref.path)} (SHA-256 ${view.ref.sha256}). Use the canonical bundle or targeted reads for adjacent definitions.`,
     'If output is clipped or a claim lacks evidence, make one narrower source check within budget. Verify the actual call or return value. Mark unresolved claims unknown.',
+    ...(unit.mode === 'write' && unit.role === 'code-ops-suite:implementer'
+      ? ['Batch related reads. For fixes, reproduce the failure before editing source. Combine safe checks, stop the chain on failure and inspect errors. Keep success output short.']
+      : []),
     `Rules: ${boundaries} Read and follow ${contract.runtime.stablePrefix.join(', ')}.`,
     ...contract.nonGoals.map((rule) => `- ${oneLine(rule)}`),
     'Criterion checks:',

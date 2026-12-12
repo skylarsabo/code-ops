@@ -32,7 +32,7 @@ import { modelClassOf, MODEL_CLASS_ORDER } from './model-tiers.mjs';
 import { LEDGER_ROW_RE, LEDGER_STATUSES } from './ledger-grammar.mjs';
 import { replayRuntimeReceipts, runtimeUsage, verifyRuntimeResult, verifyLinkedObservation } from './runtime-lib.mjs';
 import { sha256, checkedPath } from './context-index-lib.mjs';
-import { readWorkerMeters, workerObservations } from './worker-usage.mjs';
+import { readHostMeters, meterClaims, hostObservations } from './worker-usage.mjs';
 
 // Grammar (a) comes from scripts/ledger-grammar.mjs, shared with the writer
 // (dispatch-ledger.mjs) and the post-run scorer (calibration-metrics.mjs).
@@ -373,16 +373,16 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
   const aggregate = new Map();
   let linkedObservations = 0; let legacyObservations = 0; let duplicateImports = 0;
   let unattributedObservations = 0;
-  const grouped = { linked: new Map(), legacy: new Map(), workers: new Map() };
-  let workerAttempts = 0, measuredWorkers = 0;
+  const grouped = { linked: new Map(), legacy: new Map(), workers: new Map(), lead: new Map() };
+  let workerAttempts = 0, measuredWorkers = 0, measuredLeads = 0;
   const meters = new Map();
   const claimedRecords = new Set();
   const collidingRuns = new Set();
   // deferred(loaded-run-set, an explicitly authorized external reconciliation): no global usage registry.
   for (const run of allRuns) {
-    const rows = readWorkerMeters(resolve(flags['--root']), run, flags['--codex-thread']);
+    const rows = readHostMeters(resolve(flags['--root']), run, flags['--codex-thread']);
     if (rows) meters.set(run, rows);
-    const identities = (rows ?? []).flatMap(row => row.status === 'observed' ? [row.threadHash, ...row.responseHashes] : []);
+    const identities = rows ? meterClaims(rows) : [];
     for (const id of [...run.coverageRecordIds, ...identities]) {
       if (claimedRecords.has(id)) collidingRuns.add(id);
       claimedRecords.add(id);
@@ -413,14 +413,15 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
     // Manual observations may include a worker or the entire task. Without a
     // common identifier they cannot be added safely to a host-derived meter.
     const automatic = meters.has(run) && !declared.some(item => item.observability === 'observed')
-      ? workerObservations(meters.get(run), collidingRuns) : null;
+      ? hostObservations(meters.get(run), collidingRuns) : null;
+    const { workers = [], lead = [] } = automatic ?? {};
     if (automatic) {
-      outcome.workers = automatic.workers;
-      workerAttempts += automatic.workers.expected;
-      measuredWorkers += automatic.workers.measured;
+      Object.assign(outcome, automatic.report);
+      workerAttempts += automatic.report.workers.expected;
+      measuredWorkers += workers.length;
+      measuredLeads += lead.length;
     }
-    const workers = automatic?.observations ?? [];
-    const observations = [...declared, ...workers];
+    const observations = [...declared, ...workers, ...lead];
     outcome.attempts = attemptRows(linked);
     outcome.unlinked = legacy.length;
     if (observations.some((item) => item.observability === 'observed')) outcome.coverage = 'observed-subset';
@@ -432,7 +433,7 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
     unattributedObservations += observations.filter((item) => item.observability === 'observed' && !item.model).length;
     const byModel = runtimeUsage({ observations });
     if (!byModel.size) continue;
-    for (const [kind, group] of Object.entries({ linked, legacy, workers })) {
+    for (const [kind, group] of Object.entries({ linked, legacy, workers, lead })) {
       for (const [model, usage] of runtimeUsage({ observations: group })) {
         if (!grouped[kind].has(model)) grouped[kind].set(model, { observations: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, unknown: new Set() });
         const total = grouped[kind].get(model); total.observations += usage.observations;
@@ -452,23 +453,39 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
   // Include model-less usage in the overall quantities. Never price it as an attributed call.
   const observed = runtimeUsage({ observations: measured }, 'observability').get('observed');
   const verifiedRuns = outcomes.filter(row => row.state === 'verified').length;
+  // Only combine like-for-like windows. The lead's last reply and time outside
+  // the receipt boundaries remain outside this estimate.
+  const windows = outcomes.filter(row => Number.isSafeInteger(row.delivery?.tokens));
+  const sum = windows.reduce((total, row) => total + row.delivery.tokens, 0);
+  const covered = windows.length === outcomes.length && windows.length > 0 && Number.isSafeInteger(sum);
+  const delivery = { scope: 'runtime-init-to-checkpoint', measuredRuns: windows.length, expectedRuns: outcomes.length,
+    tokens: covered ? sum : 'UNKNOWN', tokensPerVerifiedRun: covered && verifiedRuns ? sum / verifiedRuns : 'UNKNOWN' };
   // Charge unsuccessful work to the same cohort. A missing attempt makes the
   // rate unknowable, even when the visible subtotal happened to be small.
   const comparableCoverage = verifiedRuns > 0 && workerAttempts === measuredWorkers
+    && (!measuredLeads || covered)
     && outcomes.every(row => row.coverage === 'observed-subset');
   const observedPerVerifiedRun = Object.fromEntries(TOKEN_FIELDS.map(key => [key,
     comparableCoverage && observed && !observed.unknown.has(key) ? observed[key] / verifiedRuns : 'UNKNOWN']));
-  machine.outcomes = { runs: outcomes, verifiedRuns, observed: tokenTotals(observed),
+  machine.outcomes = { runs: outcomes, delivery, verifiedRuns, observed: tokenTotals(observed),
     observedPerVerifiedRun, completeTaskCoverage: 'UNKNOWN' };
   const modelUsage = usageRows(aggregate);
   machine.actualUsage = { runsWithUsage, comparableRuns: usable.length, models: modelUsage, linkedObservations, legacyObservations, duplicateImports,
     unattributedObservations, groups: Object.fromEntries(Object.entries(grouped).map(([kind, models]) => [kind, usageRows(models)])),
     completeTaskCoverage: 'UNKNOWN', crossRunCoverageConflicts: collidingRuns.size, crossRunScope: 'loaded-run-set',
-    evidence: measuredWorkers ? 'observations-and-local-worker-meters' : 'declared-observations' };
+    evidence: measuredLeads ? 'observations-and-local-host-meters' : measuredWorkers ? 'observations-and-local-worker-meters' : 'declared-observations' };
   if (collidingRuns.size) machine.caveats.push('linked usage record coverage overlaps across loaded runs; affected usage excluded');
   p();
   p(`  verified result checkpoints: ${machine.outcomes.verifiedRuns}/${outcomes.length} comparable run(s). Outcome totals include observed unfinished work. Full task coverage is unknown.`);
-  if (workerAttempts) p(`  local Codex worker attempts measured: ${measuredWorkers}/${workerAttempts}. Lead usage is outside this meter.`);
+  if (workerAttempts) p(`  local Codex worker attempts measured: ${measuredWorkers}/${workerAttempts}.`);
+  if (outcomes.some(row => row.lead)) {
+    p(`  local Codex lead windows measured: ${measuredLeads}/${outcomes.length}.`);
+    if (outcomes.length === 1) {
+      const { leadTokens, workerTokens, elapsedMs } = outcomes[0].delivery;
+      p(`  checkpoint window: lead ${leadTokens} tokens, workers ${workerTokens} tokens, elapsed ${elapsedMs} ms`);
+    }
+    p(`  lead and worker tokens per verified run (init to checkpoint): ${delivery.tokensPerVerifiedRun}`);
+  }
   if (verifiedRuns) p(`  observed uncached input per verified run: ${observedPerVerifiedRun.input}`);
   p(`  observed token usage: ${runsWithUsage}/${usable.length} comparable run(s) carry attributable usage`);
   for (const [model, usage] of Object.entries(modelUsage)) {
@@ -483,6 +500,7 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
     const componentsByModel = {};
     let total = 0;
     const runCoverage = runsWithUsage === usable.length && usable.length > 0
+      && (!measuredLeads || outcomes.every(row => row.state !== 'verified' || Number.isSafeInteger(row.delivery?.tokens)))
       && outcomes.every(row => row.state !== 'verified' || !row.workers || row.workers.measured === row.workers.expected);
     let complete = runCoverage && unattributedObservations === 0;
     for (const [model, usage] of Object.entries(modelUsage)) {
@@ -502,7 +520,7 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
     machine.actualCost = {
       currency: prices.currency,
       effectiveAt: prices.effectiveAt,
-      scope: measuredWorkers ? 'attributed-observations-and-workers-only' : 'attributed-runtime-observations-only',
+      scope: measuredLeads ? 'attributed-observations-and-host-windows' : measuredWorkers ? 'attributed-observations-and-workers-only' : 'attributed-runtime-observations-only',
       completeTaskCost: 'UNKNOWN',
       comparableRunCoverageComplete: runCoverage,
       observedPerVerifiedRun: pricedCohort ? Number((cohort / verifiedRuns).toFixed(6)) : 'UNKNOWN',

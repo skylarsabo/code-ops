@@ -39,6 +39,7 @@ import { sha256 } from '../../scripts/context-index-lib.mjs';
 import { tally, trimmed } from '../harness.mjs';
 import { checkWorkerOutcomes } from './worker-outcomes.mjs';
 import './codex-usage.mjs';
+import './delivery-tests.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');

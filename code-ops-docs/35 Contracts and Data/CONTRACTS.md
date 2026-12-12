@@ -1,7 +1,7 @@
 ---
 type: reference
 status: current
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # Contracts
@@ -224,7 +224,7 @@ Report the verified completion rate separately and avoid projecting a bill from 
 
 ### Local worker accounting
 
-With `--root`, version 4 Codex runs can recover usage at report time from local worker rollouts.
+With `--root`, version 4 Codex runs can recover usage from local lead and worker rollouts.
 The reader checks the bound host capabilities, checkpoint ledger and journal before matching any worker.
 It matches the checkout, full parent thread, exact dispatch actor and worker start within the run window.
 New Codex runs preserve a matching full parent in the ignored session record when given a short label.
@@ -236,16 +236,34 @@ The ordinary cost report includes the runs path. Session records retain identifi
 
 `outcomes.runs[].workers` shows expected and measured attempts, including failures and retries.
 Each measured attempt carries the observed model, effort, response count and separate token categories.
+The optional `elapsedMs` measures worker creation through completion when both timestamps are available.
 Conflicting records, ambiguous matches and incomplete workers cannot contribute usage. The reader counts
-identical response IDs once. A cumulative snapshot can substitute for missing response records only
-when there are no response records. A run with declared observations keeps that source exclusively.
+identical response IDs once. A worker snapshot can substitute for missing response records only
+when the worker has no response records. A run with declared observations keeps that source exclusively.
 The lookup writes no transcript or runtime receipt. Its result can change when local logs expire.
+
+`outcomes.runs[].lead` includes only responses recorded after runtime initialization and through the
+latest checkpoint, inclusive at the end. Parent counters check the deltas. They never supply a missing
+response. A resumed session may predate the run. The reader matches one exact filename suffix and
+header under dated directories, checking at most 65,536 entries and reading at most 64 MiB for the lead.
+Two windows may share a parent. A response claimed twice within the loaded set counts toward neither.
+An explicit checkout mismatch on a selected turn invalidates the meter. The reader checks new-turn
+totals, rejects usage after worker completion and treats a snapshot above a known cumulative total
+as a gap. A lagging snapshot adds no usage.
+
+Each run's `delivery.leadTokens` and `delivery.workerTokens` add input, cache reads, cache writes and
+output for each role. `delivery.tokens` combines them only for a bounded window. Reasoning is already
+in output. `delivery.elapsedMs` measures the checkpoint interval,
+including parallel work and waiting. `outcomes.delivery.tokensPerVerifiedRun` divides the total across
+all measured runs, including unsuccessful work, by verified completions. It stays `UNKNOWN` when a run
+has missing or conflicting evidence, an unbounded attempt or incomplete token categories, or there are
+no verified completions. Work outside these boundaries, including any later reply, remains unmeasured.
 
 `outcomes.observedPerVerifiedRun` divides all observed work in the selected cohort by verified completions.
 Missing worker attempts, missing runs or zero verified completions leave the rate unknown.
-The worker meter excludes lead usage. With a dated rate table, `actualCost.observedPerVerifiedRun` prices
+The observed subtotal can include a worker-only cohort. With a dated rate table, `actualCost.observedPerVerifiedRun` prices
 the same cohort, including failed attempts. Missing model attribution or prices leave the amount unknown.
-Bound the search to 31 UTC dates, plus adjacent folders for timezone differences. The reader accepts
+Worker lookup spans up to 31 UTC dates plus adjacent folders for timezone differences. The reader accepts
 one complete worker turn per attempt. It caps a scan at 4,096 entries and 256 MiB, with 64 MiB per worker.
 
 The cost estimator preserves numeric per-model subtotals and the existing attributed total.
