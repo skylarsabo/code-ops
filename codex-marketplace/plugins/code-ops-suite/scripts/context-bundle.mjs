@@ -30,7 +30,7 @@ function die(message, code = 1) { console.error(`x ${message}`); process.exit(co
 function usage() {
   die('usage: context-bundle.mjs build --root <repo> --contract <file> --unit <D-NNN> --cache <dir> --out <file> [--previous <receipt> --delta <file>]\n'
     + '       context-bundle.mjs verify --root <repo> --contract <file> --unit <D-NNN> --bundle <file>\n'
-    + '       context-bundle.mjs view --root <repo> --contract <file> --unit <D-NNN> --bundle <file> --out <file> --max-bytes <integer> [--sections <rows,context>] [--require-sections <name,...>]', 2);
+    + '       context-bundle.mjs view --root <repo> --contract <file> --unit <D-NNN> --bundle <file> --out <file> --max-bytes <integer> [--sections <rows,context>] [--require-sections <name,...>] [--detail <full|concise>]', 2);
 }
 function flags(args, known) {
   const out = {};
@@ -145,6 +145,16 @@ function selectedViewSections(f, contract) {
   return { selected, required };
 }
 
+function viewRows({ scope, context }, concise) {
+  const files = new Map(context.files.map(({ path, ...metadata }) => {
+    if (concise && !scopeMatches(scope, path)) delete metadata.definitions;
+    return [path, metadata];
+  }));
+  // Each indexed path occurs once, with its import edges even when its symbols are omitted.
+  const paths = [...new Set([...files.keys(), ...Object.keys(context.importGraph)])].sort();
+  return paths.map((path) => [path, files.get(path) ?? null, context.importGraph[path] ?? null]);
+}
+
 const command = process.argv[2];
 if (command === 'build') {
   const f = flags(process.argv.slice(3), new Set(['--root', '--contract', '--unit', '--cache', '--out', '--previous', '--delta']));
@@ -231,36 +241,39 @@ if (command === 'build') {
     console.log(`ok context bundle ${unit.id} ${bundle.bundleId}`);
   } catch (error) { die(error.message); }
 } else if (command === 'verify' || command === 'view') {
-  const f = flags(process.argv.slice(3), new Set(['--root', '--contract', '--unit', '--bundle', ...(command === 'view' ? ['--out', '--max-bytes', '--sections', '--require-sections'] : [])]));
+  const f = flags(process.argv.slice(3), new Set(['--root', '--contract', '--unit', '--bundle', ...(command === 'view' ? ['--out', '--max-bytes', '--sections', '--require-sections', '--detail'] : [])]));
   if (!f['--root'] || !f['--contract'] || !f['--unit'] || !f['--bundle']) usage();
   if (command === 'view' && (!f['--out'] || !/^[1-9][0-9]*$/.test(f['--max-bytes'] || '') || !Number.isSafeInteger(Number(f['--max-bytes'])))) usage();
+  const detail = f['--detail'] ?? 'full';
+  if (!['full', 'concise'].includes(detail)) die('--detail must be full or concise', 2);
   try {
     const root = resolve(f['--root']);
-    const { contract, receipt } = loadBinding(root, resolve(f['--contract']), f['--unit']);
+    const contractPath = resolve(f['--contract']);
+    const { contract, unit, receipt, receiptPath } = loadBinding(root, contractPath, f['--unit']);
     const bundlePath = resolve(f['--bundle']);
     if (!existsSync(bundlePath)) throw new Error('context bundle is missing');
-    const bundle = readJson(bundlePath);
+    const bundleBytes = readFileSync(bundlePath);
+    const bundle = JSON.parse(bundleBytes.toString('utf8'));
     if (bundle.version !== 1 || bundle.status !== 'READY') throw new Error('context bundle is not READY');
-    if (bundle.runId !== contract.runId || bundle.contractRevision !== contract.revision || bundle.unitId !== f['--unit'] || bundle.snapshotId !== receipt.snapshotId) throw new Error('context bundle binding does not match contract');
+    if (bundle.runId !== contract.runId || bundle.contractRevision !== contract.revision || bundle.unitId !== unit.id
+      || bundle.snapshotId !== receipt.snapshotId || digestJson(bundle.scope ?? null) !== digestJson(unit.scope)) throw new Error('context bundle binding does not match contract');
     if (bundle.compiler?.contextBundleSha256 !== COMPILER_SHA256) throw new Error('context bundle compiler drift; rebuild the bundle');
     if (!/^[0-9a-f]{64}$/.test(bundle.bundleId || '') || digestJson(normalizeBundle(bundle)) !== bundle.bundleId) throw new Error('context bundle digest is invalid');
-    if (Buffer.byteLength(readFileSync(bundlePath)) > contract.context.maxBundleBytes) throw new Error('context bundle exceeds maxBundleBytes');
+    if (bundleBytes.length > contract.context.maxBundleBytes) throw new Error('context bundle exceeds maxBundleBytes');
     if (command === 'view') {
       const { selected, required } = selectedViewSections(f, contract);
       const out = resolve(f['--out']);
-      if ([bundlePath, resolve(f['--contract']), resolve(dirname(resolve(f['--contract'])), contract.context.snapshot)]
+      if ([bundlePath, contractPath, receiptPath]
         .some((input) => samePathTarget(out, input))) throw new Error('worker view must not overwrite its binding inputs');
-      // Each indexed path occurs once; columns preserve all file metadata and graph edges.
-      const files = new Map(bundle.context.files.map(({ path, ...metadata }) => [path, metadata]));
-      const paths = [...new Set([...files.keys(), ...Object.keys(bundle.context.importGraph)])].sort();
       const { files: ignoredFiles, importGraph: ignoredGraph, ...context } = bundle.context;
       const view = {
         version: 1, format: 'worker-context-view',
-        canonical: { path: bundlePath, sha256: sha256(readFileSync(bundlePath)), bundleId: bundle.bundleId },
+        canonical: { path: bundlePath, sha256: sha256(bundleBytes), bundleId: bundle.bundleId },
         binding: { runId: bundle.runId, contractRevision: bundle.contractRevision, unitId: bundle.unitId, snapshotId: bundle.snapshotId, compiler: bundle.compiler },
         scope: bundle.scope, completeness: bundle.completeness,
-        ...(selected.includes('rows') ? { columns: ['path', 'fileMetadata', 'importEdges'], rows: paths.map((path) => [path, files.get(path) ?? null, bundle.context.importGraph[path] ?? null]) } : {}),
+        ...(selected.includes('rows') ? { columns: ['path', 'fileMetadata', 'importEdges'], rows: viewRows(bundle, detail === 'concise') } : {}),
         ...(selected.includes('context') ? { context } : {}),
+        ...(detail === 'concise' ? { detail, omittedDetails: selected.includes('rows') ? ['adjacent file definitions'] : [] } : {}),
         ...((f['--sections'] || f['--require-sections'] || contract.context.requiredViewSections) ? { selectedSections: selected, requiredSections: [...new Set([...REQUIRED_VIEW_SECTIONS, ...required])], omittedSections: [...OPTIONAL_VIEW_SECTIONS].filter((section) => !selected.includes(section)) } : {}),
       };
       const rendered = `${JSON.stringify(view)}\n`;

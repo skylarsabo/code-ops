@@ -11,6 +11,8 @@
 //                             `--provider ctags|codegraph|none` (default none) adds an
 //                             optional fidelity provider
 //   status                    index age, size, and the files changed since it was built
+//                             `--page-size` limits the list, `--cursor` continues a page,
+//                             and `--full` requests the whole list with counts
 //   find <symbol>             definitions named <symbol> (`--fuzzy` for substring matches)
 //   callers <symbol>          call sites that resolve to <symbol>, with the enclosing definition
 //   callees <symbol>          calls inside <symbol>'s body and where each resolves
@@ -20,8 +22,8 @@
 //                             --budget bytes (default 4000); `--with-source` appends the bodies
 //                             of the top definitions until the budget is spent
 //
-// <symbol> is a name, or `path:name` to pin one definition. Every command auto-refreshes the
-// index when it is missing. `refresh` is for keeping it current after edits, and the
+// <symbol> is a name, or `path:name` to pin one definition. Lookups build an absent index.
+// `refresh` keeps it current after edits, and the
 // PostToolUse hook `index-refresh.mjs` calls it on every Edit and Write. That hook is on by
 // default and does nothing when `CODE_OPS_INDEX` is `off`, `0`, or `false`.
 //
@@ -53,9 +55,11 @@ import { extname, join, relative, resolve } from 'node:path';
 import { sha256 } from './cli-lib.mjs';
 import { calls, definitions, imports, isCodeExt } from './symbol-lib.mjs';
 
-const USAGE = 'usage: context-query.mjs <refresh|status|find|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]';
+const USAGE = 'usage: context-query.mjs <refresh|status|find|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
+  + '       status: [--page-size <1..100>] [--cursor <token>] | [--full]';
 const INDEX_VERSION = 1;
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_STATUS_PAGE_SIZE = 100;
 const PROVIDERS = ['ctags', 'codegraph', 'none'];
 
 const argv = process.argv.slice(2);
@@ -74,11 +78,17 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--no-stale-check') o.staleCheck = false;
   else if (a === '--depth') { o.depth = Number(value(a)); if (!Number.isInteger(o.depth) || o.depth < 1) die('--depth needs a positive integer'); }
   else if (a === '--budget') { o.budget = Number(value(a)); if (!Number.isInteger(o.budget) || o.budget < 200) die('--budget needs an integer of at least 200'); }
+  else if (a === '--page-size') o.pageSize = value(a);
+  else if (a === '--cursor') o.cursor = value(a);
+  else if (a === '--full') o.full = true;
   else if (a.startsWith('--')) die(`unknown flag: ${a}`);
   else positional.push(a);
 }
 const [command, ...args] = positional;
 if (!command) die('a command is required');
+if (command !== 'status' && (o.pageSize !== undefined || o.cursor !== undefined || o.full)) {
+  die('--page-size, --cursor, and --full apply to status only');
+}
 
 function die(msg) { console.error(`x ${msg}\n${USAGE}`); process.exit(2); }
 
@@ -139,11 +149,14 @@ function merge(defs, provided) {
   return defs.sort((a, b) => a.line - b.line);
 }
 
-function loadIndex() {
+function loadIndex(bind = false) {
   if (!existsSync(indexPath)) return null;
   try {
-    const idx = JSON.parse(readFileSync(indexPath, 'utf8'));
-    return idx.version === INDEX_VERSION && idx.root === root ? idx : null;
+    const stored = readFileSync(indexPath, 'utf8');
+    const idx = JSON.parse(stored);
+    if (idx.version !== INDEX_VERSION || idx.root !== root) return null;
+    if (bind) idx.fingerprint = sha256(stored);
+    return idx;
   } catch { return null; }
 }
 
@@ -345,16 +358,64 @@ function importersOf(idx, path, depth) {
 
 // ---------------------------------------------------------------- staleness
 
+function fileDigest(file) {
+  try { return sha256(readFileSync(join(root, file))); } catch { return null; }
+}
+
 function staleFiles(idx, files) {
   if (!o.staleCheck) return [];
   const out = [];
   for (const file of new Set(files)) {
     const entry = idx.files[file];
-    let buf = null;
-    try { buf = readFileSync(join(root, file)); } catch { out.push({ file, why: 'gone' }); continue; }
-    if (!entry || sha256(buf) !== entry.sha) out.push({ file, why: 'changed' });
+    const current = fileDigest(file);
+    if (current === null) out.push({ file, why: 'gone' });
+    else if (current !== entry?.sha) out.push({ file, why: 'changed' });
   }
   return out;
+}
+
+function statusStaleness(idx, paged) {
+  const stale = [];
+  const fingerprints = [];
+  if (o.staleCheck) {
+    const tracked = new Set(trackedCodeFiles(idx.excludes ?? []));
+    for (const file of [...new Set([...tracked, ...Object.keys(idx.files)])].sort()) {
+      const current = tracked.has(file) ? fileDigest(file) : null;
+      const entry = idx.files[file];
+      if (current === null) stale.push({ file, why: 'gone' });
+      else if (!entry) stale.push({ file, why: 'new' });
+      else if (current !== entry.sha) stale.push({ file, why: 'changed' });
+      if (paged) fingerprints.push([file, current]);
+    }
+  }
+  // Bind to the content scanned for status. A second edit can leave the same stale rows.
+  const snapshot = paged ? sha256(JSON.stringify([indexPath, idx.fingerprint, o.staleCheck, fingerprints])) : null;
+  return { stale, snapshot };
+}
+
+function statusPageOptions() {
+  if (o.full && (o.pageSize !== undefined || o.cursor !== undefined)) die('--full cannot be combined with --page-size or --cursor');
+  const cursor = o.cursor === undefined ? null : /^v1\.([1-9]\d{0,2})\.([1-9]\d{0,15})\.([0-9a-f]{64})$/.exec(o.cursor);
+  if (o.cursor !== undefined && !cursor) die('invalid status cursor');
+  const sizeText = o.pageSize ?? cursor?.[1];
+  const pageSize = sizeText === undefined ? null : Number(sizeText);
+  if (sizeText !== undefined && (!/^[1-9]\d{0,2}$/.test(sizeText) || pageSize > MAX_STATUS_PAGE_SIZE)) {
+    die(`--page-size needs an integer from 1 to ${MAX_STATUS_PAGE_SIZE}`);
+  }
+  if (cursor && Number(cursor[1]) !== pageSize) die('--page-size must match the status cursor');
+  const offset = cursor ? Number(cursor[2]) : 0;
+  if (!Number.isSafeInteger(offset) || (cursor && offset % pageSize !== 0)) die('invalid status cursor');
+  return { pageSize, offset, snapshot: cursor?.[3] };
+}
+
+function statusPage(stale, snapshot, page) {
+  const { pageSize, offset } = page;
+  if (page.snapshot !== undefined && page.snapshot !== snapshot) die('status snapshot changed; restart without a cursor');
+  if (offset > 0 && offset >= stale.length) die('invalid status cursor');
+  const rows = pageSize === null ? stale : stale.slice(offset, offset + pageSize);
+  const next = offset + rows.length;
+  const nextCursor = next < stale.length ? `v1.${pageSize}.${next}.${snapshot}` : null;
+  return { rows, pagination: { pageSize, offset, total: stale.length, omitted: stale.length - rows.length, nextCursor } };
 }
 
 const lineText = (file, line) => { try { return (readFileSync(join(root, file), 'utf8').split('\n')[line - 1] ?? '').trim().slice(0, 100); } catch { return ''; } };
@@ -386,17 +447,25 @@ switch (command) {
     break;
   }
   case 'status': {
-    const idx = loadIndex();
+    const page = statusPageOptions();
+    const idx = loadIndex(page.pageSize !== null);
+    if (!idx && page.snapshot !== undefined) die('status snapshot changed; restart without a cursor');
     if (!idx) { printer([`no index at ${indexPath}; run refresh`], { index: indexPath, built: false }); process.exit(1); }
-    const tracked = trackedCodeFiles(idx.excludes ?? []);
-    const stale = o.staleCheck ? staleFiles(idx, tracked).concat(tracked.filter((f) => !idx.files[f]).map((f) => ({ file: f, why: 'new' }))) : [];
-    const defs = Object.values(idx.files).reduce((n, e) => n + e.defs.length, 0);
-    const edges = Object.values(idx.files).reduce((n, e) => n + e.calls.length, 0);
+    const { stale, snapshot } = statusStaleness(idx, page.pageSize !== null);
+    const { rows, pagination } = statusPage(stale, snapshot, page);
+    const entries = Object.values(idx.files);
+    const defs = entries.reduce((n, e) => n + e.defs.length, 0);
+    const edges = entries.reduce((n, e) => n + e.calls.length, 0);
     const providers = idx.providers ?? providersIn(idx.files);
-    printer([`index ${indexPath}`, `built ${idx.builtAt} at ${idx.head.slice(0, 7)}: ${Object.keys(idx.files).length} files, ${defs} definitions, ${edges} call sites`,
+    const showPage = page.pageSize !== null || o.full;
+    const status = { index: indexPath, builtAt: idx.builtAt, head: idx.head, files: entries.length, definitions: defs, calls: edges, providers, stale: rows };
+    const printedRows = showPage ? rows : rows.slice(0, 20);
+    printer([`index ${indexPath}`, `built ${idx.builtAt} at ${idx.head.slice(0, 7)}: ${entries.length} files, ${defs} definitions, ${edges} call sites`,
       `providers: ${providers.length ? providers.join(' ') : 'none (line rules only)'}`,
-      ...(stale.length ? [`${stale.length} file(s) changed since; run refresh:`, ...stale.slice(0, 20).map((s) => `  ${s.file} (${s.why})`)] : ['current'])],
-      { index: indexPath, builtAt: idx.builtAt, head: idx.head, files: Object.keys(idx.files).length, definitions: defs, calls: edges, providers, stale });
+      ...(stale.length ? [`${stale.length} file(s) changed since; run refresh:`, ...printedRows.map((s) => `  ${s.file} (${s.why})`)] : ['current']),
+      ...(showPage && pagination.omitted ? [`${pagination.omitted} stale file(s) omitted from this page`] : []),
+      ...(pagination.nextCursor ? [`next cursor: ${pagination.nextCursor}`] : [])],
+      showPage ? { ...status, pagination } : status);
     break;
   }
   case 'find': {

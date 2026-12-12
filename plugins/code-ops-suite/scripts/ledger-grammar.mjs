@@ -1,6 +1,5 @@
 // @ts-check
-// Data-only source of truth for grammar (a) of code-ops-docs/40 Engineering/Techniques/artifact-grammars.md — the
-// DISPATCH_LEDGER.md table row.
+// Shared DISPATCH_LEDGER.md grammar and journal replay.
 //
 // WHY: the row shape had three character-identical copies (dispatch-ledger.mjs, which writes
 // it; calibration-metrics.mjs and estimate-run-cost.mjs, which read it) and nothing pinned
@@ -58,19 +57,41 @@ export function parseNotDispatched(text) {
 export const LEDGER_HEADER = '| id | role | brief | expected artifact | status |\n'
   + '| --- | --- | --- | --- | --- |\n';
 
+/** @typedef {{ path: string, attempt: number, actorId: string, sha256: string, reportRootSha256?: string }} ReportBinding */
+/** @typedef {{ attempt: number, actorId: string | null, runId?: string, reportPath?: string, reportRootSha256?: string, reportSections?: string[] }} DispatchAttempt */
+
+/** @param {unknown} value @returns {value is string[]} */
+export function validReportSections(value) {
+  return Array.isArray(value) && value.length > 0
+    && value.every((name) => typeof name === 'string' && name.length > 0 && name === name.trim() && !/[,\r\n]/.test(name))
+    && new Set(value.map((name) => name.toLowerCase())).size === value.length;
+}
+
+/** @param {unknown} value @returns {value is string} */
+export function validDispatchReportPath(value) {
+  return typeof value === 'string' && !/[:\\\x00-\x1f]/.test(value)
+    && value.split('/').every((part) => part !== '' && part === part.trim() && !part.endsWith('.'));
+}
+
+/** @param {string} from @param {string} to */
+export function dispatchTransitionAllowed(from, to) {
+  if (from === 'reported') return false;
+  if (from === 'failed') return to === 'redispatched';
+  return ['reported', 'failed', 'redispatched'].includes(to);
+}
+
 /** @param {string} text */
 export function replayDispatchJournal(text) {
   const expected = new Map();
-  const activeActor = new Map();
+  /** @type {Map<string, DispatchAttempt>} */
+  const attempts = new Map();
+  /** @type {Map<string, ReportBinding>} */
+  const reports = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const priorReports = new Map();
   const violations = [];
   /** @type {any[]} */
   const events = [];
-  /** @type {(from: string, to: string) => boolean} */
-  const transitionAllowed = (from, to) => {
-    if (from === 'reported') return false;
-    if (from === 'failed') return to === 'redispatched';
-    return ['reported', 'failed', 'redispatched'].includes(to);
-  };
   text.split('\n').forEach((raw, index) => {
     const line = raw.replace(/\r$/, '').trim();
     if (!line) return;
@@ -90,22 +111,84 @@ export function replayDispatchJournal(text) {
       // --contract`, calibration lessons L-053/L-054); optional, kebab-case like the contract's
       // own runId when present.
       if ('runId' in entry && (typeof entry.runId !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.runId))) { violations.push(`${at}: malformed add runId: ${line.slice(0, 100)}`); return; }
+      if (('reportPath' in entry && (!entry.runId || !entry.actorId || !validDispatchReportPath(entry.reportPath)))
+        || ('reportRootSha256' in entry && (!entry.reportPath || typeof entry.reportRootSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.reportRootSha256)))
+        || ('reportSections' in entry && (!entry.reportPath || !validReportSections(entry.reportSections)))) {
+        violations.push(`${at}: malformed add report binding for ${entry.id}`); return;
+      }
+      if ('delivery' in entry) {
+        const d = entry.delivery;
+        if (!entry.reportPath || !d || Object.keys(d).length !== 3
+          || !['observed', 'unobserved'].includes(d.observability)
+          || ![d.receiptId, d.promptSha256].every((value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))) {
+          violations.push(`${at}: invalid delivery receipt for ${entry.id}`); return;
+        }
+      }
       if (expected.has(entry.id)) { violations.push(`${at}: duplicate add for ${entry.id}`); return; }
       expected.set(entry.id, entry.status);
-      activeActor.set(entry.id, entry.actorId || null);
+      attempts.set(entry.id, { attempt: 1, actorId: entry.actorId || null, runId: entry.runId, reportPath: entry.reportPath,
+        reportRootSha256: entry.reportRootSha256, reportSections: entry.reportSections });
       events.push(entry); return;
     }
-    if (entry.op === 'update') {
-      if (typeof entry.id !== 'string' || !/^D-\d+$/.test(entry.id) || !LEDGER_STATUSES.includes(entry.to)) { violations.push(`${at}: malformed update entry: ${line.slice(0, 100)}`); return; }
+    if (entry.op === 'update' || entry.op === 'bind-report') {
+      const backfill = entry.op === 'bind-report';
+      if (typeof entry.id !== 'string' || !/^D-\d+$/.test(entry.id) || (backfill ? 'to' in entry : !LEDGER_STATUSES.includes(entry.to))) { violations.push(`${at}: malformed ${entry.op} entry: ${line.slice(0, 100)}`); return; }
       if ('actorId' in entry && (typeof entry.actorId !== 'string' || !/^\S{1,200}$/u.test(entry.actorId))) { violations.push(`${at}: malformed update actorId: ${line.slice(0, 100)}`); return; }
-      if (!expected.has(entry.id)) { violations.push(`${at}: update for ${entry.id}, which was never added`); return; }
+      const active = attempts.get(entry.id);
+      if (!active) { violations.push(`${at}: ${entry.op} for ${entry.id}, which was never added`); return; }
       const from = expected.get(entry.id);
-      if (!transitionAllowed(from, entry.to)) { violations.push(`${at}: invalid transition ${from} -> ${entry.to} for ${entry.id}`); return; }
-      if (entry.to === 'redispatched') activeActor.set(entry.id, entry.actorId || null);
-      else if (entry.actorId && activeActor.get(entry.id) && entry.actorId !== activeActor.get(entry.id)) {
+      if (backfill ? from !== 'reported' || active.reportPath || reports.has(entry.id) : !dispatchTransitionAllowed(from, entry.to)) {
+        violations.push(backfill ? `${at}: bind-report requires a legacy reported row without a digest for ${entry.id}` : `${at}: invalid transition ${from} -> ${entry.to} for ${entry.id}`); return;
+      }
+      if (entry.to !== 'redispatched' && entry.actorId && active.actorId && entry.actorId !== active.actorId) {
         violations.push(`${at}: outcome actorId for ${entry.id} differs from its active dispatch`); return;
       }
-      expected.set(entry.id, entry.to); events.push(entry); return;
+      // Preserve legacy history. A retry that predates sampling has no trustworthy
+      // baseline, so start another attempt before issuing a new delivery receipt.
+      if ((backfill || 'report' in entry) && active.attempt > 1 && !active.reportRootSha256) {
+        const action = backfill ? 'collect fresh evidence in a new unit' : 'redispatch before reporting';
+        violations.push(`${at}: retry for ${entry.id} has no report baseline, ${action}`); return;
+      }
+      if ('reportPath' in entry || 'reportRootSha256' in entry) {
+        if (!active.runId || active.reportRootSha256 || !validDispatchReportPath(entry.reportPath)
+          || (active.reportPath && active.reportPath !== entry.reportPath)
+          || typeof entry.reportRootSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.reportRootSha256)) {
+          violations.push(`${at}: invalid legacy report binding for ${entry.id}`); return;
+        }
+        active.reportPath = entry.reportPath;
+        active.reportRootSha256 = entry.reportRootSha256;
+      }
+      if (active.reportPath && (entry.to === 'failed' || entry.to === 'redispatched')) {
+        if (!active.reportRootSha256) {
+          violations.push(`${at}: missing report root for retry of ${entry.id}`); return;
+        }
+        const digest = entry.priorReportSha256;
+        if (digest !== null && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) {
+          violations.push(`${at}: missing or invalid prior report state for ${entry.id}`); return;
+        }
+        if (digest) {
+          const seen = priorReports.get(entry.id) ?? new Set();
+          priorReports.set(entry.id, seen.add(digest));
+        }
+      }
+      if (backfill || 'report' in entry || (entry.to === 'reported' && active.reportPath)) {
+        const report = entry.report;
+        if (!active.runId || (!backfill && entry.to !== 'reported') || !report || typeof report !== 'object' || Object.keys(report).length !== 4
+          || !validDispatchReportPath(report.path) || (active.reportPath && report.path !== active.reportPath)
+          || report.attempt !== active.attempt || !active.actorId || report.actorId !== active.actorId
+          || typeof report.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(report.sha256)) {
+          violations.push(`${at}: invalid or missing dispatch report binding for ${entry.id}`); return;
+        }
+        if (priorReports.get(entry.id)?.has(report.sha256)) {
+          violations.push(`${at}: unchanged report from an earlier attempt for ${entry.id}, supply fresh evidence`); return;
+        }
+        reports.set(entry.id, active.reportRootSha256 ? { ...report, reportRootSha256: active.reportRootSha256 } : report);
+      }
+      if (!backfill) {
+        if (entry.to === 'redispatched') attempts.set(entry.id, { ...active, attempt: active.attempt + 1, actorId: entry.actorId || null });
+        expected.set(entry.id, entry.to);
+      }
+      events.push(entry); return;
     }
     violations.push(`${at}: unknown journal op: ${line.slice(0, 100)}`);
   });
@@ -118,5 +201,5 @@ export function replayDispatchJournal(text) {
   if (boundAdds.length && unboundAdds.length) violations.push('dispatch journal mixes runId-bound and unbound add events');
   const runIds = new Set(boundAdds.map((e) => e.runId));
   if (runIds.size > 1) violations.push(`dispatch journal add events carry different runIds: ${[...runIds].sort().join(', ')}`);
-  return { expected, violations, events };
+  return { expected, violations, events, attempts, reports };
 }

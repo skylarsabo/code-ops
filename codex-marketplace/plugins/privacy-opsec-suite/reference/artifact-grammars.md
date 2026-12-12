@@ -118,11 +118,16 @@ unit from the contract.
 ### Orchestration rates are journal-first
 
 `dispatch-ledger.mjs` also maintains a write journal beside the ledger,
-`DISPATCH_LEDGER.md.journal.jsonl`, holding one JSONL entry per `add`, `update`, or `phase`,
+`DISPATCH_LEDGER.md.journal.jsonl`, holding one JSONL entry per `add`, `update`, `bind-report`, or `phase`,
 appended at write time. `check` replays it to catch phantom rows.
 An `add` made with `--contract` and `--unit` under a version 4 contract records `runId` in its
 entry. Every add in one journal carries the same `runId`, or none does. Replay rejects a
 journal that mixes the two.
+
+New bound dispatches pin the expected artifact and any required `reportSections`.
+The transition to `reported` validates that artifact and records its digest for the reporting actor and attempt.
+Additional `--sections` cannot remove a contract requirement. Use `bind-report` to validate a legacy reported row that has no digest.
+
 `calibration-metrics.mjs` replays it for a second reason. A row's `status` cell holds only
 the final status, so a unit that failed and was then retried reads as `redispatched` alone.
 Failed rate and redispatch rate were therefore mutually exclusive for one unit, and the pair
@@ -442,7 +447,8 @@ surviving lock requires owner and chain inspection before manual removal.
 `RUN_CONTRACT_RESULT.json` is a compiler-owned terminal artifact. `finalize` creates it only
 after strict plan-to-ledger reconciliation and PASS evidence for every blocking criterion.
 Its `status` is therefore always `PASS`. Absence means active, failed, or unfinalized, never
-success. Cost estimation excludes contract-backed runs without this successful result.
+success. For version 4, checkpoint the result with its dispatch and acceptance ledgers.
+Cost estimation requires the repository root and verifies this checkpoint before counting a version 4 result.
 
 ## (g) CONTEXT_SNAPSHOT.json and context bundles
 
@@ -487,9 +493,12 @@ Six pipe-delimited cells, appended only through `scripts/run-contract.mjs record
 - `accepted by`: `tool`, `user`, or an authorized `lead@model` or `reviewer@model`.
 - `reason`: optional context, never a substitute for proof.
 
-The latest attempt decides finalization. Every blocking criterion must end at `PASS`. `N/A`
-is explicit non-applicability, not a quiet pass. Operative `reported` status is execution
-state, not acceptance state.
+Version 4 appends an `acceptance-v1` comment after the closing pipe of each new decision.
+Its owner, input digest and decision digest bind the row to the criterion, snapshot and verified reports.
+The latest eligible attempt decides finalization. An older row without a binding cannot satisfy a current version 4 criterion.
+An administrative replan preserves eligible attempts. Changes to the criterion definition or checked inputs require fresh evidence.
+Every blocking criterion must end at `PASS`. `N/A` means explicit non-applicability.
+Reporting confirms delivery. Acceptance remains a separate decision.
 
 ## (j) CONSISTENCY_REGISTER.md entry
 

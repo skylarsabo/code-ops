@@ -11,8 +11,8 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAcceptance } from './acceptance-lib.mjs';
-import { LEDGER_ROW_RE, parseNotDispatched } from './ledger-grammar.mjs';
+import { latestAcceptance, parseAcceptance } from './acceptance-lib.mjs';
+import { LEDGER_ROW_RE, parseNotDispatched, replayDispatchJournal } from './ledger-grammar.mjs';
 import {
   atomicWrite,
   checkedPath,
@@ -221,7 +221,7 @@ function buildReferences(root, current, f) {
   if (acceptance) parseAcceptance(checkedPath(root, acceptance.path), current.contract);
   const ledger = checkLedger(root, f['--ledger'], current.contract.version !== 4);
   const result = f['--result'] ? fileReference(root, f['--result'], 'result path') : null;
-  if (result) verifyRuntimeResult(root, current.contract, { result, acceptance, ledger });
+  if (result) verifyRuntimeResult(root, current.contract, { result, acceptance, ledger }, { contractPath: current.contractPath.absolute });
   // WHY --in-flight, not --strict (calibration lesson L-055): a mid-run checkpoint or replan
   // binds a version 4 contract before every planned unit has reported, so a strict reconcile
   // (which demands every row reported) would refuse every wave but the last. In-flight still
@@ -258,7 +258,7 @@ function verifyReferences(root, current, references) {
     verifyFileReference(root, references.acceptance, 'acceptance ledger');
     parseAcceptance(checkedPath(root, references.acceptance.path), current.contract);
   }
-  if (references.result) verifyRuntimeResult(root, current.contract, references);
+  if (references.result) verifyRuntimeResult(root, current.contract, references, { contractPath: current.contractPath.absolute });
   if (references.handoff) verifyFileReference(root, references.handoff, 'handoff');
   for (const reference of references.artifacts) verifyFileReference(root, reference, 'checkpoint artifact');
   for (const reference of references.bundles) {
@@ -307,8 +307,10 @@ function runtimeStatus(root, contractArgument, limit) {
   }
   const dispatches = new Map();
   const declared = new Map();
+  let journal = null;
   const ledgerValid = references.ledger && probe('dispatch-ledger', references.ledger.path, () => {
     const actual = checkLedger(root, references.ledger.path, false);
+    if (contract.version >= 4 && actual.journalPath) journal = replayDispatchJournal(readFileSync(checkedPath(root, actual.journalPath), 'utf8'));
     if (!same(actual, references.ledger)) drift.push({ category: 'dispatch-ledger-changed', path: references.ledger.path });
     const ledgerText = readFileSync(checkedPath(root, references.ledger.path), 'utf8');
     for (const line of ledgerText.split(/\r?\n/)) {
@@ -326,11 +328,13 @@ function runtimeStatus(root, contractArgument, limit) {
   const closedUnits = new Set(notDispatched.map((item) => item.unitId));
   const pending = contract.units.filter((unit) => !closedUnits.has(unit.id) && (!ledgerValid || dispatches.get(unit.id) !== 'reported'))
     .map((unit) => ({ unitId: unit.id, status: ledgerValid ? dispatches.get(unit.id) || 'planned' : references.ledger ? 'UNKNOWN' : 'planned', artifact: unit.artifact }));
-  const latest = new Map();
+  let latest = new Map();
   const acceptanceValid = !references.acceptance || probe('acceptance', references.acceptance.path, () => {
     if (!existsSync(checkedPath(root, references.acceptance.path))) throw new Error('acceptance ledger is missing');
     probe('acceptance-changed', references.acceptance.path, () => verifyFileReference(root, references.acceptance, 'acceptance ledger'));
-    for (const row of parseAcceptance(checkedPath(root, references.acceptance.path), contract)) latest.set(row.criterion, row);
+    const rows = parseAcceptance(checkedPath(root, references.acceptance.path), contract);
+    if (contract.version >= 4 && !current) throw new Error('acceptance subject could not be verified');
+    latest = latestAcceptance(rows, contract, root, journal);
   });
   const unresolved = contract.quality.criteria.filter((criterion) => !acceptanceValid
     || !(criterion.blocking ? ['PASS'] : ['PASS', 'N/A']).includes(latest.get(criterion.id)?.verdict))
@@ -344,7 +348,7 @@ function runtimeStatus(root, contractArgument, limit) {
     return { unitId: unit.id, model: unit.model, limit: unit.tokenBudget, observed, exceeded };
   });
   const budgetOverruns = budgeted.filter((item) => item.exceeded.length);
-  if (references.result) probe('result', references.result.path, () => verifyRuntimeResult(root, contract, references));
+  if (references.result) probe('result', references.result.path, () => verifyRuntimeResult(root, contract, references, { contractPath: contractPath.absolute }));
   if (references.handoff) probe('handoff', references.handoff.path, () => verifyFileReference(root, references.handoff, 'handoff'));
   for (const reference of references.artifacts) probe('artifact', reference.path, () => verifyFileReference(root, reference, 'artifact'));
   for (const reference of references.bundles) probe('bundle', reference.path, () => {

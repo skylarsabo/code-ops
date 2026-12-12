@@ -327,9 +327,34 @@ try {
   const garbled = routed('r12', 'rt12', 'Unit: U11\nRoute basis: Review This Now; surface=x');
   check('p13. a brief with no Route basis line, an empty kind, or a non-kind word leaves the field off the row', !('routeKind' in bare) && !('routeKind' in unkinded) && !('routeKind' in garbled) && bare.unit === null, JSON.stringify([bare, unkinded, garbled]));
   const rungs = Object.fromEntries(['haiku', 'sonnet', 'claude-sonnet-5-5', 'opus', 'claude-opus-5-5', 'fable', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-haiku-5-5', 'gpt-6-sol', '', undefined].map((m) => [String(m), rungOfModel(m)]));
-  check('p14. rungOfModel: haiku light, sonnet mid by alias or id, opus strong, fable frontier, never premium, an unknown id null',
+  check('p14. rungOfModel keeps Claude aliases and historical pins, recognizes a non-Claude pin, and leaves an unknown id null',
     rungs.haiku === 'light' && rungs['claude-haiku-5-5'] === 'light' && rungs.sonnet === 'mid' && rungs['claude-sonnet-5-5'] === 'mid' && rungs.opus === 'strong' && rungs['claude-opus-5-5'] === 'strong'
-    && rungs.fable === 'frontier' && rungs['claude-fable-5-2'] === 'frontier' && rungs['claude-fable-5-1'] === 'frontier' && rungs['gpt-6-sol'] === null && rungs[''] === null && rungs.undefined === null, JSON.stringify(rungs));
+    && rungs.fable === 'frontier' && rungs['claude-fable-5-2'] === 'frontier' && rungs['claude-fable-5-1'] === 'frontier' && rungs['gpt-6-sol'] === 'frontier' && rungs[''] === null && rungs.undefined === null, JSON.stringify(rungs));
+  const spawnCodex = (input) => rowsFromPayload({ ...launch('codex1', 'unused'), tool_name: 'spawn_agent',
+    tool_input: input, tool_response: { agent_id: 'codex-child-1' } })[0];
+  const codexRoute = spawnCodex({ agent_type: 'implementer', model: 'gpt-6.2-sol', reasoning_effort: 'high',
+    message: 'Unit: U12\nTier: strong\nSize: M\nRound budget: 32 calls max\nPRIVATE-BRIEF-TEXT' });
+  check('p15. Codex option classifies through the declared tier, recording model provenance and budget without the brief',
+    codexRoute?.agent_id === 'codex-child-1' && codexRoute.agent_type === 'implementer' && codexRoute.unit === 'U12'
+      && codexRoute.appliedModel === 'gpt-6.2-sol' && codexRoute.modelSource === 'dispatch' && codexRoute.appliedTier === 'strong'
+      && codexRoute.appliedEffort === 'high' && codexRoute.size === 'M' && codexRoute.roundBudget === 32 && codexRoute.flag === 'ok'
+      && !JSON.stringify(codexRoute).includes('PRIVATE-BRIEF-TEXT') && codexRoute.observedModel == null, JSON.stringify(codexRoute));
+  const inherited = spawnCodex({ agent_type: 'implementer', message: 'Tier: strong\nSize: Huge\nRound budget: 1.5' });
+  check('p16. inherited models and malformed measurement labels stay unknown',
+    inherited?.requestedTier === 'strong' && inherited.appliedModel === null && inherited.appliedTier === null
+      && inherited.modelSource === null && inherited.size === null && inherited.roundBudget === null && inherited.flag === null, JSON.stringify(inherited));
+  check('p17. canonical and ambiguous routing stay distinct',
+    rungOfModel('gpt-6-luna') === 'light' && rungOfModel('gpt-6.2-sol') === null && rungOfModel('gpt-6.2-sol', 'mid') === 'mid'
+      && rungOfModel('gpt-6.2-sol', 'light') === null && rungOfModel('gpt-6.3-astra', 'premium') === 'premium'
+      && rungOfModel('unknown-opus') === null, 'unregistered or ambiguous model cannot prove a route');
+  const foreground = rowsFromPayload(launch('counts', 'unused', {
+    tool_input: { subagent_type: 'implementer' }, tool_response: { agentId: 'counted1', status: 'completed',
+      totalTokens: 125, totalToolUseCount: 0, totalDurationMs: 600, model: 'unverified-id' },
+  }));
+  const malformed = rowsFromPayload({ ...stop('counts', 'counted1'), totalTokens: '125', totalToolUseCount: -1, totalDurationMs: 3.2 })[0];
+  check('p18. completion counters preserve explicit zero and require numeric observations',
+    foreground[0]?.counters === undefined && foreground[1]?.counters?.totalTokens === 125 && foreground[1].counters.toolCalls === 0
+      && foreground[1].counters.durationMs === 600 && foreground[1].observedModel == null && malformed?.counters === undefined, JSON.stringify([foreground, malformed]));
 
   // The Scope hash: behaviour 8 of the dispatch guard compares it, so the row must carry it. A mutant
   // copy of the module without the field must fail the same check.
@@ -339,8 +364,9 @@ try {
     && hashed.scopeHash !== scopeHashOf('Scope: src/other.js only.') && bare.scopeHash === scopeHashOf('Scope: x') && junk.scopeHash === null && scopeHashOf(undefined) === null, JSON.stringify(hashed));
   const mutantDir = join(home, 'mutant-ledger');
   mkdirSync(mutantDir, { recursive: true });
-  cpSync(join(repo, 'scripts', 'ledger-grammar.mjs'), join(mutantDir, 'ledger-grammar.mjs'));
-  cpSync(join(repo, 'scripts', 'model-tiers.mjs'), join(mutantDir, 'model-tiers.mjs'));
+  for (const dependency of ['ledger-grammar.mjs', 'model-tiers.mjs', 'route-unit.mjs', 'cli-lib.mjs']) {
+    cpSync(join(repo, 'scripts', dependency), join(mutantDir, dependency));
+  }
   const ledgerSource = readFileSync(join(repo, 'scripts', 'agent-ledger.mjs'), 'utf8');
   const target = '    scopeHash: scopeHashOf(prompt),\n';
   writeFileSync(join(mutantDir, 'agent-ledger.mjs'), ledgerSource.replace(target, ''));
@@ -387,6 +413,11 @@ try {
     opusOnly.premium === 0 && opusOnly.starved && fableOne.premium === 1 && !fableOne.starved && fableOne.share === 0.5, JSON.stringify([opusOnly, fableOne]));
   const picked = routingSummary([row('1', 'reviewer', 'strong', 'claude-opus-5-5')], { triggered: () => true });
   check('r5. a caller can supply the trigger, which a derived surface will use', picked.triggered === 1 && picked.starved, JSON.stringify(picked));
+  const partial = routingSummary([{ ...row('1', 'reviewer', 'premium', null), session_id: 'first' },
+    { ...row('1', 'reviewer', 'premium', 'gpt-6.3-astra'), session_id: 'second' }]);
+  check('r7. attempts are scoped to a parent session and unknown premium routes are counted without a starvation verdict',
+    partial.judgment === 2 && partial.triggered === 2 && partial.premium === 1 && partial.unknown === 1
+    && partial.triggeredUnknown === 1 && !partial.starved && partial.line.endsWith('incomplete'), JSON.stringify(partial));
 
   // Grok: SubagentStop carries camelCase subagentId and subagentType and no agent_id.
   const grokStop = (over = {}) => ({ cwd, hook_event_name: 'SubagentStop', session_id: 'g1', subagentId: 'grokagent1', subagentType: 'code-ops-suite:reviewer', transcript_path: join(home, 'fake-transcript.jsonl'), lastAssistantMessage: 'GROK-SECRET-MESSAGE', ...over });

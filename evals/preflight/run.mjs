@@ -37,6 +37,14 @@ const run = (args, opts = {}) => {
 
 const work = mkdtempSync(join(tmpdir(), 'coh-preflight-'));
 try {
+  const lead = run(['--lead-model', 'gpt-6.3-astra']);
+  check('preflight accepts a registered Astra 6.3 signer', lead.status === 0 && lead.stdout.includes('gpt-6.3-astra'));
+  for (const model of ['gpt-6-luna', 'gpt-6.3-astra-unlisted']) {
+    const denied = run(['--lead-model', model]);
+    check(`reject ineligible signer ${model} before preparing the run`,
+      denied.status === 1 && denied.stderr.includes('cannot sign lead acceptance'));
+  }
+  check('a repeated lead cannot override an ineligible signer', run(['--lead-model', 'unknown', '--lead-model', 'gpt-6.3-astra']).status === 1);
   // a. blank --need value -> exit 1 (fails during arg parsing, before any git context matters)
   const a = run(['--need', '']);
   check('a. --need "" exits 1', a.status === 1);

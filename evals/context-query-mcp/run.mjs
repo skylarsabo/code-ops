@@ -74,6 +74,9 @@ try {
   expect(replies.get(1)?.result?.serverInfo?.name === 'code-ops-query', `initialize names the server, got ${JSON.stringify(replies.get(1))}`);
   const tools = (replies.get(2)?.result?.tools ?? []).map((t) => t.name);
   expect(tools.join(',') === 'context_query,context_refresh,transcript_recall', `tools/list declares the three tools, got ${tools.join(',')}`);
+  const statusProperties = replies.get(2)?.result?.tools?.[0]?.inputSchema?.properties;
+  expect(statusProperties?.pageSize?.maximum === 100 && statusProperties?.cursor?.type === 'string'
+    && statusProperties?.full?.type === 'boolean', 'tools/list advertises the status pagination inputs');
   console.log('ok   initialize and tools/list answer the contract');
 
   // ---------------------------------------------------------------- the tools answer
@@ -81,8 +84,50 @@ try {
   const found = payload(replies.get(4));
   expect(found?.definitions?.length === 2 && found.definitions.every((d) => d.name === 'slugify'), `find returns the query script's JSON, got ${JSON.stringify(replies.get(4))}`);
   expect(payload(replies.get(5))?.files === 11, `status answers without a target, got ${JSON.stringify(replies.get(5))}`);
+  expect(payload(replies.get(5))?.pagination?.total === 0 && payload(replies.get(5))?.pagination?.nextCursor === null,
+    'a current index reports an empty, terminal page');
   expect(payload(replies.get(6))?.truncated === true, `explore honours the budget, got ${JSON.stringify(replies.get(6))}`);
   console.log('ok   context_query and context_refresh return the query script\'s JSON');
+
+  // ---------------------------------------------------------------- status pages and drift
+  const staleNames = Array.from({ length: 25 }, (_, i) => `stale-${String(i).padStart(2, '0')}.js`);
+  for (const file of staleNames) writeFileSync(join(work, file), 'export const stale = 1;\n');
+  git('add', ...staleNames);
+  const statusCall = (page = {}) => call('context_query', { command: 'status', ...page });
+  const { replies: statusPages } = speak([statusCall(), statusCall(), statusCall({ full: true }), statusCall({ pageSize: 12 })]);
+  const defaultPage = payload(statusPages.get(1));
+  const explicitFirst = payload(statusPages.get(4));
+  const full = payload(statusPages.get(3));
+  const cursor = explicitFirst?.pagination?.nextCursor;
+  expect(defaultPage?.stale?.length === 20 && defaultPage?.pagination?.total === 25 && defaultPage?.pagination?.omitted === 5
+    && defaultPage.pagination.nextCursor === payload(statusPages.get(2))?.pagination?.nextCursor, 'default status bounds output and repeats the same cursor');
+  expect(full?.pagination?.omitted === 0 && full?.pagination?.nextCursor === null && full?.pagination?.total === 25
+    && full.stale.every(({ file, why }, i) => file === staleNames[i] && why === 'new'), 'full status returns all 25 uniquely ordered records');
+  const { replies: continued } = speak([statusCall({ cursor: cursor ?? 'missing' })]);
+  const second = payload(continued.get(1));
+  const { replies: finished } = speak([statusCall({ cursor: second?.pagination?.nextCursor ?? 'missing' })]);
+  const last = payload(finished.get(1));
+  const combined = [...(explicitFirst?.stale ?? []), ...(second?.stale ?? []), ...(last?.stale ?? [])];
+  expect(explicitFirst?.pagination?.pageSize === 12 && explicitFirst?.pagination?.omitted === 13
+    && second?.pagination?.offset === 12 && second?.pagination?.total === 25 && second?.pagination?.omitted === 13
+    && last?.pagination?.offset === 24 && last?.pagination?.omitted === 24 && last?.pagination?.nextCursor === null
+    && JSON.stringify(combined) === JSON.stringify(full?.stale), 'three pages cover the full result exactly, retaining size and accounting for omitted rows');
+  const { replies: badPages } = speak([
+    statusCall({ cursor: 'bad' }), statusCall({ cursor: cursor ?? 'missing', pageSize: 11 }),
+    statusCall({ full: true, pageSize: 1 }), statusCall({ pageSize: 101 }), statusCall({ full: 'yes' }),
+    call('context_query', { command: 'find', target: 'slugify', pageSize: 1 }),
+  ]);
+  expect(badPages.size === 6 && [...badPages.values()].every((reply) => reply.error?.code === -32602),
+    'malformed, incompatible, and out-of-range page inputs return Invalid params');
+  writeFileSync(join(work, staleNames[0]), 'export const stale = 2;\n');
+  const { replies: drifted } = speak([statusCall({ cursor: cursor ?? 'missing' }), statusCall()]);
+  const rebuiltCursor = payload(drifted.get(2))?.pagination?.nextCursor;
+  const { replies: rebuilt } = speak([call('context_refresh', {}), statusCall({ cursor: rebuiltCursor ?? 'missing' }), statusCall()]);
+  expect(drifted.get(1)?.error?.code === -32602 && /snapshot changed/.test(drifted.get(1)?.error?.message)
+    && payload(drifted.get(2))?.pagination?.total === 25 && rebuilt.get(2)?.error?.code === -32602
+    && /snapshot changed/.test(rebuilt.get(2)?.error?.message) && payload(rebuilt.get(3))?.pagination?.total === 0,
+  'continuation fails on content drift with the same stale rows and after index refresh, while a fresh request succeeds');
+  console.log('ok   status pages account for every file and reject snapshot drift');
 
   // ---------------------------------------------------------------- transcript_recall answers
   // A one-session transcript under the temporary home, where the script looks for it from cwd.

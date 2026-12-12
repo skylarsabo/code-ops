@@ -95,6 +95,7 @@
     "refutation-tally.mjs": "gates",
     "render-global-contracts.mjs": "release",
     "repo-map.mjs": "context",
+    "report-evidence.mjs": "dispatch",
     "research-manifest.mjs": "docs",
     "revalidate-register.mjs": "docs",
     "route-unit.mjs": "dispatch",

@@ -5,7 +5,7 @@
 //
 //   node scripts/context-audit.mjs [--transcripts <dir>] [--cwd <dir> | --all] [--since <ISO>]
 //                                  [--top N] [--json] [--raw] [--out <file>]
-//   node scripts/context-audit.mjs receipts [--ledger <file>] [--json] [--cwd <dir> | --all] [--by-arm]
+//   node scripts/context-audit.mjs receipts [--host claude|codex] [--ledger <file>] [--json] [--cwd <dir> | --all] [--by-arm]
 //   node scripts/context-audit.mjs receipts --purge-before <ISO date> [--ledger <file>] [--json]
 //
 // --purge-before rewrites the ledger keeping only rows whose `ts` is at or after the date, so the
@@ -17,8 +17,9 @@
 // directory>`; for `--host codex`, `$CODEX_HOME/sessions` (default `<home>/.codex/sessions`).
 // `--all` without `--transcripts` widens the transcript report to every project directory under
 // that host's transcript root: one merged report plus a per-project totals table. `--since` still
-// filters per file by its last timestamp. `receipts --all` is unchanged (every ledger row).
-// Default ledger: $CODE_OPS_RECEIPTS or `~/.codex/code-ops/session-receipts.jsonl`.
+// filters per file by its last timestamp. `receipts --all` reads across directories.
+// Default ledger: $CODE_OPS_RECEIPTS or `code-ops/session-receipts.jsonl` under the selected host's
+// default home, matching the receipt writer. Reports fold identical snapshots of known sessions.
 //
 //   node scripts/context-audit.mjs compliance <transcript|dir>... [--session <id>] [--host claude|codex]
 //                                  [--transcripts <dir>] [--cwd <dir>] [--json] [--out <file>]
@@ -45,7 +46,7 @@ import { defaultTranscriptDir, summarizeDirectory, renderMarkdown, mergeSummarie
 
 function usage() {
   console.error('usage: context-audit.mjs [--host claude|codex] [--transcripts <dir>] [--cwd <dir> | --all] [--since <ISO>] [--top N] [--json] [--raw] [--out <file>]');
-  console.error('       context-audit.mjs receipts [--ledger <file>] [--cwd <dir> | --all] [--json] [--by-arm]');
+  console.error('       context-audit.mjs receipts [--host claude|codex] [--ledger <file>] [--cwd <dir> | --all] [--json] [--by-arm]');
   console.error('       context-audit.mjs receipts --purge-before <ISO date> [--ledger <file>] [--json]');
   console.error('       context-audit.mjs compliance <transcript|dir>... [--session <id>] [--host claude|codex] [--transcripts <dir>] [--cwd <dir>] [--json] [--out <file>]');
   process.exit(2);
@@ -224,6 +225,47 @@ function renderCompliance(rep) {
   return L.join('\n');
 }
 
+function receiptSnapshots(rows, ledgerHost) {
+  const coverage = { rawRows: rows.length, countedRows: 0, duplicateSnapshots: 0, conflictingSessions: 0, conflictingRows: 0, unidentifiedRows: 0 };
+  const sessions = new Map();
+  const counted = rows.filter((row) => {
+    const { ts, host, cwd, sessionId, ...payload } = row;
+    if (typeof sessionId !== 'string' || !sessionId.trim() || typeof cwd !== 'string' || !cwd.trim()) {
+      coverage.unidentifiedRows++;
+      return true;
+    }
+    const slashCwd = cwd.replace(/\\/g, '/');
+    const project = process.platform === 'win32' ? slashCwd.toLowerCase() : slashCwd;
+    // OpenCode stamps the host directly. Grok's legacy receipts can share the Claude ledger.
+    const mainAccounting = row.accounting?.main;
+    const grok = Array.isArray(mainAccounting) && mainAccounting.some((entry) => typeof entry?.source === 'string' && entry.source.startsWith('grok-'));
+    const key = JSON.stringify([typeof host === 'string' && host.trim() ? host : grok ? 'grok' : ledgerHost, project, sessionId]);
+    if (!sessions.has(key)) sessions.set(key, new Set());
+    const payloads = sessions.get(key);
+    const fingerprint = JSON.stringify(payload, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((name) => [name, value[name]])) : value);
+    if (!payloads.has(fingerprint)) {
+      payloads.add(fingerprint);
+      return true;
+    }
+    coverage.duplicateSnapshots++;
+    return false;
+  });
+  for (const payloads of sessions.values()) {
+    if (payloads.size < 2) continue;
+    coverage.conflictingSessions++;
+    coverage.conflictingRows += payloads.size;
+  }
+  coverage.countedRows = counted.length;
+  return { counted, coverage };
+}
+
+function receiptCoverageText(coverage) {
+  return `Counted ${coverage.countedRows} of ${coverage.rawRows} ledger rows. Folded ${coverage.duplicateSnapshots} identical snapshots. `
+    + `Retained ${coverage.conflictingRows} distinct rows across ${coverage.conflictingSessions} session identities with differing payloads `
+    + `and ${coverage.unidentifiedRows} rows without a session ID or project. Differing payloads may overlap in usage.`;
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const mode = argv[0] === 'receipts' || argv[0] === 'compliance' ? argv[0] : 'transcripts';
@@ -329,7 +371,7 @@ function main() {
   }
 
   // receipts mode — summarize the SessionEnd ledger written by the session-receipt hook.
-  const ledger = resolve(opt.ledger || process.env.CODE_OPS_RECEIPTS || join(homedir(), '.codex', 'code-ops', 'session-receipts.jsonl'));
+  const ledger = resolve(opt.ledger || process.env.CODE_OPS_RECEIPTS || join(homedir(), `.${opt.host}`, 'code-ops', 'session-receipts.jsonl'));
   if (!existsSync(ledger)) {
     console.error(`  x no receipt ledger at ${ledger}`);
     process.exit(1);
@@ -352,10 +394,11 @@ function main() {
     process.exit(0);
   }
   const wanted = opt.all ? null : resolve(opt.cwd).replace(/\\/g, '/').toLowerCase();
-  const mine = rows.filter((r) => !wanted || String(r.cwd || '').replace(/\\/g, '/').toLowerCase() === wanted);
+  const { counted: mine, coverage } = receiptSnapshots(
+    rows.filter((r) => !wanted || String(r.cwd || '').replace(/\\/g, '/').toLowerCase() === wanted), opt.host);
   // --by-arm: one group per combination of opt-in switches a session ran under, so an arm reads
   // against its control on the same repository. Rows written before the switches were recorded
-  // group as `unknown`. Every figure is a per-session mean, because arms have different counts.
+  // group as `unknown`. Means divide by counted rows, including any distinct payloads kept above.
   const armKey = (r) => {
     if (!r.arms || typeof r.arms !== 'object') return 'unknown';
     const on = Object.entries(r.arms).filter(([, v]) => v === true).map(([k]) => k).sort();
@@ -396,12 +439,12 @@ function main() {
       minutes: per(g, 'durationMs') / 60000, tokens: per(g, 'tokens'), input: per(g, 'input'), cacheRead: per(g, 'cacheRead'), output: per(g, 'output'),
       toolResultChars: per(g, 'toolResultChars'), contextAtEnd: per(g, 'contextAtEnd'), turns: per(g, 'turns'), toolCalls: per(g, 'toolCalls'),
       toolResultCharsPerTurn: per(g, 'turns') ? per(g, 'toolResultChars') / per(g, 'turns') : 0 } }));
-    if (opt.json) emit(JSON.stringify({ v: 1, byArm: means }, null, 2));
+    if (opt.json) emit(JSON.stringify({ v: 1, byArm: means, coverage }, null, 2));
     else {
       const f = (n, d = 0) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: d });
-      const L = ['# Session receipts by arm', '', 'Per-session means. An arm reads against `none` on the same directory; `unknown` rows predate the switch record.', '',
+      const L = ['# Session receipts by arm', '', receiptCoverageText(coverage), '', 'Means per counted receipt. `unknown` rows predate the switch record.', '',
         'Nudged counts sessions whose handoff band reached 1; handed off counts those that then ran the command. Rows written before the receipt carried the field are absent from both.', '',
-        '| Arm | Sessions | Minutes | Tokens | Cache read | Output | Tool-result chars | Per turn | Context at end | Tool calls | Nudged | Handed off |',
+        '| Arm | Receipts | Minutes | Tokens | Cache read | Output | Tool-result chars | Per turn | Context at end | Tool calls | Nudged | Handed off |',
         '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'];
       for (const m of means) L.push(`| ${m.arm} | ${m.sessions} | ${f(m.perSession.minutes, 1)} | ${f(m.perSession.tokens)} | ${f(m.perSession.cacheRead)} | ${f(m.perSession.output)} | ${f(m.perSession.toolResultChars)} | ${f(m.perSession.toolResultCharsPerTurn)} | ${f(m.perSession.contextAtEnd)} | ${f(m.perSession.toolCalls)} | ${m.handoff.nudged} | ${m.handoff.invoked} |`);
       emit(L.join('\n'));
@@ -425,10 +468,10 @@ function main() {
   }
   sum.usage.total = sum.usage.input + sum.usage.cacheRead + sum.usage.cacheCreate + sum.usage.output;
   if (opt.json) {
-    emit(JSON.stringify({ v: 1, sessions: mine.length, durationMs, usage: sum.usage, models: byModel, toolCalls: sum.toolCalls, skills: sum.skills }, null, 2));
+    emit(JSON.stringify({ v: 1, sessions: mine.length, durationMs, usage: sum.usage, models: byModel, toolCalls: sum.toolCalls, skills: sum.skills, coverage }, null, 2));
   } else {
     const fmt = (n) => Number(n || 0).toLocaleString('en-US');
-    const L = ['# Session receipts', '', `Ledger rows: ${mine.length}${wanted ? ' for this directory' : ''}. Wall time: ${(durationMs / 60000).toFixed(1)} min.`, '',
+    const L = ['# Session receipts', '', receiptCoverageText(coverage), `Wall time: ${(durationMs / 60000).toFixed(1)} min.`, '',
       '| Input | Cache read | Cache create | Output | Thinking | Total |', '| ---: | ---: | ---: | ---: | ---: | ---: |',
       `| ${fmt(sum.usage.input)} | ${fmt(sum.usage.cacheRead)} | ${fmt(sum.usage.cacheCreate)} | ${fmt(sum.usage.output)} | ${fmt(sum.usage.thinking)} | ${fmt(sum.usage.total)} |`, '',
       '| Model | Assistant messages |', '| --- | ---: |'];

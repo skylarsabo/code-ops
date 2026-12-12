@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Fail-closed compiler for a bounded, auditable multi-agent run contract.
-import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TIER_ORDER, TIER_RANK, modelRankOf, modelSupportsTier, providerOfConfigSlug } from './model-tiers.mjs';
-import { LEDGER_ROW_RE, LEDGER_STATUSES, parseNotDispatched, replayDispatchJournal } from './ledger-grammar.mjs';
+import { LEDGER_ROW_RE, LEDGER_STATUSES, parseNotDispatched, replayDispatchJournal, validReportSections } from './ledger-grammar.mjs';
 import { git, repoRelative, scopesIntersect, verifySnapshotReceipt } from './context-index-lib.mjs';
 import { validateRuntimeConfig, verifyRuntimeConfig } from './runtime-lib.mjs';
-import { ACCEPT_HEADER, actorError, parseAcceptance as readAcceptance } from './acceptance-lib.mjs';
+import { requireDistinctReports } from './report-evidence.mjs';
+import { ACCEPT_HEADER, acceptanceBinding, acceptanceVerdicts, actorError, latestAcceptance, parseAcceptance as readAcceptance, renderAcceptance, verifyAcceptanceReports } from './acceptance-lib.mjs';
 import { CONTRACT_KINDS, CONTRACT_KIND_OF, UNIT_SIZES, budgetAdvisory } from './route-unit.mjs';
 
 const TOP_V1 = ['version', 'revision', 'runId', 'head', 'objective', 'nonGoals', 'lead', 'quality', 'budget', 'sharedContext', 'replanOn', 'units'];
@@ -25,9 +26,9 @@ const QUALITY = new Set(['dimensions', 'criteria']);
 const CRITERION = new Set(['id', 'dimension', 'description', 'oracle', 'proof', 'blocking', 'owner']);
 const BUDGET = new Set(['maxDispatches', 'maxParallel', 'maxRetriesPerUnit']);
 const UNIT = new Set(['id', 'phase', 'wave', 'lens', 'mode', 'role', 'kind', 'model', 'tier', 'effort', 'brief', 'scope', 'artifact', 'dependsOn', 'qualityCriteria', 'tokenBudget']);
-const UNIT_V4 = new Set([...UNIT, 'validates', 'independentOf', 'routingRationale', 'peerException', 'size', 'roundBudget']);
+const UNIT_V4 = new Set([...UNIT, 'validates', 'independentOf', 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections']);
 const OPTIONAL_UNIT = new Set(['tokenBudget']);
-const OPTIONAL_UNIT_V4 = new Set([...OPTIONAL_UNIT, 'routingRationale', 'peerException', 'size', 'roundBudget']);
+const OPTIONAL_UNIT_V4 = new Set([...OPTIONAL_UNIT, 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections']);
 const ORCHESTRATION = new Set(['mode', 'minOperatives', 'minParallel', 'singleUnitReason']);
 const OPTIONAL_ORCHESTRATION = new Set(['singleUnitReason']);
 const TOKEN_BUDGET = new Set(['input', 'output', 'reasoning']);
@@ -45,7 +46,7 @@ const REPLAN_V2 = [...REPLAN, 'context-drift'];
 const REPLAN_V3 = [...REPLAN_V2, 'runtime-drift'];
 
 function die(message, code = 1) { console.error(`x ${message}`); process.exit(code); }
-function usage() { die('usage: run-contract.mjs init --run <ignored run dir> --lead-model <id> [--lead-tier <tier>] [--lead-effort <effort>] [--host <name>] [--session <id>] [--host-session <id>] [--untracked metadata|exclude] [--atlas <dir>] [--stable-prefix <path>]... [--root <dir>] [--force]\n       run-contract.mjs check --contract <path> [--root <dir>]\n       run-contract.mjs reconcile --contract <path> --ledger <path> [--strict | --in-flight] [--root <dir>]\n       run-contract.mjs record --contract <path> --acceptance <path> --criterion Q-NNN --verdict PASS|FAIL|UNKNOWN|N/A --proof <text> --actor <role@model|tool|user> [--reason <text>]\n       run-contract.mjs finalize --contract <path> --acceptance <path> --dispatch-ledger <path> --result <path> [--root <dir>]', 2); }
+function usage() { die('usage: run-contract.mjs init --run <ignored run dir> --lead-model <id> [--lead-tier <tier>] [--lead-effort <effort>] [--host <name>] [--session <id>] [--host-session <id>] [--untracked metadata|exclude] [--atlas <dir>] [--stable-prefix <path>]... [--root <dir>] [--force]\n       run-contract.mjs check --contract <path> [--root <dir>]\n       run-contract.mjs reconcile --contract <path> --ledger <path> [--strict | --in-flight] [--root <dir>]\n       run-contract.mjs record --contract <path> --acceptance <path> --criterion Q-NNN --verdict PASS|FAIL|UNKNOWN|N/A --proof <text> --actor <role@model|tool|user> [--reason <text>] [--dispatch-ledger <path>] [--root <dir>]\n       run-contract.mjs finalize --contract <path> --acceptance <path> --dispatch-ledger <path> --result <path> [--root <dir>]', 2); }
 function flags(args, known, booleans = new Set(), repeated = new Set()) {
   const out = {};
   for (let i = 0; i < args.length; i++) {
@@ -206,6 +207,7 @@ function validate(c, root, warnings = []) {
     }
     if ('size' in unit && !UNIT_SIZES.includes(unit.size)) errors.push(`${unit.id || expected} size must be one of ${UNIT_SIZES.join(', ')}`);
     if ('roundBudget' in unit && !(Number.isSafeInteger(unit.roundBudget) && unit.roundBudget > 0)) errors.push(`${unit.id || expected} roundBudget must be a positive safe integer`);
+    if ('reportSections' in unit && !validReportSections(unit.reportSections)) errors.push(`${unit.id || expected} reportSections must be nonempty, unique section names`);
     const advice = UNIT_SIZES.includes(unit.size) ? budgetAdvisory(unit.size, unit.roundBudget) : null;
     if (advice) warnings.push(`${unit.id || expected} ${advice}`);
     const rank = TIER_RANK[unit.tier];
@@ -247,6 +249,7 @@ function validate(c, root, warnings = []) {
     }
   }
   if (c.version === 4) {
+    try { requireDistinctReports(root, c.units); } catch (error) { errors.push(error.message); }
     const operatives = (c.units || []).filter((unit) => !isValidator(unit));
     if (operatives.length < c.orchestration?.minOperatives) errors.push('planned work operatives do not meet orchestration.minOperatives; review and refutation units do not count');
     const widestWave = Math.max(0, ...[...waves.values()].map((units) => units.filter((unit) => !isValidator(unit)).length));
@@ -331,6 +334,7 @@ function walkDispatchJournal(contract, journal) {
   const activeByWave = new Map(); const actorByUnit = new Map(); const unitByActor = new Map(); const statusByUnit = new Map();
   let widestOverlap = 0;
   for (const event of journal.events) {
+    if (event.op === 'bind-report') continue;
     // WHY (calibration lesson L-053): dispatch-ledger.mjs add --contract stamps the add event's
     // runId, but nothing stopped a lead from skipping --contract altogether — an unbound add
     // still dispatches, still journals, and only mis-keys a row the moment units go out of
@@ -442,6 +446,22 @@ function parseAcceptance(path, contract) {
 function cleanCell(value) { return value.replace(/[|\r\n]/g, ' ').trim(); }
 function atomicWrite(path, contents) { const temp = `${path}.tmp-${process.pid}`; writeFileSync(temp, contents); renameSync(temp, path); }
 
+function recordAcceptance(path, contract, decision, binding) {
+  const lock = `${path}.lock`;
+  try { mkdirSync(lock); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error(`acceptance ledger mutation lock exists: ${lock}`);
+    throw error;
+  }
+  try {
+    const attempt = readAcceptance(path, contract).filter((row) => row.criterion === decision.criterion).length + 1;
+    let prefix = ACCEPT_HEADER;
+    if (existsSync(path)) prefix = readFileSync(path, 'utf8').endsWith('\n') ? '' : '\n';
+    appendFileSync(path, prefix + renderAcceptance({ ...decision, attempt }, binding));
+    return attempt;
+  } finally { rmdirSync(lock); }
+}
+
 // WHY (OI-10): a version 4 run needs a snapshot receipt, host capabilities, and a runtime block
 // before check can pass, and leads skipped the contract rather than capture them by hand. init
 // fills every field the tree can answer and leaves the judgment fields empty, so check keeps
@@ -543,25 +563,43 @@ if (command === 'init') {
   if (f['--strict'] && f['--in-flight']) usage();
   const root = resolve(f['--root'] || process.cwd()); printReconciliation(reconcile(loadContract(resolve(f['--contract']), root), resolve(f['--ledger']), f['--strict'] ? 'final' : f['--in-flight'] ? 'in-flight' : 'plan'));
 } else if (command === 'record') {
-  const f = flags(process.argv.slice(3), new Set(['--contract', '--acceptance', '--criterion', '--verdict', '--proof', '--actor', '--reason', '--root'])); if (!f['--contract'] || !f['--acceptance'] || !f['--criterion'] || !f['--verdict'] || !f['--proof'] || !f['--actor']) usage();
-  const root = resolve(f['--root'] || process.cwd()); const contract = loadContract(resolve(f['--contract']), root); const criterion = contract.quality.criteria.find((x) => x.id === f['--criterion']); if (!criterion) die(`unknown criterion ${f['--criterion']}`); if (!['PASS', 'FAIL', 'UNKNOWN', 'N/A'].includes(f['--verdict'])) die('invalid verdict');
-  if (!cleanCell(f['--proof'])) die('proof must be nonempty');
-  const actor = f['--actor']; const actorProblem = actorError(criterion, actor); if (actorProblem) die(actorProblem);
-  const acceptance = resolve(f['--acceptance']); const attempt = parseAcceptance(acceptance, contract).filter((x) => x.criterion === criterion.id).reduce((max, x) => Math.max(max, x.attempt), 0) + 1;
-  if (!existsSync(acceptance)) writeFileSync(acceptance, ACCEPT_HEADER);
-  appendFileSync(acceptance, `| ${criterion.id} | ${attempt} | ${f['--verdict']} | ${cleanCell(f['--proof'])} | ${cleanCell(actor)} | ${cleanCell(f['--reason'] || '')} |\n`); console.log(`ok recorded ${criterion.id} attempt ${attempt}`);
+  const f = flags(process.argv.slice(3), new Set(['--contract', '--acceptance', '--criterion', '--verdict', '--proof', '--actor', '--reason', '--dispatch-ledger', '--root']));
+  if (!f['--contract'] || !f['--acceptance'] || !f['--criterion'] || !f['--verdict'] || !f['--proof'] || !f['--actor']) usage();
+  const root = resolve(f['--root'] || process.cwd());
+  const contractPath = resolve(f['--contract']);
+  const contract = loadContract(contractPath, root);
+  const criterion = contract.quality.criteria.find((item) => item.id === f['--criterion']);
+  if (!criterion) die(`unknown criterion ${f['--criterion']}`);
+  const verdict = f['--verdict'];
+  if (!['PASS', 'FAIL', 'UNKNOWN', 'N/A'].includes(verdict)) die('invalid verdict');
+  const proof = cleanCell(f['--proof']);
+  if (!proof) die('proof must be nonempty');
+  const actor = f['--actor'];
+  const actorProblem = actorError(criterion, actor);
+  if (actorProblem || actor !== cleanCell(actor)) die(actorProblem || 'invalid acceptance actor');
+  const decision = { criterion: criterion.id, verdict, proof, actor, reason: cleanCell(f['--reason'] || '') };
+  try {
+    let binding = null;
+    if (contract.version >= 4) {
+      const ledger = f['--dispatch-ledger'] ? resolve(f['--dispatch-ledger']) : resolve(dirname(contractPath), 'DISPATCH_LEDGER.md');
+      const reconciled = reconcile(contract, ledger, 'in-flight');
+      if (reconciled.errors.length) throw new Error(`cannot record acceptance:\n${reconciled.errors.map((error) => `  - ${error}`).join('\n')}`);
+      const evidence = acceptanceBinding(root, contract, criterion, reconciled.journal);
+      if (!evidence.complete && ['PASS', 'N/A'].includes(verdict)) throw new Error(`${criterion.id} requires reports from its planned evidence units`);
+      binding = evidence.binding;
+    }
+    const attempt = recordAcceptance(resolve(f['--acceptance']), contract, decision, binding);
+    console.log(`ok recorded ${criterion.id} attempt ${attempt}`);
+  } catch (error) { die(error.message); }
 } else if (command === 'finalize') {
   const f = flags(process.argv.slice(3), new Set(['--contract', '--acceptance', '--dispatch-ledger', '--result', '--root'])); if (!f['--contract'] || !f['--acceptance'] || !f['--dispatch-ledger'] || !f['--result']) usage();
   const root = resolve(f['--root'] || process.cwd()); const contract = loadContract(resolve(f['--contract']), root); const resultPath = resolve(f['--result']); if (existsSync(resultPath)) die(`result already exists: ${resultPath}`); const reconciled = reconcile(contract, resolve(f['--dispatch-ledger']), 'final'); if (reconciled.errors.length) die(`cannot finalize:\n${reconciled.errors.map((x) => `  - ${x}`).join('\n')}`);
-  if (contract.version === 4) {
-    const missing = contract.units.filter((unit) => {
-      const artifact = resolve(root, unit.artifact);
-      try { return !existsSync(artifact) || !readFileSync(artifact).length; } catch { return true; }
-    });
-    if (missing.length) die(`cannot finalize; missing or empty operative artifacts: ${missing.map((unit) => unit.id).join(', ')}`);
-  }
-  const latest = new Map(); for (const row of parseAcceptance(resolve(f['--acceptance']), contract)) { if (!latest.has(row.criterion) || latest.get(row.criterion).attempt < row.attempt) latest.set(row.criterion, row); }
+  let reports;
+  try {
+    if (contract.version >= 4) reports = verifyAcceptanceReports(root, contract, reconciled.journal);
+  } catch (error) { die(`cannot finalize; ${error.message}`); }
+  const latest = latestAcceptance(parseAcceptance(resolve(f['--acceptance']), contract), contract, root, reconciled.journal, reports);
   const failed = contract.quality.criteria.filter((x) => x.blocking && latest.get(x.id)?.verdict !== 'PASS'); if (failed.length) die(`cannot finalize; blocking criteria not PASS: ${failed.map((x) => x.id).join(', ')}`);
-  const result = { version: 1, runId: contract.runId, revision: contract.revision, head: contract.head, status: 'PASS', criteria: contract.quality.criteria.map((x) => ({ id: x.id, verdict: latest.get(x.id)?.verdict || 'MISSING' })), dispatch: { planned: contract.units.length, reported: reconciled.rows.length }, completedAt: new Date().toISOString() };
+  const result = { version: 1, runId: contract.runId, revision: contract.revision, head: contract.head, status: 'PASS', criteria: acceptanceVerdicts(contract, latest), dispatch: { planned: contract.units.length, reported: reconciled.rows.length }, completedAt: new Date().toISOString() };
   atomicWrite(resultPath, `${JSON.stringify(result, null, 2)}\n`); console.log(`ok finalized ${contract.runId}`);
 } else usage();

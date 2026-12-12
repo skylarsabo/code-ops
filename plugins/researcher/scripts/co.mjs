@@ -48,6 +48,8 @@ const TABLE = {
   },
   run: {
     preflight: 'preflight.mjs',
+    prepare: { script: 'worker-brief.mjs', cmd: 'prepare' },
+    register: { script: 'dispatch-ledger.mjs', cmd: 'register' },
     ledger: 'dispatch-ledger.mjs',
     receipt: 'run-proof.mjs',
     contract: 'run-contract.mjs',

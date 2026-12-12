@@ -33,13 +33,13 @@
 // path only, see reportPathOf). It never holds a prompt or message content. Reading is defensive:
 // a malformed line is skipped.
 //
-// ROUTING FIELDS. A `dispatched` row also carries `unit`, `requestedTier`, `requestedEffort`
-// (parsed from the brief's `Unit:`, `Tier:`, and `Effort:` lines, with the label rule the dispatch
-// guard uses for brief fields), `appliedModel` (the dispatch's `model` override, else the agent
-// frontmatter `model:`), `appliedEffort` with `effortSource` (`workflow` for an `effort` option on the
-// dispatch, `frontmatter` for the agent's `effort:`), and `flag` (`ok`, `under`, or `over`: the
-// applied rung against the requested one). A field that is absent records `null`; none of them
-// can fail the hook. One more field, `routeKind`, is the unit kind from the brief's `Route basis:`
+// ROUTING FIELDS. A `dispatched` row carries `unit`, `size`, `roundBudget`, `requestedTier`, and
+// `requestedEffort` from brief labels. `appliedModel` and `appliedEffort` record the declared
+// dispatch options or Claude agent frontmatter, with `modelSource` and `effortSource` recording
+// their provenance. `appliedTier` classifies that declared binding using the requested tier where
+// the registry lists a collapse. `flag` compares it with the requested tier. An absent field is
+// `null`. These fields describe configuration. Completion rows can carry allowlisted host counters
+// when present. One more field, `routeKind`, is the unit kind from the brief's `Route basis:`
 // line (its first `;` field); unlike the others it is left off the row when the brief has none, so
 // rows written before it existed read the same. `attemptOf` derives a unit's attempt from the rows, and `routingSummary` reads
 // the rows back as the starvation and overuse advisories (advisory only, never a failure).
@@ -47,8 +47,7 @@
 // HOSTS. A Grok SubagentStop carries camelCase `subagentId` and `subagentType` and no `agent_id`;
 // `rowsFromPayload` maps them when the snake_case fields are absent.
 //
-// Imports node builtins and two sibling scripts (`ledger-grammar.mjs`, `model-tiers.mjs`), both
-// vendored beside it, so it carries no third-party dependency.
+// Imports node builtins and sibling scripts vendored beside it.
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -56,7 +55,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LEDGER_ROW_RE, replayDispatchJournal } from './ledger-grammar.mjs';
-import { PROVIDER_TIERS } from './model-tiers.mjs';
+import { DISPATCH_RUNGS as TIER_RUNGS, PROVIDER_SPECIALISTS, PROVIDER_TIERS, UNIT_SIZES, modelClassOf, modelSupportsTier } from './model-tiers.mjs';
 
 const DESCRIPTION_MAX = 80;
 const REASON_MAX = 200;
@@ -77,7 +76,8 @@ const PATH_START = /^(?:[A-Za-z]:[\\/]|~?[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])/;
 const FILE_END = /^(.+?\.[A-Za-z0-9]{1,8})(?=$|[\s)`"',;:])/;
 
 const SAFE_AGENT = /^[A-Za-z0-9_-]{1,128}$/;
-const TIER_RUNGS = ['light', 'mid', 'strong', 'premium', 'frontier'];
+const TIER_NAMES = new Set(TIER_RUNGS);
+const SIZE_NAMES = new Set(UNIT_SIZES.map((size) => size.toLowerCase()));
 const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const UNIT_MAX = 80;
 const MODEL_MAX = 64;
@@ -107,7 +107,7 @@ function strings(value, depth = 0, out = []) {
 
 function agentIdOf(response) {
   if (response && typeof response === 'object') {
-    for (const key of ['agentId', 'subagent_id', 'subagentId']) {
+    for (const key of ['agentId', 'agent_id', 'subagent_id', 'subagentId']) {
       if (typeof response[key] === 'string' && response[key]) return response[key];
     }
   }
@@ -201,18 +201,22 @@ function frontmatterOf(agentType, agentsDir) {
   return { model: field('model'), effort: field('effort') };
 }
 
-// The Claude model families and the rung each serves, from the one ladder in model-tiers.mjs: haiku
-// light, sonnet mid, opus strong, fable frontier. A family name matches inside a full id, so a stamp
-// from an earlier pin (`claude-sonnet-5-5`, `claude-fable-5-1`) keeps the rung of its family.
+// The short Claude aliases are the only non-id labels the host uses for these models.
 const FAMILY_RUNGS = Object.entries(PROVIDER_TIERS.anthropic.aliases).map(([rung, family]) => [family, rung]);
+const PREMIUM_MODELS = new Set([
+  ...Object.values(PROVIDER_TIERS).map((provider) => provider.models.premium),
+  ...Object.values(PROVIDER_SPECIALISTS).flat().filter((entry) => entry.premium).map((entry) => entry.model),
+]);
 
-// The rung a dispatch's model id or alias runs at, or null for an id no family names, so its flag is
-// null. Never `premium`: premium and frontier share one model (premiumCollapse), so the model cannot
-// tell them apart and a premium dispatch reads `frontier`. The brief's `Tier:` line carries the
-// difference, which is why `compareRungs` lets a frontier model meet a premium request.
-export function rungOfModel(model) {
+// A collapsed model needs a compatible tier declaration to disambiguate its binding.
+export function rungOfModel(model, requestedTier) {
   const id = typeof model === 'string' ? model.trim().toLowerCase() : '';
-  return FAMILY_RUNGS.find(([family]) => id.includes(family))?.[1] ?? null;
+  const classification = modelClassOf(id);
+  const family = FAMILY_RUNGS.find(([name]) => id === name)?.[1];
+  if (requestedTier === 'premium' && (family === 'frontier' || (classification !== 'strong' && PREMIUM_MODELS.has(id)))) return 'premium';
+  if (TIER_NAMES.has(classification)) return classification;
+  if (classification === 'ambiguous' && modelSupportsTier(id, requestedTier)) return requestedTier;
+  return family ?? null;
 }
 
 // The sign of the applied rung against the requested one: -1 under, 0 ok, 1 over. A frontier model
@@ -227,28 +231,39 @@ const routeKindOf = (prompt) => {
   return kind && /^[a-z][a-z-]{0,23}$/.test(kind) ? kind : null;
 };
 
-// The routing fields of one `dispatched` row. Brief lines are read for the unit, tier, effort, and
-// route kind only; no other brief text is kept. Every field is null when its source is absent,
-// except `routeKind`, which is then omitted.
-function routingOf(input, agentType, agentsDir) {
-  const prompt = input.prompt;
-  const fm = frontmatterOf(agentType, agentsDir);
-  const option = typeof input.effort === 'string' && input.effort.trim() ? input.effort.trim().toLowerCase().slice(0, 16) : null;
-  const appliedModel = typeof input.model === 'string' && input.model.trim() ? input.model.trim().slice(0, MODEL_MAX) : fm.model;
-  const requestedTier = wordIn(briefLine(prompt, 'Tier'), new Set(TIER_RUNGS));
-  const applied = rungOfModel(appliedModel);
+function routingOf(input, prompt, agentType, agentsDir, spawn) {
+  const fm = spawn ? { model: null, effort: null } : frontmatterOf(agentType, agentsDir);
+  const effort = input.effort ?? input.reasoning_effort;
+  const option = typeof effort === 'string' && effort.trim() ? effort.trim().toLowerCase().slice(0, 16) : null;
+  const model = typeof input.model === 'string' ? input.model.trim().slice(0, MODEL_MAX) : '';
+  const appliedModel = model || fm.model;
+  const requestedTier = wordIn(briefLine(prompt, 'Tier'), TIER_NAMES);
+  const appliedTier = rungOfModel(appliedModel, requestedTier);
   const routeKind = routeKindOf(prompt);
+  const size = wordIn(briefLine(prompt, 'Size'), SIZE_NAMES)?.toUpperCase() ?? null;
+  const roundBudget = Number(/^([0-9]+)(?:\s|$)/.exec(briefLine(prompt, 'Round budget') ?? '')?.[1]);
   return {
     unit: oneLine(briefLine(prompt, 'Unit') ?? '', UNIT_MAX) || null,
     scopeHash: scopeHashOf(prompt),
+    size,
+    roundBudget: Number.isSafeInteger(roundBudget) && roundBudget > 0 ? roundBudget : null,
     requestedTier,
     requestedEffort: wordIn(briefLine(prompt, 'Effort'), EFFORT_LEVELS),
     appliedModel: appliedModel ?? null,
+    modelSource: model ? 'dispatch' : fm.model ? 'frontmatter' : null,
+    appliedTier,
     appliedEffort: option ?? fm.effort,
-    effortSource: option ? 'workflow' : fm.effort ? 'frontmatter' : null,
-    flag: requestedTier && applied ? ['under', 'ok', 'over'][compareRungs(applied, requestedTier) + 1] : null,
+    effortSource: option ? (spawn ? 'dispatch' : 'workflow') : fm.effort ? 'frontmatter' : null,
+    flag: requestedTier && appliedTier ? ['under', 'ok', 'over'][compareRungs(appliedTier, requestedTier) + 1] : null,
     ...(routeKind && { routeKind }),
   };
+}
+
+function completionCounters(payload) {
+  const counters = Object.fromEntries(Object.entries({ totalTokens: payload?.totalTokens,
+    toolCalls: payload?.totalToolUseCount, durationMs: payload?.totalDurationMs })
+    .filter(([, value]) => Number.isSafeInteger(value) && value >= 0));
+  return Object.keys(counters).length ? { counters } : {};
 }
 
 // The rows one hook payload earns: none, one `dispatched` row, a `dispatched` row with its
@@ -264,7 +279,7 @@ export function rowsFromPayload(payload, now = new Date(), { agentsDir = join(di
   const tool = payload.tool_name ?? payload.toolName;
   if (DISPATCH_TOOLS.has(tool)) {
     const input = payload.tool_input ?? payload.toolInput ?? {};
-    const response = payload.tool_response ?? payload.toolResponse;
+    const response = payload.tool_response ?? payload.toolResponse ?? payload.toolResult ?? payload.tool_result;
     const agent_id = agentIdOf(response);
     if (!agent_id) return [];
     // Grok's spawn defaults to a background child. An explicit false is foreground.
@@ -272,10 +287,13 @@ export function rowsFromPayload(payload, now = new Date(), { agentsDir = join(di
     const background = spawn
       ? input.background !== false && input.run_in_background !== false
       : response?.status === 'async_launched' || input.run_in_background === true || input.background === true;
-    const agent_type = typeof input.subagent_type === 'string' ? input.subagent_type : '';
-    const report_path = reportPathOf(input.prompt);
-    const dispatched = { status: 'dispatched', agent_id, agent_type, session_id, description: oneLine(input.description), background, cwd: String(payload.cwd ?? ''), launched_at: at, ...(report_path && { report_path }), ...routingOf(input, agent_type, agentsDir) };
-    return background ? [dispatched] : [dispatched, { status: 'reported', agent_id, agent_type, session_id, reported_at: at }];
+    const type = input.subagent_type ?? input.agent_type;
+    const agent_type = typeof type === 'string' ? type : '';
+    const prompt = input.prompt ?? (spawn ? input.message : undefined);
+    const report_path = reportPathOf(prompt);
+    const dispatched = { status: 'dispatched', agent_id, agent_type, session_id, description: oneLine(input.description), background, cwd: String(payload.cwd ?? ''), launched_at: at,
+      ...(report_path && { report_path }), ...routingOf(input, prompt, agent_type, agentsDir, spawn) };
+    return background ? [dispatched] : [dispatched, { status: 'reported', agent_id, agent_type, session_id, reported_at: at, ...completionCounters(response) }];
   }
   const hook = payload.hook_event_name ?? payload.hookEventName;
   // Grok's SubagentStop carries `subagentId` and `subagentType` and no snake_case form.
@@ -283,7 +301,7 @@ export function rowsFromPayload(payload, now = new Date(), { agentsDir = join(di
   const agent_type = payload.agent_type || payload.subagentType;
   if ((hook === 'SubagentStop' || (!hook && !tool)) && typeof agent_id === 'string' && agent_id
     && typeof agent_type === 'string' && agent_type) {
-    return [{ status: stopFailed(payload) ? 'failed' : 'reported', agent_id, agent_type, session_id, reported_at: at }];
+    return [{ status: stopFailed(payload) ? 'failed' : 'reported', agent_id, agent_type, session_id, reported_at: at, ...completionCounters(payload) }];
   }
   return [];
 }
@@ -444,8 +462,8 @@ export function attemptOf(rows, unit) {
 
 // The routing advisories over `dispatched` rows, each agent once. Judgment dispatches are the
 // strong-floor agents. `triggered` is the judgment dispatches that asked for premium or frontier
-// (`requestedTier`), or the ones `options.triggered(row)` selects; a triggered dispatch whose applied
-// rung is below premium is starved. `premium` counts judgment dispatches applied at premium or
+// (`requestedTier`), or the ones `options.triggered(row)` selects; a triggered dispatch with a declared
+// binding below premium is starved. `premium` counts judgment dispatches declared at premium or
 // above, and the overuse advisory fires when its share of judgment dispatches exceeds `ceiling`
 // (a guess until ledgers measure it) and there are at least `MIN_OVERUSE_DISPATCHES` of them; below
 // that a share is noise, so the line prints the counts without the verdict. Advisory only: it
@@ -459,22 +477,26 @@ export function routingSummary(rows, { ceiling = DEFAULT_PREMIUM_CEILING, trigge
   const judgment = (Array.isArray(rows) ? rows : []).filter((r) => {
     if (r.status !== 'dispatched' || !JUDGMENT_AGENTS.has(String(r.agent_type ?? '').split(':').pop())) return false;
     if (!r.agent_id) return true;
-    return !seen.has(r.agent_id) && Boolean(seen.add(r.agent_id));
+    const key = JSON.stringify([r.session_id ?? null, r.agent_id]);
+    return !seen.has(key) && Boolean(seen.add(key));
   });
-  // rungOfModel never answers `premium`, so this is the frontier model (Fable) alone; an Opus
-  // dispatch is the strong pin and does not count.
-  const atPremium = (r) => TIER_RUNGS.indexOf(rungOfModel(r.appliedModel)) >= TIER_RUNGS.indexOf('premium');
-  const premium = judgment.filter(atPremium).length;
-  const asked = judgment.filter(triggered);
-  const starvedCount = asked.filter((r) => !atPremium(r)).length;
+  const routes = judgment.map((row) => ({ row, tier: row.appliedTier ?? rungOfModel(row.appliedModel, row.requestedTier) }));
+  const atPremium = (tier) => tier === 'premium' || tier === 'frontier';
+  const premium = routes.filter(({ tier }) => atPremium(tier)).length;
+  const unknown = routes.filter(({ tier }) => !tier).length;
+  const asked = routes.filter(({ row }) => triggered(row));
+  const triggeredUnknown = asked.filter(({ tier }) => !tier).length;
+  const starvedCount = asked.filter(({ tier }) => tier && !atPremium(tier)).length;
   const share = judgment.length ? premium / judgment.length : 0;
   const starved = starvedCount > 0;
   const overused = judgment.length >= MIN_OVERUSE_DISPATCHES && share > ceiling;
   const advisories = [];
-  if (starved) advisories.push(`advisory: routing starved - ${starvedCount} of ${asked.length} triggered judgment dispatch(es) ran below premium`);
+  if (starved) advisories.push(`advisory: routing starved - ${starvedCount} of ${asked.length - triggeredUnknown} classified triggered judgment dispatch(es) had a binding below premium`);
   if (overused) advisories.push(`advisory: routing overuse - premium share ${Math.round(share * 100)}% (${premium} of ${judgment.length} judgment dispatches) is above the ${Math.round(ceiling * 100)}% ceiling`);
-  const verdict = [starved && 'STARVED', overused && 'OVERUSED'].filter(Boolean).join('/') || 'ok';
-  return { judgment: judgment.length, triggered: asked.length, premium, share, ceiling, starved, overused, advisories, line: `Routing: ${judgment.length} judgment, ${asked.length} triggered, ${premium} premium -> ${verdict}` };
+  const verdict = [starved && 'STARVED', overused && 'OVERUSED'].filter(Boolean).join('/') || (unknown ? 'incomplete' : 'ok');
+  const coverage = unknown ? `, ${unknown} unknown` : '';
+  return { judgment: judgment.length, triggered: asked.length, premium, unknown, triggeredUnknown, share, ceiling, starved, overused,
+    advisories, line: `Routing: ${judgment.length} judgment, ${asked.length} triggered, ${premium} premium${coverage} -> ${verdict}` };
 }
 
 // Appends a `failed` row with the operator's reason for a worker whose report was lost. The row

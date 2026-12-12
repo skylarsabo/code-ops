@@ -10,7 +10,7 @@
 // session runs, so the carrier is split: this step surfaces what the floors ARE on every
 // host, and the orchestrator doctrine makes the lead route dispatches at or above them.
 // The step never fails the preflight — a missing agents dir is normal off-plugin.
-//   node scripts/preflight.mjs [--need gh] [--artifact-dir <dir>]
+//   node scripts/preflight.mjs [--need gh] [--artifact-dir <dir>] [--lead-model <id>]
 // Exit 0 = go (advisories allowed), 1 = hard requirement missing or bad invocation (unknown
 // flag, or a missing/blank value for --need / --artifact-dir). `--help` prints usage and exits 0.
 
@@ -19,16 +19,22 @@ import { writeFileSync, rmSync, mkdirSync, readFileSync, readdirSync, existsSync
 import { join, dirname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exitOnHelp } from './cli-lib.mjs';
+import { canSignAcceptance } from './model-tiers.mjs';
 
 const argv = process.argv.slice(2);
-exitOnHelp(argv, 'usage: preflight.mjs [--need <tool>]... [--artifact-dir <dir>]');
+exitOnHelp(argv, 'usage: preflight.mjs [--need <tool>]... [--artifact-dir <dir>] [--lead-model <id>]');
 const needs = [];
 let artifactDir = null;
+let leadModel;
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--need') {
     const v = argv[++i];
     if (v === undefined || v.trim() === '' || v.startsWith('--')) { console.error('x --need needs a value'); process.exit(1); }
     needs.push(v);
+  } else if (argv[i] === '--lead-model') {
+    const id = argv[++i];
+    if (leadModel || !id?.trim() || id.startsWith('--')) { console.error('x --lead-model needs one model id'); process.exit(1); }
+    leadModel = id.trim();
   } else if (argv[i] === '--artifact-dir') {
     artifactDir = argv[++i];
     if (artifactDir === undefined || artifactDir.trim() === '' || artifactDir.startsWith('--')) { console.error('x --artifact-dir needs a value'); process.exit(1); }
@@ -41,6 +47,13 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 const errors = [];
+if (leadModel) {
+  if (!canSignAcceptance(leadModel)) {
+    console.error('x model cannot sign lead acceptance. Select a registered strong or frontier signer before preparing work.');
+    process.exit(1);
+  }
+  console.log(`  eligible lead signer: ${leadModel}`);
+}
 const advise = (m) => console.log(`  advisory: ${m}`);
 // Every child process carries a timeout so a prompting or shimmed binary degrades
 // like a nonzero exit instead of hanging the gate (the no-hang invariant, enforced).
