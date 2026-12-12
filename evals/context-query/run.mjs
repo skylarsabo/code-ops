@@ -8,6 +8,7 @@
 // a temp dir through CODE_OPS_INDEX_DIR, and pins the contract:
 //   - refresh indexes every tracked code file and re-parses only what changed;
 //   - find answers exact names, `path:name` pins, and --fuzzy substrings;
+//   - read returns only fresh, unambiguous indexed spans within a UTF-8 byte budget;
 //   - callers resolves same-file first, then an imported name (an `as` alias included), and a
 //     local shadow never claims a call meant for the import;
 //   - callees lists a body's calls with their resolution and marks builtins unresolved;
@@ -26,7 +27,7 @@
 //     and a provider definition joins a file only on a line the rules left free.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +61,8 @@ try {
   git('commit', '-q', '-m', 'fixture');
 
   // ---------------------------------------------------------------- refresh
+  const cold = qj('read', 'src/text.js:slugify');
+  expect(cold.r.status === 1 && cold.j?.error === 'NO_INDEX' && !cold.j.complete, 'read needs an existing index');
   const first = qj('refresh');
   expect(first.r.status === 0 && first.j?.files === 11 && first.j.parsed === 11, `refresh must index the eleven code files, got ${first.r.stdout}${first.r.stderr}`);
   const again = qj('refresh');
@@ -328,6 +331,92 @@ try {
   expect(oversized.r.status === 1 && oversized.j?.complete === false && oversized.j.error === 'BUDGET_EXCEEDED'
     && !oversized.j.results.length && Buffer.byteLength(oversized.r.stdout) <= 4000, 'default JSON budget fails closed');
   console.log('ok   grouped find rejects ambiguity and enforces UTF-8 budgets');
+
+  // ---------------------------------------------------------------- read
+  const page = 'src/lib/page.js:paginate';
+  const ordered = [eight[6], page, eight[0]];
+  const read = qj('read', ...ordered);
+  const rows = read.j?.results ?? [];
+  expect(read.r.status === 0 && read.j?.complete === true && rows.length === 3
+    && rows.every((row, i) => row.symbol === ordered[i] && row.status === 'found')
+    && rows[0].source === 'def func6():\n    pass' && rows[1].file === 'src/lib/page.js'
+    && rows[1].line === 3 && rows[1].end === 6 && rows[1].source.includes('rows.slice')
+    && !rows[1].source.includes('export const') && rows[2].line === 1, 'read returns the indexed ranges in pin order');
+  const single = q('read', page);
+  expect(single.status === 0 && single.stdout.includes('src/lib/page.js:3-6') && single.stdout.includes('5   return rows.slice')
+    && !single.stdout.includes('export const'), 'single read anchors only the requested span');
+  const mixed = qj('read', page, `${file}:repeat`, 'lib/page.js:paginate', 'src/lib/page.js:absent');
+  expect(mixed.r.status === 1 && mixed.j?.complete === false
+    && mixed.j.results.map((row) => row.status).join() === 'found,ambiguous,missing,missing'
+    && mixed.j.results.slice(1).every((row) => !('source' in row)), 'read never guesses between definitions or matches a suffix');
+  for (const invalid of [
+    [], [page, page], [...eight, page], [page, '--fuzzy'], [page, '--no-stale-check'], [page, '--budget', '199'],
+    [page, 'paginate'], [page, 'src/page.js:'], [page, 'src/page.js:*'], [page, 'C:paginate'],
+    ...['./src', 'src/../src', 'src/.', 'src/', '/src', 'C:/src', 'C:src', 'x\\src', '-src'].map((path) => [page, `${path}/a.js:f`]),
+  ]) {
+    const badRead = q('read', ...invalid);
+    expect(badRead.status === 2 && !badRead.stdout, `invalid read must exit 2 without source: ${invalid.join(' ')}`);
+  }
+  for (const flags of [[], ['--json']]) {
+    const answer = q('read', ...eight, ...flags);
+    const bytes = Buffer.byteLength(answer.stdout);
+    expect(answer.status === 0 && bytes > answer.stdout.length && answer.stdout.endsWith('\n'), 'eight UTF-8 spans fit');
+    if (!flags.length) expect(answer.stdout.includes('16     pass'), 'the measured text includes original line numbers');
+    const exact = q('read', ...eight, ...flags, '--budget', String(bytes));
+    expect(exact.status === 0 && exact.stdout === answer.stdout, 'read counts the final newline in the byte budget');
+    const short = q('read', ...eight, ...flags, '--budget', String(bytes - 1));
+    expect(short.status === 1 && Buffer.byteLength(short.stdout) <= 200 && short.stdout.includes('BUDGET_EXCEEDED')
+      && !short.stdout.includes(file), 'one byte short drops all spans');
+  }
+  const huge = qj('read', ...eight.map((pin) => pin + 'x'.repeat(600)));
+  expect(huge.r.status === 1 && huge.j?.error === 'BUDGET_EXCEEDED' && !huge.j.complete
+    && !huge.j.results.length && Buffer.byteLength(huge.r.stdout) <= 4000, 'read enforces the default byte budget');
+  // Change one file immediately after the read. A second read would return
+  // different lines even though the first buffer passed the digest check.
+  const probe = join(store, 'probe.cjs');
+  writeFileSync(probe, `
+    const fs = require('node:fs');
+    const read = fs.readFileSync;
+    const counts = { 'index.json': 0, 'page.js': 0, 'café.py': 0 };
+    fs.readFileSync = (path, ...args) => {
+      const bytes = read(path, ...args);
+      const name = typeof path === 'string' && require('node:path').basename(path);
+      if (Object.hasOwn(counts, name)) counts[name]++;
+      if (name === 'café.py') fs.writeFileSync(path, 'def func0(): return 500');
+      return bytes;
+    };
+    require('node:module').syncBuiltinESMExports();
+    process.on('exit', () => fs.writeFileSync('counts.json', JSON.stringify(counts)));
+  `);
+  const observed = spawnSync('node', ['--require', probe, query, 'read', ...ordered, '--json'], { cwd: work, encoding: 'utf8', env });
+  const countsRead = JSON.parse(readFileSync(join(work, 'counts.json'), 'utf8'));
+  expect(observed.status === 0 && observed.stdout === read.r.stdout && Object.values(countsRead).every((n) => n === 1),
+    'read loads one index and serves all pins from the single verified buffer for each source');
+  const changed = qj('read', ...ordered);
+  expect(changed.r.status === 1 && changed.j?.complete === false && changed.j.stale.length === 1
+    && changed.j.stale[0].why === 'changed' && changed.j.results.map((row) => row.status).join() === 'stale,found,stale'
+    && !changed.r.stdout.includes('def func'), 'a changed file withholds every affected source span');
+  const saved = readFileSync(indexPath, 'utf8');
+  const malformed = JSON.parse(saved);
+  malformed.files['src/lib/page.js'].defs.find((def) => def.name === 'paginate').end = 999;
+  writeFileSync(indexPath, JSON.stringify(malformed));
+  const overrun = qj('read', page);
+  expect(overrun.r.status === 1 && overrun.j?.complete === false && overrun.j.results[0].status === 'invalid'
+    && !overrun.r.stdout.includes('rows.slice'), 'an out-of-bounds span cannot silently return clipped source');
+  writeFileSync(indexPath, saved);
+  renameSync(join(work, 'src/lib'), join(store, 'outside'));
+  const gone = qj('read', page);
+  expect(gone.r.status === 1 && gone.j?.stale[0].why === 'gone' && !gone.r.stdout.includes('rows.slice'), 'gone source is stale');
+  symlinkSync(join(store, 'outside'), join(work, 'src/lib'), 'junction');
+  const escape = q('read', page);
+  expect(escape.status === 2 && !escape.stdout, 'even matching bytes outside the repository must be rejected');
+  // A dangling link still makes the whole request invalid, even with a fresh first pin.
+  const sibling = 'src/text.js:slugify';
+  expect(q('read', sibling).status === 0, 'the sibling pin is fresh');
+  renameSync(join(store, 'outside'), join(store, 'retired'));
+  const dangling = q('read', sibling, page, '--json');
+  expect(dangling.status === 2 && !dangling.stdout, 'a dangling parent link must reject the request before printing any source');
+  console.log('ok   read checks exact pins, spans, byte budgets, drift, and symlink escapes');
 } finally {
   for (const dir of [work, store, providerStore, stubStore, stubBin]) rmSync(dir, { recursive: true, force: true });
 }

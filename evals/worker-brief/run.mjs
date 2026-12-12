@@ -102,10 +102,36 @@ function checkPreparedBrief() {
   check('preparation requires a fresh report path', result.status === 1 && /fresh report path/.test(result.out)
     && readFileSync(join(root, unit.artifact), 'utf8') === 'Existing result.\n', result.out);
   rmSync(join(root, unit.artifact));
+  const pinned = [...prepare, '--pin', 'target.mjs:scoped', '--anchor', 'target.mjs:1'];
+  result = run(pinned);
+  check('an explicit pin batches the scoped read with the view without embedding source', result.status === 0
+    && /co context query read/.test(readFileSync(out, 'utf8'))
+    && readFileSync(out, 'utf8').includes('["target.mjs:scoped"]')
+    && !readFileSync(out, 'utf8').includes('export const scoped')
+    && JSON.parse(readFileSync(receiptPath, 'utf8')).request.pins.join() === 'target.mjs:scoped', result.out);
+  const pinnedPrompt = readFileSync(out);
+  const pinnedReceipt = readFileSync(receiptPath);
+  result = run(verify);
+  check('verification replays the prepared pin guidance', result.status === 0, result.out);
+  for (const invalid of [
+    ['caller.mjs:neighbor'], ['target.mjs:scoped', 'target.mjs:scoped'], ['target.mjs:1'],
+    ['../target.mjs:scoped'], ['target.mjs:bad;name'], Array.from({ length: 9 }, (_, n) => `target.mjs:f${n}`),
+  ]) {
+    result = run([...prepare, ...invalid.flatMap(pin => ['--pin', pin])]);
+    check(`invalid or unscoped pins preserve the prepared output (${invalid[0]})`,
+      result.status === 1 && /pin/i.test(result.out) && !/unknown flag/.test(result.out)
+      && readFileSync(out).equals(pinnedPrompt) && readFileSync(receiptPath).equals(pinnedReceipt), result.out);
+  }
+  const small = [...pinned];
+  small[small.indexOf('--max-bytes') + 1] = String(pinnedPrompt.length - 1);
+  result = run(small);
+  check('pin instructions count against the prompt budget', result.status === 1 && /prompt byte budget exceeded/.test(result.out)
+    && readFileSync(out).equals(pinnedPrompt), result.out);
   result = run([...prepare, '--anchor', 'target.mjs:1', '--actor', `lead@${model}`]);
   check('preparation compiles a checked dispatch with an optional actual signer', result.status === 0, result.out);
   if (result.status !== 0) return;
   const prompt = readFileSync(out);
+  check('ordinary briefs carry no query instructions', !/co context query read/.test(prompt));
   const viewBytes = readFileSync(viewPath);
   const view = JSON.parse(viewBytes);
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));

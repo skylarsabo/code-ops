@@ -83,8 +83,14 @@ like "the pager always receives an array, never `undefined`." It then narrows to
 triggering path, meaning the exact branch where an empty query result reaches code that assumes a
 non-empty array.
 
-Tracing is where a run wastes the most context, so use the symbol index instead of reading files
-whole. `co context query find <symbol>` returns the definition as a `file:line` anchor,
+When you already know which functions matter, give their exact paths and names in the
+brief. For example, add `--pin src/text.js:slugify --pin src/lib/page.js:paginate` to
+`co run prepare` if both files are in scope. The worker can read the task and run
+`co context query read src/text.js:slugify src/lib/page.js:paginate --budget 8000`
+in one tool call. Check any branch the indexed range omits. If the names are unknown,
+start with the structural queries.
+
+`co context query find <symbol>` returns the definition as a `file:line` anchor,
 `co context query callers <symbol>` returns every call site, and `co context query blast <symbol>`
 returns the reachable surface. Read the outline of a large file with `co context skim <file>`,
 then read only the range the outline names. The index refreshes after an edit through the

@@ -1212,3 +1212,40 @@ tree, public instructions and checks. Supply boolean `accepted` and `defectDetec
 integer count `regressions` and measured `verificationMs`. The comparator checks the supplied
 pairings and meters. The independent grader owns the quality labels. Include retries and
 failed work. Keep a missing measurement unknown.
+
+## Reading several source spans, 2026-12-12
+
+The lead accounted for 48,181,684 of 53,768,047 tokens in the preceding delivery run.
+Of the lead total, 48,048,896 were cache reads across 175 responses. This made repeated
+rounds a more promising target than shortening a single result.
+
+Three fresh tasks asked for five judgments each across four files. One checked report
+binding and section rules, one checked model routing and signer eligibility, and one
+checked incomplete usage and token arithmetic. Each judgment required both the right
+value and a supporting line within a range fixed before dispatch. Each worker started
+fresh with the same model, medium effort, seven rounds at most and a 140-word report cap.
+The first two methods alternated order by task. Both allowed batching.
+
+| Method | Correct with evidence | Responses | Uncached input | Cache reads | Output | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Targeted shell reads | 15/15 | 9 | 26,472 | 204,032 | 1,001 | 231,505 |
+| Grouped read after opening the task | 15/15 | 9 | 6,792 | 216,576 | 1,077 | 224,445 |
+| Pins in the brief, task and source together | 15/15 | 6 | 20,156 | 129,664 | 985 | 150,805 |
+
+Grouping alone saved 3.0% with the same number of responses. A follow-up supplied the
+five pins up front and asked each worker to open its task and read the spans together.
+This saved 34.9% against the same baseline. The follow-up used fresh workers and reused
+the three tasks. The prompts supplied the pins directly. The optional `co run prepare`
+flag came afterward. The trial cannot separate the effects of ordering, model variation,
+cache reuse and the combined request.
+
+Totals cover worker responses through the final report and include zero cache writes.
+Reasoning is part of output. The coordinator and grading are outside this comparison.
+The sample does not measure billing, a whole lead session, or end-to-end repair work.
+
+To repeat, freeze five exact pins per task, the expected values and acceptable source
+lines. Use separate workers and the same index snapshot and scope for each method.
+For grouped reads, use `co context query read` with an 8000-byte budget. Confirm that
+the numbered output matches concatenated single reads. Here all 210 lines matched.
+Score every value and citation before comparing the assigned attempts in `co run cost`.
+Include failed attempts and keep unmeasured usage unknown.

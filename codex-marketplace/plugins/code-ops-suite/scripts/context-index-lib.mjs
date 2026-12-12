@@ -113,8 +113,9 @@ export function assertNoSymlinkComponents(root, absolute, label = 'path') {
   let cursor = resolve(root);
   for (const component of lexical.split(sep).filter(Boolean)) {
     cursor = resolve(cursor, component);
-    if (!existsSync(cursor)) break;
-    if (lstatSync(cursor).isSymbolicLink()) throw new Error(`${label} must not contain symbolic-link components`);
+    const stat = lstatSync(cursor, { throwIfNoEntry: false });
+    if (!stat) break;
+    if (stat.isSymbolicLink()) throw new Error(`${label} must not contain symbolic-link components`);
   }
 }
 
@@ -516,4 +517,19 @@ export function repoRelative(root, absolute) {
   const value = toPosix(relative(root, absolute));
   if (!safeRelative(value)) throw new Error('path must stay inside repository');
   return value;
+}
+
+// Briefs carry identifiers only. The reader checks live paths and hashes on use.
+export function parseReadPins(symbols) {
+  if (!Array.isArray(symbols) || !symbols.length || symbols.length > 8 || new Set(symbols).size !== symbols.length) {
+    throw new Error('expected 1-8 distinct source pins');
+  }
+  return symbols.map((symbol) => {
+    const [file, name, extra] = typeof symbol === 'string' ? symbol.split(':') : [];
+    if (!safeRelative(file) || /^-|[\x00-\x1f\x7f]/.test(file) || file.split('/').includes('.')
+      || /^[A-Za-z]$/.test(file) || extra !== undefined || !name || !/^[A-Za-z_$][\w$]*$/.test(name)) {
+      throw new Error('source pins need exact repo-relative file:name pairs with forward slashes');
+    }
+    return { symbol, file, name };
+  });
 }

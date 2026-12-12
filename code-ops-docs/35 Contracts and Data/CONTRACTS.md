@@ -164,7 +164,7 @@ collision check. Evidence: `scripts/attack-chain-graph.mjs`.
 head, staged state, unstaged state, untracked-file policy, and generator digests. Ignored
 content is excluded by policy. Snapshot preparation and replay reject `assume-unchanged`,
 `skip-worktree`, and unresolved index states before hashing worktree bytes. Evidence:
-`scripts/context-index-lib.mjs:72-115`, `scripts/context-index-lib.mjs:230-282`, and
+`scripts/context-index-lib.mjs:72-115`, `scripts/context-index-lib.mjs:231-283`, and
 `scripts/context-snapshot.mjs:108-170`.
 
 The snapshot command can generate a delta only when it receives both a previous receipt and a delta output. A changed snapshot requires a new contract revision and affected bundles. Evidence: `scripts/context-snapshot.mjs:30-35`, `scripts/context-snapshot.mjs:123-170`, and `scripts/run-contract.mjs:57-65`.
@@ -2138,8 +2138,8 @@ prefers an exact path over a suffix match, so a vendored copy never shadows the 
 `BUDGET_EXCEEDED` marker, and appends definition bodies only under `--with-source` and only
 within the same budget. `refresh` re-parses only files whose content sha changed, `refresh
 <path>` re-parses one file, and `--exclude <prefix>` is remembered by the index. Evidence:
-`scripts/context-query.mjs:8-21`, `scripts/context-query.mjs:217`,
-`scripts/context-query.mjs:265`, and `scripts/context-query.mjs:433`.
+`scripts/context-query.mjs:8-24`, `scripts/context-query.mjs:195`,
+`scripts/context-query.mjs:249`, and `scripts/context-query.mjs:438`.
 
 `co context query find src/text.js:slugify src/text.js:truncate --json` resolves two to eight
 distinct pins in order. Use the same exact repository path with forward slashes and plain
@@ -2153,6 +2153,30 @@ The UTF-8 answer including its newline must fit `--budget` (default 4000 bytes, 
 An overflow returns `BUDGET_EXCEEDED`, `complete: false` and no results. MCP returns the JSON
 for either exit. Bad arguments exit 2 or raise MCP error `-32602`. Single-pin find keeps its
 original format and suffix lookup.
+
+To check source across files in one shell call, use
+`co context query read src/text.js:slugify src/lib/page.js:paginate --budget 8000`.
+Give one to eight distinct `path:name` pins, with exact repository paths, forward slashes
+and plain identifiers. Run `co context query refresh` first if the index is missing.
+The CLI prints numbered lines in request order. Each span follows the index's line rules.
+A provider may supply only one line. Check the surrounding code if the decision depends
+on a branch outside the span.
+
+With `--json`, a found row has `file`, `line`, `end` and `source`. The reader checks each
+file's digest against the same bytes it slices. Missing, ambiguous, stale or invalid spans
+have no source. Only a full set of fresh, unique spans gives `complete: true` and exit 0.
+Incomplete reads exit 1. A missing index returns `NO_INDEX`. The UTF-8 limit counts the
+final newline (default 4000 bytes, minimum 200). An overflow returns `BUDGET_EXCEEDED`
+without any spans. Invalid arguments and links exit 2. This command is CLI-only.
+See `scripts/context-query.mjs:610`, `scripts/context-query.mjs:629` and `scripts/context-query.mjs:676`.
+
+To include known symbols in a prepared brief, repeat `--pin path:name` on `co run prepare`.
+Each pin must name a file explicitly in the unit's scope. A caller in the context view alone
+does not qualify. Use one to eight distinct pins. The brief tells the worker to read the
+view and request the spans in one tool call. The prompt budget includes that instruction
+and the identifiers. The receipt records them for replay. Preparation reads no symbol
+bodies. The worker checks the live index when it runs the query. With no pins, the
+instruction is omitted. See `scripts/worker-brief.mjs:167` and `scripts/context-index-lib.mjs:523`.
 
 The ceiling is printed on every edge result. Definitions, spans, calls, and import edges come
 from the line rules in `symbol-lib.mjs`, and that file is the single source of all four readers:
@@ -2168,11 +2192,11 @@ else in the file the caller imports that name from (an `as` alias included), els
 definition of that name in the tree, marked ambiguous, else unresolved. A dynamic import by
 path, a string-built name, or a type-dispatched call stays ambiguous or unresolved by contract.
 A result that touches a file whose content changed since the index was built carries a stale
-banner, and `--no-stale-check` suppresses the check. Evidence: `scripts/symbol-lib.mjs:45`,
+banner. Grouped find and read always check freshness. Evidence: `scripts/symbol-lib.mjs:45`,
 `scripts/symbol-lib.mjs:108`, `scripts/symbol-lib.mjs:158`, `scripts/symbol-lib.mjs:176`,
 `scripts/repo-map.mjs:39`, `scripts/import-graph.mjs:44`, `scripts/import-graph.mjs:74`,
-`scripts/skim.mjs:132`, `scripts/context-query.mjs:281`, `scripts/context-query.mjs:336`, and
-`scripts/context-query.mjs:357`.
+`scripts/skim.mjs:132`, `scripts/context-query.mjs:295`, `scripts/context-query.mjs:330`, and
+`scripts/context-query.mjs:350`.
 
 Two optional providers raise fidelity, and both are data rather than a requirement.
 `refresh --provider ctags|codegraph|none` defaults to `none`, and nothing is spawned unless the
@@ -2183,12 +2207,12 @@ the ctags kind into the index's own, and the signature comes from the tag patter
 is absent, is a different ctags, or fails prints one line on stderr and the rules stand alone, so
 a refresh never fails for a missing tool. `codegraph` is detected and reported, not ingested. The
 index records the providers its definitions came from and `status` prints them. Evidence:
-`scripts/context-query.mjs:31-33`, `scripts/context-query.mjs:119`,
-`scripts/context-query.mjs:165`, `scripts/context-query.mjs:200`, and
-`scripts/context-query.mjs:215`.
+`scripts/context-query.mjs:34-39`, `scripts/context-query.mjs:133`,
+`scripts/context-query.mjs:157`, `scripts/context-query.mjs:195`, and
+`scripts/context-query.mjs:220`.
 
-`context-query-mcp.mjs` is the same queries as a newline-delimited JSON-RPC 2.0 stdio server, so
-a host with no shell reaches them. The server is `code-ops-query` in the plugin manifest's
+`context-query-mcp.mjs` exposes the structural queries through a newline-delimited
+JSON-RPC 2.0 stdio server, so a host with no shell reaches them. The server is `code-ops-query` in the plugin manifest's
 `mcpServers`, and it declares three tools: `context_query`, taking a command of `find`, `callers`,
 `callees`, `blast`, `explore`, or `status` with the applicable `target`, `targets`, `budget`, `fuzzy`, and
 `root`, `context_refresh`, taking optional `paths` and `root`, and `transcript_recall`, which
@@ -2208,7 +2232,7 @@ never reads another repository's index and nothing is committed. The `PostToolUs
 `index-refresh.mjs` is on by default. It calls `refresh <file>` after every edit with a
 five-second budget and prints nothing. Setting `CODE_OPS_INDEX` to `off`, `0`, or `false` in the
 canonical environment turns it off; rendered hosts use their documented process environment.
-Evidence: `scripts/context-query.mjs:96` and
+Evidence: `scripts/context-query.mjs:112` and
 `plugins/code-ops-suite/hooks/index-refresh.mjs:25-36`.
 
 ## Transcript recall

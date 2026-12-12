@@ -14,6 +14,8 @@
 //                             `--page-size` limits the list, `--cursor` continues a page,
 //                             and `--full` requests the whole list with counts
 //   find <symbol>...          one symbol (--fuzzy for substring) or 2-8 exact file:name pins in one file
+//   read <file:name>...       source for 1-8 exact pins across files, within --budget bytes.
+//                             Indexed spans can end before a definition does.
 //   callers <symbol>          call sites that resolve to <symbol>, with the enclosing definition
 //   callees <symbol>          calls inside <symbol>'s body and where each resolves
 //   blast <path>              files that import <path>, transitively to --depth (default 2),
@@ -22,7 +24,8 @@
 //                             --budget bytes (default 4000); `--with-source` appends the bodies
 //                             of the top definitions until the budget is spent
 //
-// <symbol> is a name, or `path:name` to pin one definition. Lookups build an absent index.
+// <symbol> is a name, or `path:name` to pin one definition. Except for read and status,
+// lookups build an absent index.
 // `refresh` keeps it current after edits, and the
 // PostToolUse hook `index-refresh.mjs` calls it on every Edit and Write. That hook is on by
 // default and does nothing when `CODE_OPS_INDEX` is `off`, `0`, or `false`.
@@ -49,13 +52,15 @@
 // usage error or a git failure.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { extname, join, relative, resolve } from 'node:path';
 import { sha256 } from './cli-lib.mjs';
+import { assertNoSymlinkComponents, checkedPath, parseReadPins } from './context-index-lib.mjs';
 import { calls, definitions, imports, isCodeExt } from './symbol-lib.mjs';
 
-const USAGE = 'usage: context-query.mjs <refresh|status|find|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
+const USAGE = 'usage: context-query.mjs <refresh|status|find|read|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
+  + '       read: <file:name>... (1-8 exact pins across files) [--budget <bytes>] [--json]\n'
   + '       status: [--page-size <1..100>] [--cursor <token>] | [--full]\n       find: <symbol> [--fuzzy] | <file:name>... (2-8 exact pins in one file) [--budget <bytes>]';
 const INDEX_VERSION = 1;
 const MAX_FILE_BYTES = 512 * 1024;
@@ -468,6 +473,10 @@ switch (command) {
       showPage ? { ...status, pagination } : status);
     break;
   }
+  case 'read': {
+    readPins(args);
+    break;
+  }
   case 'find': {
     if (!args[0]) die('find needs a symbol');
     if (args.length > 1) {
@@ -593,9 +602,81 @@ function findGroup(symbols) {
     if (!definitions.length) status = stale.length ? 'stale' : 'missing';
     return { symbol: `${file}:${name}`, status, definitions };
   });
+  printPins(results, stale, (row) => [`${row.status} ${row.symbol}`, ...row.definitions.map(anchor)]);
+}
+
+// Hash and slice the same bytes. An edit between two reads could otherwise pass
+// the freshness check and return unrelated lines from the later version.
+function readIndexedFile(file, absolute, entry, stale) {
+  if (!entry || entry.skipped || !isCodeExt(extname(file)) || !Array.isArray(entry.defs)) return { status: 'missing' };
+  let bytes;
+  try {
+    const stat = lstatSync(absolute);
+    if (!stat.isFile()) die('read requires regular files');
+    if (stat.size <= MAX_FILE_BYTES) bytes = readFileSync(absolute);
+  } catch {
+    stale.push({ file, why: 'gone' });
+    return { status: 'stale' };
+  }
+  if (!bytes || sha256(bytes) !== entry.sha) {
+    stale.push({ file, why: 'changed' });
+    return { status: 'stale' };
+  }
+  return { defs: entry.defs, lines: bytes.toString('utf8').split('\n') };
+}
+
+/** @param {string[]} symbols */
+function readPins(symbols) {
+  if (o.fuzzy || !o.staleCheck || o.withSource || o.excludes.length || argv.includes('--provider') || argv.includes('--depth')) {
+    die('read accepts only --root, --json and --budget');
+  }
+  let pins;
+  const paths = new Map();
+  try {
+    pins = parseReadPins(symbols);
+    for (const { file } of pins) {
+      if (paths.has(file)) continue;
+      const absolute = checkedPath(root, file);
+      assertNoSymlinkComponents(root, absolute, 'read path');
+      paths.set(file, absolute);
+    }
+  } catch (error) { die(error.message); }
+
+  // A cold read must not scan the rest of the repository to build the index.
+  const idx = loadIndex();
+  if (!idx?.files) {
+    printer(['no index, run refresh'], { complete: false, error: 'NO_INDEX', results: [], stale: [] });
+    process.exitCode = 1;
+    return;
+  }
+  const stale = [];
+  const files = new Map();
+  for (const [file, absolute] of paths) {
+    const entry = Object.hasOwn(idx.files, file) ? idx.files[file] : null;
+    files.set(file, readIndexedFile(file, absolute, entry, stale));
+  }
+  const results = pins.map(({ symbol, file, name }) => {
+    const { status, defs, lines } = files.get(file);
+    if (status) return { symbol, status };
+    const matches = defs.filter((def) => def?.name === name);
+    if (matches.length !== 1) return { symbol, status: matches.length ? 'ambiguous' : 'missing' };
+    const { line, end } = matches[0];
+    if (!Number.isInteger(line) || !Number.isInteger(end) || line < 1 || end < line || end > lines.length) {
+      return { symbol, status: 'invalid' };
+    }
+    return { symbol, status: 'found', file, line, end, source: lines.slice(line - 1, end).join('\n') };
+  });
+  printPins(results, stale, (row) => {
+    if (row.status !== 'found') return [`${row.status} ${row.symbol}`];
+    const header = `--- indexed span ${row.file}:${row.line}-${row.end}  ${row.symbol.slice(row.file.length + 1)}`;
+    return [header, ...row.source.split('\n').map((line, i) => `${row.line + i} ${line}`)];
+  });
+}
+
+function printPins(results, stale, render) {
   const complete = results.every((row) => row.status === 'found');
   const output = o.json ? JSON.stringify({ complete, results, stale })
-    : [...banner(stale), ...results.flatMap((row) => [`${row.status} ${row.symbol}`, ...row.definitions.map(anchor)])].join('\n');
+    : [...banner(stale), ...results.flatMap(render)].join('\n');
   if (Buffer.byteLength(output) + 1 > o.budget) {
     printer([`!! BUDGET_EXCEEDED at ${o.budget} bytes`],
       { complete: false, error: 'BUDGET_EXCEEDED', budget: o.budget, results: [], stale: [] });
