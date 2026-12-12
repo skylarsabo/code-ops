@@ -135,6 +135,16 @@ the warning `Round budget <n> is below the measured median of <m> rounds for siz
 fails the contract. Evidence: `scripts/route-unit.mjs`, `scripts/run-contract.mjs`, and
 `evals/run-contract/run.mjs`.
 
+Before the first dispatch, `run-contract.mjs check` can suggest one group of two to eight
+related lookups. The hint applies only to task-based version 4 plans with no sibling dispatch
+ledger or journal. It looks for low-effort mechanical reads by `code-ops-suite:explorer` on
+one source file, size `S`, with at most three rounds each. Phase, wave, model, tier, round
+budget, dependencies, criteria, report sections and independent validators must match.
+The hint excludes flagged surfaces, peer exceptions, individual token budgets, independent
+workers and other downstream dependencies. It preserves both orchestration minima.
+The lead decides whether the questions belong together and replans before changing dispatches.
+The command never edits the plan or accepts evidence.
+
 Security campaigns use a separate `ATTACK_CAMPAIGN.json` contract. It declares distinct
 exploit families, launches, directed entry-to-sink hypotheses, direct inspection evidence,
 independent validators, and `OPEN`, `BLOCKED`, `EXHAUSTED`, or `CLOSED` state. The compiler
@@ -2113,6 +2123,19 @@ within the same budget. `refresh` re-parses only files whose content sha changed
 `scripts/context-query.mjs:8-21`, `scripts/context-query.mjs:217`,
 `scripts/context-query.mjs:265`, and `scripts/context-query.mjs:433`.
 
+`co context query find src/text.js:slugify src/text.js:truncate --json` resolves two to eight
+distinct pins in order. Use the same exact repository path with forward slashes and plain
+identifiers. In MCP, pass the pins as `targets` instead of `target` to `context_query` with
+`command` set to `find`. Grouped requests reject fuzzy matching and require a freshness check.
+The command loads the index, rebuilding it if necessary. It then selects one entry and
+checks that file once. Each result names the requested symbol and reports `found`, `missing`,
+`ambiguous` or `stale`. A stale file yields no definitions.
+Only one match for every pin gives `complete: true` and exit 0. Incomplete groups exit 1.
+The UTF-8 answer including its newline must fit `--budget` (default 4000 bytes, minimum 200).
+An overflow returns `BUDGET_EXCEEDED`, `complete: false` and no results. MCP returns the JSON
+for either exit. Bad arguments exit 2 or raise MCP error `-32602`. Single-pin find keeps its
+original format and suffix lookup.
+
 The ceiling is printed on every edge result. Definitions, spans, calls, and import edges come
 from the line rules in `symbol-lib.mjs`, and that file is the single source of all four readers:
 `repo-map.mjs` takes its definition table from `CODE`, `import-graph.mjs` takes both the
@@ -2149,7 +2172,7 @@ index records the providers its definitions came from and `status` prints them. 
 `context-query-mcp.mjs` is the same queries as a newline-delimited JSON-RPC 2.0 stdio server, so
 a host with no shell reaches them. The server is `code-ops-query` in the plugin manifest's
 `mcpServers`, and it declares three tools: `context_query`, taking a command of `find`, `callers`,
-`callees`, `blast`, `explore`, or `status` with a target and optional `budget`, `fuzzy`, and
+`callees`, `blast`, `explore`, or `status` with the applicable `target`, `targets`, `budget`, `fuzzy`, and
 `root`, `context_refresh`, taking optional `paths` and `root`, and `transcript_recall`, which
 takes a `command` of `status`, `outline`, `search`, or `zoom` and a `session`, plus optional
 `id`, `line`, `terms`, `kind`, `depth`, `page`, and `budget` (minimum 200), and spawns

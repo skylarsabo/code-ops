@@ -1112,3 +1112,28 @@ Keep the plan and expected answers outside worker context. Record each unit's ve
 In `trials.json`, list each unit's `id`, `task`, `question`, `expected` and `arm`.
 Use `full` for the control and a concise view for each other arm. Checkpoint the run.
 Run `node evals/estimate-run-cost/benchmark.mjs "<run-folder>"` while the host records are available.
+
+## Grouped symbol lookups, 2026-12-11
+
+Three fresh Astra 6.3 explorers each located one declaration. A fourth located all three
+in one assignment. Each used low effort, a verified view of the same file, a three-round
+limit and the same answer format. All four finished in two responses each. The first worker
+had fewer cache hits, so a fifth repeated only that lookup with a warm cache.
+
+| Dispatches | Correct | Uncached input | Cache reads | Output | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Three separate workers | 3/3 | 24,846 | 117,376 | 515 | 142,737 |
+| One worker, three lookups | 3/3 | 592 | 46,848 | 201 | 47,641 |
+| Repeat first lookup, reuse second and third | 3/3 | 1,685 | 140,544 | 520 | 142,749 |
+
+The grouped assignment used 66.6% fewer worker tokens than either comparison, including
+cache reads. Cache writes were zero. The last row shares two observations with the first.
+The measured change was the number of assignments. The grouped query command came later.
+This single-file trial does not estimate billing, whole-run savings or a change in accuracy
+on harder tasks. A lead with a longer history and prior exposure to the answers was not a
+matched control. Keep independent assignments separate.
+
+To repeat, freeze `scripts/route-unit.mjs` and request `defaultRoundBudget`, `applyMinKind`
+and `hostBindings`. Score the path, line and full declaration against the frozen source.
+Checkpoint the run and sum the observed attempts per arm from `co run cost`, counting
+retries and requiring complete meters. Report cold and warm comparisons separately.

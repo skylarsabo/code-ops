@@ -188,6 +188,8 @@ try {
   // init: the mechanical fields verify on a temp repo, and only the lead's judgment fields fail.
   const repo = join(root, 'repo'); mkdirSync(repo); const sh = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
   sh(['init', '-q']); sh(['config', 'core.autocrlf', 'false']); writeFileSync(join(repo, 'AGENTS.md'), '# Contract\n'); writeFileSync(join(repo, 'a.js'), 'export const a = 1;\n'); writeFileSync(join(repo, '.gitignore'), 'runs/\n');
+  writeFileSync(join(repo, 'auth.js'), 'export const b = 1;\n');
+  writeFileSync(join(repo, 'b.js'), 'export const b = 2;\n');
   sh(['add', '.']); sh(['-c', 'user.name=eval', '-c', 'user.email=eval@example.invalid', 'commit', '-qm', 'init']);
   const runDir = join(repo, 'runs', 'init-eval'); const initPath = join(runDir, 'RUN_CONTRACT.json');
   const tool = (script, args) => { try { return { status: 0, out: execFileSync(process.execPath, [join(REPO, 'scripts', script), ...args], { cwd: repo, encoding: 'utf8' }) }; } catch (error) { return { status: error.status ?? 1, out: `${error.stdout || ''}${error.stderr || ''}` }; } };
@@ -204,6 +206,42 @@ try {
   const initUnit = (id, wave, kind, scope, validates = []) => ({ id, phase: wave === 1 ? 'build' : 'review', wave, lens: `${kind}-${id}`, mode: 'read', role: kind === 'review' ? 'reviewer' : 'implementer', kind, model: 'claude-opus-5-5', tier: 'strong', effort: kind === 'review' ? 'high' : 'medium', brief: `${kind} the target`, scope, artifact: `runs/init-eval/${id}.md`, dependsOn: validates, qualityCriteria: ['Q-001'], validates, independentOf: validates, routingRationale: 'role floor and task ambiguity' });
   const filled = { ...initial, objective: 'Pin the init path.', nonGoals: ['No network.'], quality: { dimensions: ['correctness'], criteria: [{ id: 'Q-001', dimension: 'correctness', description: 'Checks pass.', oracle: 'command', proof: 'node eval', blocking: true, owner: 'tool' }] }, units: [initUnit('D-001', 1, 'judgment', ['a.js']), initUnit('D-002', 1, 'judgment', ['AGENTS.md']), initUnit('D-003', 2, 'review', ['a.js'], ['D-001']), initUnit('D-004', 2, 'review', ['AGENTS.md'], ['D-002'])] };
   writeFileSync(initPath, `${JSON.stringify(filled, null, 2)}\n`); r = run(['check', '--contract', initPath, '--root', repo]); check('an init contract with its placeholders filled checks', r.status === 0 && /ok contract init-eval revision 1/.test(r.out), r.out);
+  // Keep the third worker and the common independent reviewer in the plan.
+  const lookup = (id) => ({
+    ...initUnit(id, 1, 'mechanical', ['a.js']), role: 'code-ops-suite:explorer', effort: 'low', size: 'S', roundBudget: 3,
+  });
+  const checkAdvice = (label, expected, change = (plan) => {}) => {
+    const plan = structuredClone(filled);
+    plan.budget.maxParallel = 3;
+    plan.units = [lookup('D-001'), lookup('D-002'), initUnit('D-003', 1, 'judgment', ['AGENTS.md']),
+      initUnit('D-004', 2, 'review', ['a.js'], ['D-001', 'D-002', 'D-003'])];
+    change(plan);
+    const bytes = JSON.stringify(plan);
+    writeFileSync(initPath, bytes);
+    const reply = run(['check', '--contract', initPath, '--root', repo]);
+    const hints = reply.out.split('\n').filter((line) => line.includes('co context query find'));
+    check(label, reply.status === 0 && readFileSync(initPath, 'utf8') === bytes
+      && (expected ? hints.length === 1 && hints[0].includes('D-001, D-002') : !hints.length), reply.out);
+  };
+  checkAdvice('tiny lookups get one conditional grouping hint without a replan', true);
+  checkAdvice('keep enough work operatives', false, (p) => { p.orchestration.minOperatives = 3; });
+  checkAdvice('keep the required parallel width', false, (p) => { p.orchestration.minParallel = 3; });
+  checkAdvice('do not pool independent workers', false, (p) => { p.units[0].independentOf = ['D-002']; });
+  checkAdvice('keep separate reviewers', false, (p) => {
+    p.units[3] = initUnit('D-004', 2, 'review', ['a.js'], ['D-001', 'D-003']);
+    p.units.push(initUnit('D-005', 2, 'review', ['a.js'], ['D-002']));
+    p.budget.maxDispatches = 5;
+  });
+  checkAdvice('do not group a sensitive surface', false, (p) => { for (const unit of p.units.slice(0, 2)) unit.scope = ['auth.js']; });
+  checkAdvice('do not group across files', false, (p) => { p.units[1].scope = ['b.js']; });
+  checkAdvice('require an explicit small round budget', false, (p) => { for (const unit of p.units) delete unit.roundBudget; });
+  checkAdvice('preserve higher effort', false, (p) => { p.units[1].effort = 'medium'; });
+  checkAdvice('respect individual budgets', false, (p) => { p.units[0].tokenBudget = { input: 100, output: 100, reasoning: 100 }; });
+  const journal = join(runDir, 'DISPATCH_LEDGER.md.journal.jsonl');
+  writeFileSync(journal, '');
+  checkAdvice('omit advice when a dispatch journal exists', false);
+  rmSync(journal);
+  writeFileSync(initPath, JSON.stringify(filled));
   r = run(initArgs); check('init refuses to overwrite an existing contract without --force', r.status === 1 && /refusing to overwrite/.test(r.out) && JSON.parse(readFileSync(initPath, 'utf8')).objective === 'Pin the init path.', r.out);
   r = run([...initArgs, '--force']); check('init --force regenerates the contract', r.status === 0 && JSON.parse(readFileSync(initPath, 'utf8')).objective === '', r.out);
   r = run(['init', '--root', repo, '--run', join(runDir, '..', 'placed-eval'), '--lead-model', 'unregistered-model']); check('init refuses an unplaced lead model without --lead-tier', r.status === 1 && /not placed by the model registry/.test(r.out), r.out);

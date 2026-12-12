@@ -77,6 +77,33 @@ try {
   expect(missing.status === 1 && /no definition named nothingHere/.test(missing.stdout), `an unknown symbol exits 1, got ${missing.status}: ${missing.stdout}`);
   console.log('ok   find answers names, pins, fuzzy matches, and unknowns');
 
+  const pins = ['src/text.js:helper', 'src/text.js:slugify', 'src/text.js:truncate'];
+  const group = qj('find', ...pins);
+  expect(group.r.status === 0 && group.j?.complete === true && group.j.stale.length === 0
+    && group.j.results.length === pins.length && group.j.results.every((row, i) =>
+      row.symbol === pins[i] && row.status === 'found' && row.definitions.length === 1
+      && row.definitions[0].line === [9, 1, 5][i]), 'grouped find returns one exact match per pin in request order');
+  const suffix = qj('find', 'text.js:slugify');
+  expect(suffix.r.status === 0 && suffix.j?.symbol === 'text.js:slugify' && !('results' in suffix.j)
+    && JSON.stringify(suffix.j.definitions) === JSON.stringify(pinned.j?.definitions), 'single find retains suffix matching and shape');
+  const noSuffix = qj('find', 'text.js:slugify', 'text.js:truncate');
+  expect(noSuffix.r.status === 1 && noSuffix.j?.complete === false && noSuffix.j.results.length === 2
+    && noSuffix.j.results.every((row) => row.status === 'missing' && !row.definitions.length), 'groups never resolve a path suffix');
+  const partial = qj('find', pins[0], 'src/text.js:absent');
+  expect(partial.r.status === 1 && partial.j?.complete === false
+    && partial.j.results.map((row) => row.status).join() === 'found,missing', 'one missing pin fails the group');
+  const tiny = qj('find', ...pins, '--budget', '200');
+  expect(tiny.r.status === 1 && tiny.j?.complete === false && tiny.j.error === 'BUDGET_EXCEEDED'
+    && !tiny.j.results.length && Buffer.byteLength(tiny.r.stdout) <= 200, 'the failure fits the minimum budget');
+  for (const invalid of [
+    [pins[0], pins[0]], [pins[0], 'src/other.js:slugify'], [pins[0], 'helper'], [pins[0], 'src/text.js:'],
+    [...pins, '--fuzzy'], [...pins, '--no-stale-check'], Array.from({ length: 9 }, (_, i) => `src/text.js:f${i}`),
+    ...['./src', 'src/../src', 'src/.', 'src/', '/src', 'C:/src', 'x\\src', '-src'].map((p) => [`${p}/a.js:f`, `${p}/a.js:g`]),
+  ]) {
+    expect(q('find', ...invalid).status === 2, `invalid group must exit 2: ${invalid.join(' ')}`);
+  }
+  console.log('ok   grouped find requires distinct exact pins in one file');
+
   // ---------------------------------------------------------------- callers and callees
   const callers = qj('callers', 'src/text.js:slugify');
   const sites = (callers.j?.callers ?? []).map((c) => `${c.file}:${c.from}:${c.how}`);
@@ -126,6 +153,11 @@ try {
   writeFileSync(join(work, 'src', 'text.js'), readFileSync(join(work, 'src', 'text.js'), 'utf8') + '\nexport function extra() {\n  return 1;\n}\n');
   const stale = q('find', 'slugify');
   expect(/!! stale: src\/text\.js changed since the index/.test(stale.stdout), `an edited file carries the stale banner, got ${stale.stdout}`);
+  const staleGroup = qj('find', pins[0], 'src/text.js:extra');
+  expect(staleGroup.r.status === 1 && staleGroup.j?.complete === false && staleGroup.j.stale.length === 1
+    && staleGroup.j.stale[0].why === 'changed' && staleGroup.j.results.length === 2
+    && staleGroup.j.results.every((row) => row.status === 'stale' && !row.definitions.length),
+  'one digest marks all pins stale, including a name missing from the old index');
   const quiet = q('find', 'slugify', '--no-stale-check');
   expect(!/stale/.test(quiet.stdout), '--no-stale-check suppresses the banner');
   const status = qj('status');
@@ -270,6 +302,32 @@ try {
   const twice = qj('find', 'vendoredOnce').j;
   expect(twice?.definitions?.length === 2, `a diverged copy is indexed beside the canonical file, got ${JSON.stringify(twice)}`);
   console.log('ok   a byte-identical vendored copy is indexed once');
+
+  // Non-ASCII paths distinguish bytes from characters even in the text renderer.
+  const file = 'src/café.py';
+  const names = Array.from({ length: 8 }, (_, i) => `func${i}`);
+  const eight = names.map((name) => `${file}:${name}`);
+  writeFileSync(join(work, file), [...names, 'repeat', 'repeat'].map((name) => `def ${name}():\n    pass\n`).join(''));
+  git('add', file);
+  q('refresh', file);
+  const ambiguous = qj('find', eight[0], `${file}:repeat`);
+  expect(ambiguous.r.status === 1 && ambiguous.j?.complete === false && ambiguous.j.results[1].status === 'ambiguous'
+    && ambiguous.j.results[1].definitions.length === 2, 'duplicate definitions fail the group and show both matches');
+  for (const flags of [[], ['--json']]) {
+    const answer = q('find', ...eight, ...flags);
+    const bytes = Buffer.byteLength(answer.stdout);
+    expect(answer.status === 0 && bytes > answer.stdout.length && answer.stdout.endsWith('\n')
+      && eight.every((pin) => answer.stdout.includes(pin)), 'eight pins fit the default byte budget');
+    const exact = q('find', ...eight, ...flags, '--budget', String(bytes));
+    expect(exact.status === 0 && exact.stdout === answer.stdout, 'an exact byte budget fits including the final newline');
+    const short = q('find', ...eight, ...flags, '--budget', String(bytes - 1));
+    expect(short.status === 1 && Buffer.byteLength(short.stdout) < bytes && short.stdout.includes('BUDGET_EXCEEDED')
+      && !short.stdout.includes(file), 'one byte short fails without partial results');
+  }
+  const oversized = qj('find', ...eight.map((pin) => pin + 'x'.repeat(600)));
+  expect(oversized.r.status === 1 && oversized.j?.complete === false && oversized.j.error === 'BUDGET_EXCEEDED'
+    && !oversized.j.results.length && Buffer.byteLength(oversized.r.stdout) <= 4000, 'default JSON budget fails closed');
+  console.log('ok   grouped find rejects ambiguity and enforces UTF-8 budgets');
 } finally {
   for (const dir of [work, store, providerStore, stubStore, stubBin]) rmSync(dir, { recursive: true, force: true });
 }
