@@ -528,7 +528,7 @@ export function selectSteps({ steps, changedPaths, full, evalDirRefersToScript, 
       if (viaScript) { matched = `evals/${dir}/ references changed scripts/${viaScript}`; break; }
     }
     if (matched) { selected.push({ step, reason: matched }); continue; }
-    skipped.push({ step, reason: 'no changed path or evals/<dir> reference matched' });
+    skipped.push({ step, reason: NO_MATCH });
   }
   return { selected, skipped };
 }
@@ -624,6 +624,21 @@ const STRUCTURAL_CHAIN = [
 
 // ---------------------------------------------------------------- CLI
 
+const NO_MATCH = 'no changed path or evals/<dir> reference matched';
+
+// Leave every guard or unsupported command visible. The read-only preview is
+// also the complete inventory of runnable steps outside this change.
+export function skippedLines(skipped, dryRun) {
+  const lines = [];
+  let unmatched = 0;
+  for (const { step, reason } of skipped) {
+    if (!dryRun && reason === NO_MATCH) unmatched++;
+    else lines.push(`  skip    ${step.name}  - ${reason}`);
+  }
+  if (unmatched) lines.push(`  skip    ${unmatched} unmatched workflow steps (list with --dry-run)`);
+  return lines;
+}
+
 async function main() {
   const { flags } = parseOrDie(process.argv.slice(2), {
     base: { value: true, default: 'origin/main' },
@@ -688,7 +703,7 @@ async function main() {
   const steps = parseWorkflowGateSteps(readFileSync(workflowPath, 'utf8'), 'structural-lint');
   const { selected, skipped } = selectSteps({ steps, changedPaths: changed, full, evalDirRefersToScript: makeEvalDirRefersToScript() });
   for (const { step, reason } of selected) console.log(`  select  ${step.name}  - ${reason}`);
-  for (const { step, reason } of skipped) console.log(`  skip    ${step.name}  - ${reason}`);
+  for (const line of skippedLines(skipped, dryRun)) console.log(line);
 
   if (dryRun) {
     console.log('\n== step 4: atlas (read-only preview) ==');
