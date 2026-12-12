@@ -5,6 +5,7 @@
 //
 //   node scripts/dispatch-ledger.mjs add --ledger <path> --role <r> --brief <text> --artifact <a> --model <m> [--actor-id <id>] [--root <repo>]
 //   node scripts/dispatch-ledger.mjs update --ledger <path> --id D-NNN --status <s> [--actor-id <id>] [--report <path> [--sections <a,b>]]
+//   node scripts/dispatch-ledger.mjs collect --ledger <path> --contract <path> --ids D-001,D-002 [--root <repo>]
 //   node scripts/dispatch-ledger.mjs phase --ledger <path> --title <t> --lead-model <m>
 //   node scripts/dispatch-ledger.mjs skip --ledger <path> --id D-NNN --reason <text> [--contract <path>]
 //   node scripts/dispatch-ledger.mjs check --ledger <path> [--strict]
@@ -85,7 +86,7 @@
 // every later add on that ledger must stay on the same run, and a bound journal's `update
 // --status redispatched` inherits the same actor requirement.
 //
-// Exit: add/update/phase/skip -> 0 on success, 1 on a validation rejection (bad brief length,
+// Exit: add/update/collect/phase/skip -> 0 on success, 1 on a validation rejection (bad brief length,
 // missing/unresolvable --model, unknown id, invalid transition, a report file that fails the
 // shape gate, a phase title carrying the marker's own delimiters, a --contract unit that is
 // unknown or whose row would not match it exactly, a duplicate contract-unit dispatch, a
@@ -107,7 +108,7 @@ import { fileURLToPath } from 'node:url';
 import { sha256 } from './context-index-lib.mjs';
 import { modelClassOf, MODEL_CLASS_ORDER } from './model-tiers.mjs';
 import { LEDGER_HEADER, LEDGER_ROW_RE, LEDGER_STATUSES, NOT_DISPATCHED_PREFIX, dispatchTransitionAllowed, parseNotDispatched, replayDispatchJournal, validReportSections } from './ledger-grammar.mjs';
-import { checkedDispatchReportPath, checkedReportBytes, reportRootDigest } from './report-evidence.mjs';
+import { checkedDispatchReportPath, checkedReportBytes, reportRootDigest, requireDistinctReports } from './report-evidence.mjs';
 
 // Grammar (a) comes from scripts/ledger-grammar.mjs so this writer and the two readers
 // (calibration-metrics.mjs, estimate-run-cost.mjs) cannot drift apart.
@@ -124,6 +125,7 @@ function usage() {
   console.error('usage: dispatch-ledger.mjs register --contract <path> --unit D-NNN --ledger <path> --actor-id <id> --model <id> --effort <level> --out <brief> --receipt <json> [--submitted <file>]');
   console.error('usage: dispatch-ledger.mjs add --ledger <path> --role <r> --brief <text> --artifact <a> --model <m> [--actor-id <host-session-or-agent-id>] [--contract <path> --unit <D-NNN> [--root <repo>]]');
   console.error('       dispatch-ledger.mjs update --ledger <path> --id D-NNN --status <s> [--actor-id <host-session-or-agent-id>] [--root <repo>] [--report <path>] [--sections <a,b>]');
+  console.error('       dispatch-ledger.mjs collect --ledger <path> --contract <path> --ids D-001,D-002 [--root <repo>]');
   console.error('       dispatch-ledger.mjs bind-report --ledger <path> --id D-NNN --contract <path> [--root <repo>] [--report <path>] [--sections <a,b>]');
   console.error('       dispatch-ledger.mjs phase --ledger <path> --title <t> --lead-model <m>');
   console.error('       dispatch-ledger.mjs skip --ledger <path> --id D-NNN --reason <text> [--contract <path>]');
@@ -133,11 +135,12 @@ function usage() {
 
 // Shared flag parser: reads --flag value pairs, rejecting a missing/blank value or one
 // that looks like another flag (a typo'd earlier flag must not swallow the next one).
-function parseFlags(args, known) {
+function parseFlags(args, known, unique = false) {
   const out = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (!known.has(a)) { console.error(`x unknown argument: ${a}`); usage(); }
+    if (unique && a in out) { console.error(`x duplicate argument: ${a}`); usage(); }
     const v = args[++i];
     if (v === undefined || v.trim() === '' || v.startsWith('--')) { console.error(`x ${a} needs a value`); process.exit(2); }
     out[a] = v;
@@ -257,7 +260,7 @@ function readJournal(ledgerPath) {
   return text === null ? null : replayDispatchJournal(text);
 }
 
-// Appends one provenance entry. `mayCreate` is true only when this same command is creating the
+// Appends one or more provenance entries. `mayCreate` is true only when this command is creating the
 // ledger itself: an existing ledger with no journal is a pre-journal artifact, and writing a
 // journal for it would make every row already in the file a false phantom.
 //
@@ -265,12 +268,14 @@ function readJournal(ledgerPath) {
 // writes then leaves a journaled entry with no row — reported as MISSING-ROW, an honest crash
 // signal. The reverse order would leave a row with no journal entry, i.e. a PHANTOM, which is
 // the fabrication signal; a crash must never be able to counterfeit fabrication.
-function journalAppend(ledgerPath, entry, mayCreate) {
+function journalAppend(ledgerPath, entry, mayCreate, observed) {
   const jp = journalPathFor(ledgerPath);
-  if (!existsSync(jp) && !mayCreate) return;
-  const rendered = JSON.stringify(entry) + '\n';
+  if (!existsSync(jp) && !mayCreate && observed === undefined) return;
+  const entries = Array.isArray(entry) ? entry : [entry];
+  const rendered = entries.map((item) => JSON.stringify(item) + '\n').join('');
   try {
     const prior = existsSync(jp) ? readFileSync(jp, 'utf8') : '';
+    if (observed !== undefined && prior !== observed) throw new Error('journal changed during collection');
     const proposed = replayDispatchJournal(prior + rendered);
     if (proposed.violations.length) {
       console.error(`x refusing invalid dispatch journal event: ${proposed.violations.at(-1)}`);
@@ -281,16 +286,13 @@ function journalAppend(ledgerPath, entry, mayCreate) {
   catch (e) { console.error(`x cannot write dispatch journal ${jp}: ${e.message}`); process.exit(2); }
 }
 
-// Replays the journal into the final status each id should carry. Returns
-// { expected: Map<id, status>, violations: string[] } — violations are fail-closed: a line that
-// cannot be read is a journal that cannot be trusted to prove anything.
 // ---------------------------------------------------------------- contract binding (L-053/L-054)
 
 // Reads and MINIMALLY shape-checks a run contract — enough to find the named unit, never a
 // substitute for scripts/run-contract.mjs's own validation (this file deliberately does not
 // import it: importing would run its CLI, and re-validating the whole contract here would be
 // policing a check run-contract.mjs already owns).
-function loadContractUnit(contractPath, unitId) {
+function readContract(contractPath) {
   let raw;
   try { raw = readFileSync(resolve(contractPath), 'utf8'); }
   catch (e) { console.error(`x cannot read contract ${contractPath}: ${e.message}`); process.exit(1); }
@@ -302,6 +304,11 @@ function loadContractUnit(contractPath, unitId) {
     console.error(`x ${contractPath} is not a run contract (needs an object with integer version, string runId, and array units — run-contract.mjs owns full validation)`);
     process.exit(1);
   }
+  return contract;
+}
+
+function loadContractUnit(contractPath, unitId) {
+  const contract = readContract(contractPath);
   const unit = contract.units.find((u) => u && typeof u === 'object' && u.id === unitId);
   if (!unit) { console.error(`x contract ${contractPath} has no unit ${unitId}`); process.exit(1); }
   return { contract, unit };
@@ -545,7 +552,7 @@ function suppliedSections(flags) {
   return sections;
 }
 
-function readDelivery(f) {
+function readDeliveryLedger(f) {
   const path = resolve(f['--ledger']);
   const text = readLedger(path);
   if (text === null) { console.error(`x ledger not found: ${f['--ledger']}`); process.exit(1); }
@@ -554,6 +561,11 @@ function readDelivery(f) {
     console.error(`x ledger has malformed rows — fix before updating:\n  ${malformed.join('\n  ')}`);
     process.exit(1);
   }
+  return { path, text, rows };
+}
+
+function readDelivery(f) {
+  const { path, text, rows } = readDeliveryLedger(f);
   const target = rows.find((r) => r.id === f['--id']);
   if (!target) { console.error(`x unknown id: ${f['--id']}`); process.exit(1); }
   const journal = readJournal(path);
@@ -567,6 +579,14 @@ function bindReportBytes(flags, artifact, active, sections) {
   const path = checkedDispatchReportPath(root, artifact);
   if (flags['--report'] && relative(path, resolve(root, flags['--report'])) !== '') {
     throw new Error(`--report differs from the expected report path: ${artifact}`);
+  }
+  // Writing either output would immediately invalidate a digest of the same file.
+  // Compare file identity so that a hard link cannot disguise this alias.
+  const ledger = resolve(flags['--ledger']);
+  const file = statSync(path, { bigint: true, throwIfNoEntry: false });
+  for (const output of [ledger, journalPathFor(ledger)]) {
+    const other = statSync(output, { bigint: true });
+    if (file?.dev === other.dev && file.ino === other.ino) throw new Error('a report cannot be the ledger or its journal');
   }
   const bytes = checkedReportBytes(path, artifact, sections);
   return { path: artifact, attempt: active.attempt, actorId: active.actorId, sha256: sha256(bytes) };
@@ -587,6 +607,16 @@ function cmdUpdate(args) {
   }
   const sectionList = suppliedSections(f);
   const { path, text, target, journal, attempt } = readDelivery(f);
+  const lines = text.split('\n');
+  const entry = planUpdate(f, target, journal, attempt, sectionList, lines);
+  journalAppend(path, entry, false);
+  writeFileSync(path, lines.join('\n'));
+  console.log(`(dispatch-ledger) ${f['--id']} ${target.status} -> ${f['--status']}`);
+}
+
+// Only change the in-memory copy. Journal replay must accept every entry before either write.
+function planUpdate(f, target, journal, attempt, sectionList, lines) {
+  const reporting = f['--status'] === 'reported';
   if (!attempt?.runId && '--sections' in f && !('--report' in f)) {
     console.error('x --sections needs --report for an unbound dispatch');
     usage();
@@ -637,17 +667,82 @@ function cmdUpdate(args) {
     console.error(`x ${target.id} report fails the shape gate — the row stays '${target.status}'; mark it failed and redispatch:\n  ${error.message}`);
     process.exit(1);
   }
-  const lines = text.split('\n');
   const original = lines[target.line - 1];
-  const updated = original.replace(/\|\s*[^|]*\s*\|$/, `| ${f['--status']} |`);
+  const updated = original.replace(/\|\s*[^|]*\s*\|(\s*)$/, `| ${f['--status']} |$1`);
   lines[target.line - 1] = updated;
-  // `update` never creates a journal — only the command that creates the ledger may.
   const recordedActorId = actorId(f['--actor-id']) ?? report?.actorId;
-  journalAppend(path, { op: 'update', id: target.id, to: f['--status'], ...legacyBinding,
+  return { op: 'update', id: target.id, to: f['--status'], ...legacyBinding,
     ...(priorReportSha256 !== undefined ? { priorReportSha256 } : {}),
-    ...(recordedActorId ? { actorId: recordedActorId } : {}), ...(report ? { report } : {}) }, false);
+    ...(recordedActorId ? { actorId: recordedActorId } : {}), ...(report ? { report } : {}) };
+}
+
+// A collection may leave other workers running. Check the recorded rows and activations
+// without requiring a finished run or reinterpreting a legacy dispatch as a bound one.
+function checkCollection(root, contract, rows, journal) {
+  if (contract.version !== 4 || !contract.runId.trim()) throw new Error('collect needs a version 4 contract');
+  if (journal.violations.length) throw new Error('invalid dispatch journal, run check for details');
+  if (rows.length !== journal.expected.size) throw new Error('ledger and journal have different dispatch counts');
+  const units = new Map(contract.units.map((unit) => [unit.id, unit]));
+  if (units.size !== contract.units.length) throw new Error('duplicate contract unit');
+  const actors = new Map();
+  for (const event of journal.events) {
+    if (event.op !== 'add' && event.to !== 'redispatched') continue;
+    const owner = actors.get(event.actorId);
+    if (!event.actorId || (owner && owner !== event.id)) throw new Error(`${event.id} missing or reused actor`);
+    actors.set(event.actorId, event.id);
+  }
+  const digest = reportRootDigest(root);
+  let previous = 0;
+  for (const row of rows) {
+    const unit = units.get(row.id);
+    const attempt = journal.attempts.get(row.id);
+    const n = Number(row.id.slice(2));
+    if (n <= previous || journal.expected.get(row.id) !== row.status) {
+      throw new Error(`${row.id} ledger order or status differs from recorded dispatches`);
+    }
+    previous = n;
+    if (!unit || row.role !== `${unit.role}@${unit.model}` || row.brief !== unit.brief || row.artifact !== unit.artifact
+      || attempt?.runId !== contract.runId || attempt.reportPath !== row.artifact || attempt.reportRootSha256 !== digest) {
+      throw new Error(`${row.id} needs matching contract, dispatch and report root`);
+    }
+    if ('reportSections' in unit && !validReportSections(unit.reportSections)) throw new Error(`${row.id} invalid report sections`);
+  }
+  requireDistinctReports(root, contract.units);
+  return units;
+}
+
+function cmdCollect(args) {
+  const f = parseFlags(args, new Set(['--ledger', '--contract', '--ids', '--root']), true);
+  for (const req of ['--ledger', '--contract', '--ids']) {
+    if (!(req in f)) { console.error(`x collect needs ${req}`); usage(); }
+  }
+  const ids = f['--ids'].split(',');
+  if (ids.length > 8 || ids.some((id) => !/^D-(?:\d{3}|[1-9]\d{3,})$/.test(id)) || new Set(ids).size !== ids.length) {
+    console.error('x --ids needs 1 to 8 distinct comma-separated D-NNN ids');
+    process.exit(2);
+  }
+  const { path, text, rows } = readDeliveryLedger(f);
+  const observed = readLedger(journalPathFor(path));
+  if (!observed) { console.error('x collect requires a dispatch journal'); process.exit(1); }
+  const journal = replayDispatchJournal(observed);
+  const lines = text.split('\n');
+  let entries;
+  try {
+    const units = checkCollection(resolve(f['--root'] || process.cwd()), readContract(f['--contract']), rows, journal);
+    entries = ids.map((id) => {
+      const target = rows.find((row) => row.id === id);
+      if (!target) throw new Error(`unknown dispatch: ${id}`);
+      const flags = { ...f, '--id': id, '--status': 'reported' };
+      return planUpdate(flags, target, journal, journal.attempts.get(id), units.get(id).reportSections ?? [], lines);
+    });
+    if (readLedger(path) !== text) throw new Error('ledger changed during collection');
+  } catch (error) {
+    console.error(`x cannot collect reports: ${error.message}`);
+    process.exit(1);
+  }
+  journalAppend(path, entries, false, observed);
   writeFileSync(path, lines.join('\n'));
-  console.log(`(dispatch-ledger) ${f['--id']} ${target.status} -> ${f['--status']}`);
+  console.log(`(dispatch-ledger) reported ${ids.join(',')}`);
 }
 
 function cmdBindReport(args) {
@@ -791,6 +886,7 @@ else if (argv[0] === 'register') cmdRegister(argv.slice(1));
 else if (argv[0] === 'phase') cmdPhase(argv.slice(1));
 else if (argv[0] === 'skip') cmdSkip(argv.slice(1));
 else if (argv[0] === 'update') cmdUpdate(argv.slice(1));
+else if (argv[0] === 'collect') cmdCollect(argv.slice(1));
 else if (argv[0] === 'bind-report') cmdBindReport(argv.slice(1));
 else if (argv[0] === 'check') cmdCheck(argv.slice(1));
 else usage();

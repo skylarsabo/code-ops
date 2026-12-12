@@ -244,6 +244,22 @@ Wait for the worker's report before running the last command. The ledger reads t
 The journal stores the receipt and prompt digests and whether the submitted bytes were observed.
 Keep trusted reports accessible for finalization. A retry should carry the failed assertion and changed inputs.
 
+### Record several finished reports
+
+Once the workers have returned, a lead with a version 4 contract can record one to eight
+reports together. Use the original checkout and list the IDs in the order to journal them.
+
+```powershell
+node scripts/co.mjs run ledger collect --root . --ledger $ledger --contract $contract --ids D-001,D-002
+```
+
+Each ID must be distinct and still active. Collection checks every selected report before
+writing. If validation fails, fix the evidence or record the failed attempt with `update`.
+Leave unfinished workers out. Use individual updates for legacy rows and retries.
+Keep a single writer. An interruption between the journal append and the table write can
+leave a mismatch. Run `co run ledger check --ledger $ledger` before resuming.
+Review each result separately before recording an acceptance decision.
+
 ## A typical fan-out
 
 A typical pattern over a large area runs in four steps:

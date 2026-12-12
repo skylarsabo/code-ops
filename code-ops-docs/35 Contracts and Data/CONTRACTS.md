@@ -702,8 +702,8 @@ Older unbound rows remain historical evidence. Record fresh decisions before rel
 
 A bound dispatch records its expected artifact and optional `reportSections` at activation.
 Every unit needs a distinct report, even across waves. Case aliases and hard links cannot supply independent proof.
-`dispatch-ledger.mjs update --status reported` checks that file even without `--report`.
-Additional sections cannot relax declared requirements. The journal ties the digest to the actual actor and attempt.
+`dispatch-ledger.mjs update --status reported` checks the file even without `--report`. For one to eight active version 4 units, `collect --contract <path> --ledger <path> --ids D-001,D-002` checks all selected reports before appending the individual updates in order.
+Both commands bind the digest to the actor and attempt. Extra sections cannot relax dispatch requirements. Collection also enforces the current contract sections. Acceptance stays separate.
 Prepare a worker with an unused report path. Registration pins the prepared checkout.
 For manual dispatch, check the path before launch and run `add` from the checkout root or pass `--root <repo>`.
 Use that same root for updates and acceptance. Moving a report to another checkout invalidates its binding.

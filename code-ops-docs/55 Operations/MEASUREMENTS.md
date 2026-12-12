@@ -1308,3 +1308,31 @@ and passes on the delivery. Keep the same task, starting tree and grading checks
 pair. Count retries and failed deliveries. A visible regression on either side rules out
 a briefing win. The worker totals include cached reads and exclude the coordinator.
 Timing sums active durations, which can overlap.
+
+## Recording several reports, 2026-12-12
+
+One caller ran individual `update` commands and one `collect` command on the same
+version 4 dispatch fixtures. Eight pairs per size alternated order. Each pair started
+with identical files and had to produce identical ledger and journal bytes. All 48
+strict checks passed. Recording time includes process startup and excludes fixture
+setup, strict verification, grading and acceptance.
+
+| Reports | Median ms for updates | Median ms for collection | Reduction | Output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 104.8 | 56.5 | 46% | 94 to 39 |
+| 4 | 209.6 | 54.5 | 74% | 188 to 51 |
+| 8 | 411.7 | 59.4 | 86% | 376 to 75 |
+
+Reproduce on an idle checkout with `node evals/dispatch-ledger/benchmark.mjs <existing-scratch-dir>`.
+The results file contains individual samples, ranges, medians and median absolute
+deviations. These Windows results used Node 24.22.3. Other machines can have different
+process startup costs.
+
+A separate trial gave six fresh Astra 6.3 workers at low effort the same recording
+and strict verification task, one pair per size. Both sides could combine shell
+commands. Every worker took two responses and produced the expected bytes. Individual
+updates used 146,303 tokens in total and collection used 146,047, including cache reads.
+The 0.17% difference falls below the 5% threshold. This small sample predates the
+additional guard against using a ledger or journal as evidence. It supports no
+general claim about token savings. Choose collection for faster recording and for
+checking a whole group before the first write.
