@@ -214,6 +214,22 @@ The contract also declares observed host capabilities, runtime policy, receipt p
 
 At every phase boundary, reconcile `DISPATCH_LEDGER.md`, record partial acceptance, checkpoint the referenced artifacts, then replan or resume only through the receipt chain. Read `run-runtime.mjs status` instead of replaying prior prose. Increment `revision` when learning, context, or runtime binding changes. Never rewrite the plan merely to match an unplanned dispatch.
 
+### Choose the first source read
+
+Start with exact locations when the worker can act on them. For an unfamiliar
+branch or test, put the smallest relevant span first. Add adjacent code only when
+the decision depends on it. A worker can read several live ranges in one call.
+
+```powershell
+node scripts/co.mjs context query ranges scripts/context-query.mjs:15-23 scripts/context-query.mjs:700-711 --budget 2400
+```
+
+Check the exit code. On exit 1, narrow the first omitted span or request it
+separately if it matters. Exit 2 means the request failed. Recheck locations after
+edits. Keep reads inside the assigned scope and keep verified dispatch prompts
+intact. In the [ten paired implementation tasks](../../55%20Operations/MEASUREMENTS.md),
+the largest increase came when the first span did not fit. Avoid sending a notice by itself.
+
 ### Prepare and register a dispatch
 
 The following PowerShell example uses the first unit of a checked contract.
@@ -291,7 +307,9 @@ node scripts/co.mjs run runtime wave --root . --contract $contract --ledger $led
 ```
 
 Batch related checks and reads in one tool call where possible. Allow enough time
-for the grader to finish before polling. The reading list omits unchanged
+for the grader to finish before polling. Use the compact counts to decide whether
+to inspect a changed report or a failure. Keep the previous checkpoint available
+so unchanged evidence needs no second read. The reading list omits unchanged
 instructions, snapshot references and evidence.
 The runtime rechecks retained artifacts and bundles, including prior grade receipts.
 After a context reset, omit `--since` and pass the needed references explicitly.

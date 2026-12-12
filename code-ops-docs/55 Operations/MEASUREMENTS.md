@@ -1396,3 +1396,70 @@ control fetched another slice of stored output. The first case differed by less
 than 1%. Two cases do not establish a general saving. The 20–30% target remains
 unproven. Group related reads with verification where dependencies allow, and
 check actual responses before estimating savings.
+
+## Source ranges and verification on ten implementation tasks, 2026-12-12
+
+Ten new feature requests on two vendored projects each had two fresh checkouts
+with identical trees, constraints and independent tests. The control gave exact
+locations. The other brief added as many whole ranges as fit in 2400 UTF-8 bytes,
+in order. Both allowed further reads. Five tasks ran each way first. Each attempt
+used a fresh Astra 6.3 implementer at medium effort, an 18-round limit and the same
+instructions to batch independent work and allow 30 seconds before polling.
+
+| Project and task | Locations only | With ranges | Responses before / after |
+| --- | ---: | ---: | ---: |
+| Hyparquet bigint conversion | 214,766 | 211,273 | 8 / 8 |
+| Hyparquet all-null pages | 202,392 | 236,373 | 7 / 8 |
+| Hyparquet Snappy preamble | 216,782 | 190,950 | 8 / 7 |
+| Hyparquet EWKB headers | 247,077 | 224,946 | 9 / 8 |
+| Hyparquet range cache | 218,988 | 189,108 | 8 / 7 |
+| Tau Prolog answer batches | 213,859 | 214,923 | 8 / 8 |
+| Tau Prolog character lists | 227,971 | 198,363 | 8 / 7 |
+| Tau Prolog statistics | 232,725 | 240,455 | 8 / 8 |
+| Tau Prolog random selection | 225,731 | 224,732 | 8 / 8 |
+| Tau Prolog clumped lists | 233,323 | 200,334 | 8 / 7 |
+| Total tokens | 2,233,614 | 2,131,457 | 80 / 76 |
+
+The controller replayed every submitted change on a fresh tree and matched the
+committed tree. All 20 passed on the first attempt. Each new regression failed
+on the original and passed on the change. Both groups passed all 29 independent
+checks with zero visible regressions. Seven pairs used fewer tokens with ranges.
+The totals fell 4.3% on Hyparquet and 4.8% on Tau Prolog, or 4.6% across both.
+
+The briefs included 13 of 22 ranges. The added text took 13,050 bytes. Sending
+all excerpts would have taken 28,424 bytes. The first selection for all-null
+pages exceeded the cap. Only the notice fit and that attempt used one more
+response. Keep ranges optional. Put a small, useful selection first.
+
+### Verification on stored results
+
+Four fresh Astra 6.3 operators at low effort each checked five stored deliveries
+for one project in two waves. Synthetic runtime fixtures wrapped actual grades.
+The control used separate commands. The other group used `co run runtime wave`
+and reused checkpoint references in the second wave. Both had the same batching
+advice and 45-second wait allowance. All four reported the correct checks and
+left acceptance to the lead.
+
+| Matched work | Uncached input | Cached reads | Output | Total tokens | Responses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Separate verification | 20,082 | 132,224 | 1,185 | 153,491 | 6 |
+| Combined verification | 5,895 | 144,640 | 963 | 151,498 | 6 |
+| Locations and separate verification | 121,727 | 2,247,168 | 18,210 | 2,387,105 | 86 |
+| Ranges and combined verification | 91,491 | 2,173,952 | 17,512 | 2,282,955 | 82 |
+
+Host counters include cached reads and count reasoning once within output. No
+cache writes were reported. The verification difference was 1.3%. Across the
+matched work, usage per accepted task fell from 238,711 to 228,296 tokens (4.4%).
+This missed the 20–30% target. Shared coordination, study design and grading sit
+outside the comparison. With one attempt per arm on constructed tasks, these
+figures cannot establish a production saving or isolate the effect of batching.
+
+### Cost of an oversized selection
+
+On Windows with Node 24.22.3, a tracked file held 35,000 copies of `// c` with LF
+endings. Eight ranges started at lines 1 through 8 and ended at 35,000. At 2400
+bytes each run returned only the omission notice. Across five fresh processes per
+version, checking the minimum byte cost before numbering lines reduced median
+peak memory from 194.4 to 63.1 MiB. Median elapsed time including startup fell
+from 533 to 312 ms. This measures an extreme overlap. All ten task excerpts
+replayed byte for byte after the change.

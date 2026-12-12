@@ -9,6 +9,7 @@
 //   - refresh indexes every tracked code file and re-parses only what changed;
 //   - find answers exact names, `path:name` pins, and --fuzzy substrings;
 //   - read returns only fresh, unambiguous indexed spans within a UTF-8 byte budget;
+//   - ranges validates every live selection before printing the largest whole prefix that fits;
 //   - callers resolves same-file first, then an imported name (an `as` alias included), and a
 //     local shadow never claims a call meant for the import;
 //   - callees lists a body's calls with their resolution and marks builtins unresolved;
@@ -59,6 +60,72 @@ try {
   cpSync(join(here, 'fixture'), work, { recursive: true });
   git('add', '-A');
   git('commit', '-q', '-m', 'fixture');
+
+  // ---------------------------------------------------------------- ranges, before any index exists
+  const live = join(work, 'src/text.js');
+  const original = readFileSync(live);
+  const wideLine = 'é'.repeat(140);
+  writeFileSync(live, `${wideLine}\r\nlive edit\r\nlast line\r\n`);
+  const spans = ['src/text.js:2-3', 'src/text.js:1-1', 'src/lib/page.js:1-1'];
+  const ranges = qj('ranges', ...spans);
+  expect(ranges.r.status === 0 && ranges.j?.complete === true && ranges.j.omitted === 0
+    && ranges.j.results.map(row => row.range).join() === spans.join()
+    && ranges.j.results[0].lines.join('\n') === 'live edit\nlast line'
+    && ranges.j.results[1].lines[0] === wideLine && ranges.j.results[2].lines[0] === 'export const MAX_PAGE = 10;',
+  'ranges reads inclusive working-tree lines in priority order across files');
+  const prefix = '--- src/text.js:2-3\n2 live edit\n3 last line\n';
+  const oneRange = q('ranges', spans[0]);
+  expect(oneRange.status === 0 && oneRange.stdout === prefix, 'one range keeps original line numbers');
+  for (const flags of [[], ['--json']]) {
+    const answer = flags.length ? ranges.r : q('ranges', ...spans);
+    const bytes = Buffer.byteLength(answer.stdout);
+    const exact = q('ranges', ...spans, ...flags, '--budget', String(bytes));
+    expect(exact.status === 0 && exact.stdout === answer.stdout, 'ranges fits an exact UTF-8 budget');
+    const request = ['ranges', ...spans, '--budget', '200'];
+    const { r: limited, j: partial } = flags.length ? qj(...request) : { r: q(...request) };
+    expect(limited.status === 1 && Buffer.byteLength(limited.stdout) <= 200 && (flags.length
+      ? partial?.complete === false && partial.omitted === 2
+        && JSON.stringify(partial.results) === JSON.stringify(ranges.j?.results.slice(0, 1))
+      : limited.stdout === prefix + '!! BUDGET_EXCEEDED: 2 omitted, resume at selection 2\n'),
+    'ranges stops before a wide second selection even when the third fits');
+    const short = q('ranges', ...spans, ...flags, '--budget', String(bytes - 1));
+    expect(short.status === 1 && Buffer.byteLength(short.stdout) < bytes && !short.stdout.includes('MAX_PAGE'),
+      'ranges charges the final newline and the full UTF-8 width');
+  }
+  const noFit = qj('ranges', spans[1], spans[0], '--budget', '200');
+  expect(noFit.r.status === 1 && noFit.j?.complete === false && noFit.j.omitted === 2 && !noFit.j.results.length,
+    'an oversized first range yields an empty prefix');
+  const eightRanges = [...spans, ...[2, 3, 4, 5, 6].map(n => `src/lib/page.js:${n}-${n}`)];
+  expect(qj('ranges', ...eightRanges).j?.results.length === 8, 'eight distinct selections fit');
+  writeFileSync(join(work, 'loose.js'), 'untracked\n');
+  for (const invalid of [
+    [], [...eightRanges, 'src/text.js:2-2'], [spans[0], spans[0]], [spans[0], '--fuzzy'],
+    ...['src/../src/text.js:1-1', 'loose.js:1-1', 'README.md:1-1', 'src/text.js:0-1', 'src/text.js:2-1',
+      'src/text.js:2', 'src/text.js:3-4'].map(bad => [spans[0], spans[1], bad]),
+  ]) {
+    const refused = q('ranges', ...invalid, '--json', '--budget', '200');
+    expect(refused.status === 2 && !refused.stdout && !refused.stderr.includes('live edit'),
+      `invalid ranges withhold all source even beyond the budget: ${invalid.join(' ')}`);
+  }
+  for (const invalid of [
+    ['--budget', '9007199254740992'], ['--budget', '500', '--budget', '800'], ['--json', '--json'],
+  ]) {
+    const refused = q('ranges', spans[0], ...invalid);
+    expect(refused.status === 2 && !refused.stdout, 'unsafe budgets and repeated options withhold source');
+  }
+  writeFileSync(live, 'live edit\n'.repeat(35000));
+  const tooLong = 'src/text.js:1-35000';
+  const overflow = q('ranges', tooLong, 'src/text.js:35001-35001', '--budget', '200');
+  expect(overflow.status === 2 && !overflow.stdout, 'a range beyond the budget must still exist');
+  for (const badBytes of [Buffer.from([0xff]), Buffer.from([0]), Buffer.alloc(512 * 1024 + 1, 65)]) {
+    writeFileSync(live, badBytes);
+    const refused = q('ranges', spans[2], spans[1], '--json');
+    expect(refused.status === 2 && !refused.stdout && !refused.stderr.includes('MAX_PAGE'),
+      'malformed UTF-8, binary and oversized files withhold earlier source');
+  }
+  rmSync(join(work, 'loose.js'));
+  writeFileSync(live, original);
+  console.log('ok   ranges validates all selections and budgets whole live spans without an index');
 
   // ---------------------------------------------------------------- refresh
   const cold = qj('read', 'src/text.js:slugify');
@@ -381,6 +448,9 @@ try {
     fs.readFileSync = (path, ...args) => {
       const bytes = read(path, ...args);
       const name = typeof path === 'string' && require('node:path').basename(path);
+      if (name === 'page.js' && process.argv[2] === 'ranges') {
+        throw Object.assign(new Error('locked file: ' + path), { code: 'EBUSY', path });
+      }
       if (Object.hasOwn(counts, name)) counts[name]++;
       if (name === 'café.py') fs.writeFileSync(path, 'def func0(): return 500');
       return bytes;
@@ -392,6 +462,10 @@ try {
   const countsRead = JSON.parse(readFileSync(join(work, 'counts.json'), 'utf8'));
   expect(observed.status === 0 && observed.stdout === read.r.stdout && Object.values(countsRead).every((n) => n === 1),
     'read loads one index and serves all pins from the single verified buffer for each source');
+  const locked = spawnSync('node', ['--require', probe, query, 'ranges', spans[0], spans[2]], { cwd: work, encoding: 'utf8', env });
+  expect(locked.status === 2 && !locked.stdout && locked.stderr.includes('cannot access tracked range files')
+    && !locked.stderr.includes('locked file:') && !locked.stderr.includes(work),
+    'ranges withholds earlier source and the absolute path on a filesystem error');
   const changed = qj('read', ...ordered);
   expect(changed.r.status === 1 && changed.j?.complete === false && changed.j.stale.length === 1
     && changed.j.stale[0].why === 'changed' && changed.j.results.map((row) => row.status).join() === 'stale,found,stale'
@@ -410,6 +484,8 @@ try {
   symlinkSync(join(store, 'outside'), join(work, 'src/lib'), 'junction');
   const escape = q('read', page);
   expect(escape.status === 2 && !escape.stdout, 'even matching bytes outside the repository must be rejected');
+  const linked = q('ranges', spans[0], spans[2]);
+  expect(linked.status === 2 && !linked.stdout, 'a linked second path withholds the entire range response');
   // A dangling link still makes the whole request invalid, even with a fresh first pin.
   const sibling = 'src/text.js:slugify';
   expect(q('read', sibling).status === 0, 'the sibling pin is fresh');

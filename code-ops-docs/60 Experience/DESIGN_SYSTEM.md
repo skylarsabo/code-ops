@@ -24,7 +24,7 @@ The human-facing surfaces are:
 
 The context tools use explicit subcommands and strict flag parsing. Evidence: `scripts/context-snapshot.mjs:25-47` and `scripts/context-bundle.mjs:25-39`.
 
-Structural queries return anchors. `skim.mjs` prints an outline and `context-query.mjs` reports edges. For a closer look, `co context query read` returns only the requested indexed spans, with line numbers and a byte limit. `digest.mjs` prints kept lines with a recovery hint for every elided region. The [contracts reference](../35%20Contracts%20and%20Data/CONTRACTS.md) owns each output format. Evidence: `scripts/skim.mjs:11-20`, `scripts/context-query.mjs:8-24`, and `scripts/digest-lib.mjs:135-141`.
+Structural queries return anchors. `skim.mjs` prints an outline and `context-query.mjs` reports edges. For a closer look, `co context query read` returns only the requested indexed spans, with line numbers and a byte limit. `digest.mjs` prints kept lines with a recovery hint for every elided region. The [contracts reference](../35%20Contracts%20and%20Data/CONTRACTS.md) owns each output format. Evidence: `scripts/skim.mjs:11-20`, `scripts/context-query.mjs:8-25`, and `scripts/digest-lib.mjs:135-141`.
 
 ## Textual design standard
 

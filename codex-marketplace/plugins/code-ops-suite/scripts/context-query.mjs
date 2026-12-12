@@ -16,6 +16,7 @@
 //   find <symbol>...          one symbol (--fuzzy for substring) or 2-8 exact file:name pins in one file
 //   read <file:name>...       source for 1-8 exact pins across files, within --budget bytes.
 //                             Indexed spans can end before a definition does.
+//   ranges <file:N-M>...      live tracked code, whole ranges in priority order within --budget.
 //   callers <symbol>          call sites that resolve to <symbol>, with the enclosing definition
 //   callees <symbol>          calls inside <symbol>'s body and where each resolves
 //   blast <path>              files that import <path>, transitively to --depth (default 2),
@@ -24,7 +25,7 @@
 //                             --budget bytes (default 4000); `--with-source` appends the bodies
 //                             of the top definitions until the budget is spent
 //
-// <symbol> is a name, or `path:name` to pin one definition. Except for read and status,
+// <symbol> is a name, or `path:name` to pin one definition. Except for read, ranges and status,
 // lookups build an absent index.
 // `refresh` keeps it current after edits, and the
 // PostToolUse hook `index-refresh.mjs` calls it on every Edit and Write. That hook is on by
@@ -51,15 +52,17 @@
 // Exit: 0 on an answer, 1 on an unknown symbol or path or an incomplete group, 2 on a
 // usage error or a git failure.
 
+import { isUtf8 } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { extname, join, relative, resolve } from 'node:path';
 import { sha256 } from './cli-lib.mjs';
-import { assertNoSymlinkComponents, checkedPath, parseReadPins } from './context-index-lib.mjs';
+import { assertNoSymlinkComponents, assertTrackedStage0RegularFiles, checkedPath, parseReadPins, safeRelative } from './context-index-lib.mjs';
 import { calls, definitions, imports, isCodeExt } from './symbol-lib.mjs';
 
-const USAGE = 'usage: context-query.mjs <refresh|status|find|read|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
+const USAGE = 'usage: context-query.mjs <refresh|status|find|read|ranges|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
+  + '       ranges: <file:start-end>... (1-8 ordered ranges of tracked code) [--budget <bytes>] [--json]\n'
   + '       read: <file:name>... (1-8 exact pins across files) [--budget <bytes>] [--json]\n'
   + '       status: [--page-size <1..100>] [--cursor <token>] | [--full]\n       find: <symbol> [--fuzzy] | <file:name>... (2-8 exact pins in one file) [--budget <bytes>]';
 const INDEX_VERSION = 1;
@@ -477,6 +480,11 @@ switch (command) {
     readPins(args);
     break;
   }
+  case 'ranges': {
+    try { readRanges(args); }
+    catch (error) { die(error.code || error.stderr ? 'cannot access tracked range files' : error.message); }
+    break;
+  }
   case 'find': {
     if (!args[0]) die('find needs a symbol');
     if (args.length > 1) {
@@ -685,4 +693,60 @@ function printPins(results, stale, render) {
   }
   process.stdout.write(`${output}\n`);
   if (!complete) process.exitCode = 1;
+}
+
+// Line ranges describe the working tree, not an index snapshot. Validate the
+// entire request before printing anything, even for files past the byte limit.
+function readRanges(args) {
+  if (o.fuzzy || !o.staleCheck || o.withSource || o.excludes.length || argv.includes('--provider') || argv.includes('--depth')
+    || ['--root', '--budget', '--json'].some(flag => argv.indexOf(flag) !== argv.lastIndexOf(flag))) {
+    throw new Error('ranges accepts only --root, --budget and --json, once each');
+  }
+  if (!Number.isSafeInteger(o.budget)) throw new Error('ranges requires a safe integer budget');
+  if (!args.length || args.length > 8 || new Set(args).size !== args.length) {
+    throw new Error('ranges needs one to eight distinct file:start-end selections');
+  }
+  const spans = args.map(range => {
+    const match = /^([^:\x00-\x1f]+):([1-9]\d*)-([1-9]\d*)$/.exec(range);
+    if (!match || !safeRelative(match[1]) || !isCodeExt(extname(match[1]))
+      || !Number.isSafeInteger(Number(match[3])) || Number(match[2]) > Number(match[3])) {
+      throw new Error('expected a relative code path and positive inclusive lines: file:start-end');
+    }
+    return { range, path: match[1], start: Number(match[2]), end: Number(match[3]) };
+  });
+  const paths = [...new Set(spans.map(span => span.path))];
+  assertTrackedStage0RegularFiles(root, paths, 'range path');
+  const files = new Map();
+  for (const path of paths) {
+    const absolute = checkedPath(root, path);
+    if (lstatSync(absolute).size > MAX_FILE_BYTES) throw new Error(`range file too large: ${path}`);
+    const bytes = readFileSync(absolute);
+    if (bytes.length > MAX_FILE_BYTES || bytes.includes(0) || !isUtf8(bytes)) throw new Error(`expected bounded UTF-8 source: ${path}`);
+    const lines = bytes.toString('utf8').split(/\r?\n/);
+    if (lines.at(-1) === '') lines.pop();
+    files.set(path, lines);
+  }
+  // Each source character and line costs at least one byte in either format.
+  // Avoid building numbered copies of spans that cannot possibly fit.
+  let remaining = o.budget;
+  const results = [];
+  for (const { range, path, start, end } of spans) {
+    const lines = files.get(path);
+    if (end > lines.length) throw new Error(`range exceeds file length: ${range}`);
+    for (let line = start - 1; line < end && remaining >= 0; line++) remaining -= lines[line].length + 1;
+    if (remaining >= 0) results.push({ range, lines: lines.slice(start - 1, end) });
+  }
+  // Keep the largest whole prefix. Charge the omitted count, formatting and
+  // trailing newline to the same budget as the code, including in JSON mode.
+  for (let count = results.length; count >= 0; count--) {
+    const selected = results.slice(0, count);
+    const omitted = spans.length - count;
+    const output = o.json ? JSON.stringify({ complete: !omitted, results: selected, omitted })
+      : [...selected.flatMap(({ range, lines }, i) => [`--- ${range}`, ...lines.map((line, j) => `${spans[i].start + j} ${line}`)]),
+        ...(omitted ? [`!! BUDGET_EXCEEDED: ${omitted} omitted, resume at selection ${count + 1}`] : [])].join('\n');
+    if (Buffer.byteLength(output) + 1 > o.budget) continue;
+    process.stdout.write(output + '\n');
+    if (omitted) process.exitCode = 1;
+    return;
+  }
 }
