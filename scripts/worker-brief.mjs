@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actorError } from './acceptance-lib.mjs';
-import { atomicWrite, checkedPath, digestJson, git, samePathTarget, sha256 } from './context-index-lib.mjs';
+import { atomicWrite, checkedPath, digestJson, git, parseReadPins, samePathTarget, sha256 } from './context-index-lib.mjs';
 import { exitOnHelp } from './cli-lib.mjs';
 import { defaultRoundBudget, EFFORTS, hostBindings, RUNG_RANK } from './route-unit.mjs';
 
@@ -164,6 +164,11 @@ function compilePrepared(root, inputs, view, request, facts) {
     || viewData.binding?.unitId !== binding.unitId || digestJson(viewData.scope) !== digestJson(unit.scope)) {
     throw new Error('prepared worker view binding or scope drift');
   }
+  if (request.pins !== undefined) {
+    for (const { file } of parseReadPins(request.pins)) {
+      if (!unit.scope.includes(file)) throw new Error('each source pin must name a file in the unit scope');
+    }
+  }
   const rounds = unit.roundBudget ?? defaultRoundBudget(unit.role);
   const anchors = request.anchors.join(', ') || 'none (use the scoped worker context view)';
   const boundaries = unit.mode === 'write' ? 'Edit only the scoped paths and write the report.' : 'Read-only investigation. Write only the report.';
@@ -177,6 +182,7 @@ function compilePrepared(root, inputs, view, request, facts) {
     'Expected return: Verdict, report pointer, failed assumptions, coverage gaps and next decision.',
     ...(unit.reportSections ? [`Report sections: ${unit.reportSections.join(', ')}.`] : []),
     `Anchors: ${anchors}`,
+    ...(request.pins ? [`Read the view and scoped spans in one tool call. Use co context query read with --budget 8000. Pass each pin as a separate literal argument from ${JSON.stringify(request.pins)}. Check missing or partial evidence before relying on it.`] : []),
     `Worker context: ${JSON.stringify(view.ref.path)} (SHA-256 ${view.ref.sha256}). Use the canonical bundle or targeted reads for adjacent definitions.`,
     'If output is clipped or a claim lacks evidence, make one narrower source check within budget. Verify the actual call or return value. Mark unresolved claims unknown.',
     ...(unit.mode === 'write' && unit.role === 'code-ops-suite:implementer'
@@ -200,7 +206,7 @@ function compilePrepared(root, inputs, view, request, facts) {
   return { prompt, receipt };
 }
 
-function prepare(flags, out, receiptPath, anchors) {
+function prepare(flags, out, receiptPath, anchors, pins) {
   const required = ['--contract', '--unit', '--bundle', '--view', '--ambiguity', '--reversible', '--report-cap', '--max-view-bytes', '--max-bytes'];
   if (required.some((key) => !flags[key])) throw new Error(`prepare requires ${required.join(', ')}`);
   const root = resolve(flags['--root'] ?? process.cwd());
@@ -233,6 +239,7 @@ function prepare(flags, out, receiptPath, anchors) {
   }
   const request = {
     ...validatedRoute(inputs, flags, root), actor: flags['--actor'] ?? null,
+    ...(pins.length ? { pins } : {}),
     anchors: [...new Set(anchors)], maxBytes: positive(flags['--max-bytes'], 'max-bytes'),
     maxViewBytes: positive(flags['--max-view-bytes'], 'max-view-bytes'), reportCap: positive(flags['--report-cap'], 'report-cap'),
   };
@@ -281,16 +288,17 @@ function verifyPrepared(receipt, prompt) {
 }
 
 const USAGE = 'usage: worker-brief.mjs build --invariant <file> [--invariant <file> ...] --unit-file <file> [--unit-file <file> ...] --max-prefix-bytes <integer> --max-unit-bytes <integer> --max-bytes <integer> --out <file> --receipt <file>\n'
-  + '       worker-brief.mjs prepare [--root <repo>] --contract <file> --unit <D-NNN> --bundle <file> --view <file> --ambiguity <low|medium|high> --reversible <yes|no> --report-cap <words> --max-view-bytes <integer> --max-bytes <integer> --out <file> --receipt <file> [--availability <file>] [--actor <lead|reviewer>@<model>] [--anchor <path[:line]> ...]\n'
+  + '       worker-brief.mjs prepare [--root <repo>] --contract <file> --unit <D-NNN> --bundle <file> --view <file> --ambiguity <low|medium|high> --reversible <yes|no> --report-cap <words> --max-view-bytes <integer> --max-bytes <integer> --out <file> --receipt <file> [--availability <file>] [--actor <lead|reviewer>@<model>] [--anchor <path[:line]> ...] [--pin <path:name> ...]\n'
   + '       worker-brief.mjs verify --out <file> --receipt <file> [--submitted <file>] [--json]';
 function parse(command, args) {
   const sources = [];
   const anchors = [];
+  const pins = [];
   const flags = {};
   const allowed = new Set(['--out', '--receipt']);
   for (const flag of {
     build: ['--invariant', '--unit-file', '--max-prefix-bytes', '--max-unit-bytes', '--max-bytes'],
-    prepare: ['--root', '--contract', '--unit', '--bundle', '--view', '--max-view-bytes', '--max-bytes', '--report-cap', '--availability', '--actor', '--anchor', '--ambiguity', '--reversible'],
+    prepare: ['--root', '--contract', '--unit', '--bundle', '--view', '--max-view-bytes', '--max-bytes', '--report-cap', '--availability', '--actor', '--anchor', '--pin', '--ambiguity', '--reversible'],
     verify: ['--submitted', '--json'],
   }[command] ?? []) allowed.add(flag);
   for (let index = 0; index < args.length; index++) {
@@ -300,17 +308,18 @@ function parse(command, args) {
     if (!value || (typeof value === 'string' && value.startsWith('--'))) throw new Error(`missing value for ${key}`);
     if (key === '--invariant' || key === '--unit-file') sources.push({ kind: key === '--invariant' ? 'invariant' : 'unit', path: resolve(value) });
     else if (key === '--anchor') anchors.push(value);
+    else if (key === '--pin') pins.push(value);
     else {
       if (flags[key] !== undefined) throw new Error(`duplicate flag ${key}`);
       flags[key] = value;
     }
   }
-  return { sources, flags, anchors };
+  return { sources, flags, anchors, pins };
 }
 exitOnHelp(process.argv.slice(2), USAGE);
 try {
   const command = process.argv[2];
-  const { sources, flags, anchors } = parse(command, process.argv.slice(3));
+  const { sources, flags, anchors, pins } = parse(command, process.argv.slice(3));
   if (!flags['--out'] || !flags['--receipt']) throw new Error('out and receipt paths are required');
   const out = resolve(flags['--out']);
   const receiptPath = resolve(flags['--receipt']);
@@ -326,7 +335,7 @@ try {
     atomicWrite(out, result.prompt);
     atomicWrite(receiptPath, `${JSON.stringify(result.receipt, null, 2)}\n`);
     console.log(`ok worker brief ${result.receipt.receiptId} ${result.receipt.bytes.total} bytes`);
-  } else if (command === 'prepare') prepare(flags, out, receiptPath, anchors);
+  } else if (command === 'prepare') prepare(flags, out, receiptPath, anchors, pins);
   else if (command === 'verify') {
     const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
     if (![1, 2].includes(receipt.version) || receipt.format !== 'worker-brief' || receipt.compilerSha256 !== compilerSha256) {

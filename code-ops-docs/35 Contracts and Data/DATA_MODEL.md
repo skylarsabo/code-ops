@@ -105,7 +105,7 @@ The context cache is content addressed by `snapshotId`. Snapshot preparation and
 reject hidden Git-index flags before observing worktree state. Each entry contains
 `REPO_MAP.md`, `IMPORT_GRAPH.md`, `ATLAS_STATE.txt`, and `META.json`, with SHA-256 values
 recorded for every payload. Evidence: `scripts/context-snapshot.mjs:81-124` and
-`scripts/context-index-lib.mjs:72-115`, `scripts/context-index-lib.mjs:230-282`.
+`scripts/context-index-lib.mjs:72-115`, `scripts/context-index-lib.mjs:231-283`.
 
 The cache can be reused only when its identifier, generator identity, and payload digests verify. A corrupt target is retained with an `.invalid-<timestamp>` suffix before replacement. Evidence: `scripts/context-snapshot.mjs:81-124`.
 
@@ -145,8 +145,8 @@ The index is one JSON document, version `1`, with `root`, `excludes`, `builtAt`,
 `files`. Each file entry carries `sha` and `size`, a `defs` list of `{name, kind, line, end,
 sig}`, a `calls` list of `{name, line, member, from}`, and an `imports` list of `{spec, target,
 names}` where `names` pairs a local binding with the exported name. A file over 512 KB or holding
-a NUL byte keeps only its `sha`, `size`, and a `skipped` reason. The index holds no file body: a
-signature is one trimmed line capped at 120 characters. Evidence: `scripts/context-query.mjs:94-102`
+a NUL byte keeps only its `sha`, `size`, and a `skipped` reason. The index stores only a one-line signature capped at 120 characters
+for each definition. See `scripts/context-query.mjs:133-142`
 and `scripts/symbol-lib.mjs:46-76`.
 
 ## Retention and sensitivity

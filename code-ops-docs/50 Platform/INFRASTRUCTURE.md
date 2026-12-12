@@ -356,7 +356,7 @@ and `scripts/local-review-gate.mjs:1-40`.
 each one as present or absent beside its other capability lines, and their absence never fails a
 preflight. `context-query.mjs` spawns one only when `refresh --provider` names it, and without
 one the index falls back to its own line rules. Evidence: `scripts/preflight.mjs:93-99` and
-`scripts/context-query.mjs:207-212`.
+`scripts/context-query.mjs:195-205`.
 
 ## Operational limits
 
