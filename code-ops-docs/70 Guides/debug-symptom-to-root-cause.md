@@ -83,8 +83,10 @@ like "the pager always receives an array, never `undefined`." It then narrows to
 triggering path, meaning the exact branch where an empty query result reaches code that assumes a
 non-empty array.
 
-When you already know which functions matter, give their exact paths and names in the
-brief. For example, add `--pin src/text.js:slugify --pin src/lib/page.js:paginate` to
+For a narrow question, include exact symbols when the first lookup can settle it.
+For a larger change, start with locations and let the worker choose what to read.
+See the [implementation trial](../55%20Operations/MEASUREMENTS.md#source-in-implementation-briefs-2026-12-12).
+To request the source up front, add `--pin src/text.js:slugify --pin src/lib/page.js:paginate` to
 `co run prepare` if both files are in scope. The worker can read the task and run
 `co context query read src/text.js:slugify src/lib/page.js:paginate --budget 8000`
 in one tool call. Check any branch the indexed range omits. If the names are unknown,

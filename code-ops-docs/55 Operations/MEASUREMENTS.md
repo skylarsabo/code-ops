@@ -1249,3 +1249,62 @@ For grouped reads, use `co context query read` with an 8000-byte budget. Confirm
 the numbered output matches concatenated single reads. Here all 210 lines matched.
 Score every value and citation before comparing the assigned attempts in `co run cost`.
 Include failed attempts and keep unmeasured usage unknown.
+
+## Source in implementation briefs, 2026-12-12
+
+Keep source excerpts optional. A narrow reading task can end after the first lookup.
+For a larger change, start with the task and its entry points. Include the code up front
+when the worker can use those exact lines without another search.
+
+The earlier 34.9% saving on short judgments did not carry over to four unseen feature
+tasks. All eight deliveries passed. Supplying source used 9.5% more worker tokens per
+accepted change, missing the 25% reduction target. Uncached input fell by 20,918 tokens.
+Cache reads rose by 154,240 and output rose by 123. Neither method wrote cache tokens.
+Output already includes reasoning.
+
+| First request | Accepted | Responses | Uncached input | Cache reads | Output | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Task and locations | 4/4 | 43 | 71,727 | 1,316,736 | 13,783 | 1,402,246 |
+| Task, locations and source | 4/4 | 47 | 50,809 | 1,470,976 | 13,906 | 1,535,691 |
+
+| Feature | Standard tokens | With source | Change | Responses, standard / with source |
+| --- | ---: | ---: | ---: | ---: |
+| Hyparquet row limits | 404,353 | 402,896 | −0.4% | 12 / 12 |
+| Hyparquet column summaries | 290,577 | 303,263 | +4.4% | 10 / 10 |
+| Tau Prolog arithmetic and lists | 367,228 | 465,117 | +26.7% | 11 / 14 |
+| Tau Prolog session options and pairs | 340,088 | 364,415 | +7.2% | 10 / 11 |
+
+Total use rose 1.6% on Hyparquet and 17.3% on Tau Prolog. All four additional responses
+came from Tau Prolog tasks. Only one run per method covered each task. Project, task and
+retrieval method vary together. The sample cannot establish a causal effect or a price change.
+
+Both methods opened the public task, scope and starting locations in the first tool call.
+The standard method left source retrieval to the implementer. The combined method also
+returned numbered excerpts in that call, with a 12,500-byte source limit. Each checkout
+had its own index. Use the following starting points on the benchmark targets at `d4d94b60`.
+
+| Task | Starting locations | Lines supplied |
+| --- | --- | ---: |
+| `sh-1` | `parquetRead`, `parquetReadObjects`, `parquetQuery` | 199 |
+| `sh-2` | `parquetMetadataAsync`, `convertMetadata`, `readColumnIndex` | 83 |
+| `tp-sh-1` | core lines 4387–4397 and 7371–7400, lists lines 359–383 and 419 | 67 |
+| `tp-sh-2` | core lines 1675–1703, 5125–5134 and 8779–8811, lists lines 458–470 | 85 |
+
+The two Hyparquet tasks used `co context query read`. The default index found no
+definitions in Tau Prolog's wrapped modules, so the other two tasks used fixed line
+ranges. This tests the delivery pattern. The four cases do not isolate the CLI's effect.
+
+Use the same sandbox and grader as the repair trial, with the four public feature tasks.
+Alternate the order within each project. Run one task per project concurrently, with
+fresh Astra 6.3 workers at medium effort and a 22-round cap. Require one commit and a
+new regression test. Replay the test on the pristine and changed checkouts. Run the
+original visible suite and held-out checks on an independent reconstruction of each commit.
+
+For one owner on each side, run
+`node evals/estimate-run-cost/delivery.mjs --briefing <samples.json> <cost.json>`.
+Use the repair sample format with arms `standard` and `together` and one unit per arm.
+For a feature, set `defectDetected` when its new test fails on the original checkout
+and passes on the delivery. Keep the same task, starting tree and grading checks in each
+pair. Count retries and failed deliveries. A visible regression on either side rules out
+a briefing win. The worker totals include cached reads and exclude the coordinator.
+Timing sums active durations, which can overlap.
