@@ -117,6 +117,130 @@ function capabilityInit(out) {
   ];
 }
 
+function checkWave(plan) {
+  const contract = structuredClone(plan);
+  contract.runtime.receipts = 'run/WAVE_RUNTIME.jsonl';
+  for (const unit of contract.units) unit.artifact = 'run/' + unit.id + '.md';
+  const path = join(runDir, 'WAVE_CONTRACT.json');
+  const ledger = join(runDir, 'WAVE_LEDGER.md');
+  const journal = ledger + '.journal.jsonl';
+  const read = (file) => readFileSync(file, 'utf8');
+  const chain = () => read(join(root, contract.runtime.receipts));
+  const runtime = (command, ...args) => run(RUNTIME, [command, '--root', root, '--contract', path, ...args], root);
+  const wave = (ids, ...args) => runtime('wave', '--ledger', ledger, '--ids', ids,
+    '--acceptance', 'run/WAVE_ACCEPTANCE.md', '--artifact', 'run/grade.cjs', ...args);
+  const dispatch = (unit) => {
+    const result = run(LEDGER, ['add', '--ledger', ledger, '--contract', path, '--unit', unit.id, '--actor-id', 'agent-' + unit.id,
+      '--role', unit.role, '--brief', unit.brief, '--model', unit.model, '--artifact', unit.artifact], root);
+    check('dispatch wave fixture ' + unit.id, result.status === 0, result.out);
+  };
+  writeFileSync(path, JSON.stringify(contract));
+  writeFileSync(join(runDir, 'WAVE_ACCEPTANCE.md'), ACCEPT_HEADER);
+  let r = runtime('init');
+  check('wave runtime initializes', r.status === 0, r.out);
+  dispatch(contract.units[0]);
+  dispatch(contract.units[1]);
+  const ids = 'D-001,D-002';
+  const initial = chain();
+  const active = read(journal);
+  const report = join(runDir, 'D-001.md');
+  // An exit of 7 proves the grader observed both deliveries, even on the failure path.
+  writeFileSync(join(runDir, 'grade.cjs'), [
+    "const ledger = require('node:fs').readFileSync('run/WAVE_LEDGER.md', 'utf8');",
+    "if (ledger.split('| reported |').length !== 3) process.exit(8);",
+    "console.error('diagnostic-sentinel');",
+    "if (process.argv[3] === 'collision') require('node:fs').writeFileSync('run/race.md', 'keep this file');",
+    "if (process.argv[3] === 'change') require('node:fs').appendFileSync('run/D-001.md', 'changed');",
+    'process.exit(Number(process.argv[2]));',
+  ].join('\n'));
+  writeFileSync(report, '# First\n');
+  r = wave(ids);
+  check('missing second report prevents partial collection', r.status !== 0 && /D-002/.test(r.out)
+    && read(journal) === active && chain() === initial, r.out);
+  writeFileSync(join(runDir, 'D-002.md'), '# Second\n');
+  for (const selection of ['D-001', 'D-001,D-001', 'D-001,D-002,D-003', 'D-001,D-002,D-999']) {
+    r = wave(selection);
+    check('wave rejects invalid selection ' + selection, r.status !== 0 && read(journal) === active && chain() === initial, r.out);
+  }
+  writeFileSync(path, JSON.stringify({ ...contract, revision: 2 }));
+  r = wave(ids);
+  check('wave checks binding before collecting', r.status !== 0 && /binding drift/.test(r.out)
+    && read(journal) === active && chain() === initial, r.out);
+  writeFileSync(path, JSON.stringify(contract));
+
+  const grade = (receipt, code, ...args) => wave(ids, '--receipts', receipt, '--', process.execPath, 'run/grade.cjs', String(code), ...args);
+  r = grade('visible.md', 0);
+  check('wave refuses a Git-visible receipt before dispatch updates', r.status !== 0 && !existsSync(join(root, 'visible.md'))
+    && read(journal) === active && chain() === initial, r.out);
+  const failure = 'run/failed.md';
+  r = grade(failure, 7);
+  const collected = read(journal);
+  const receipt = existsSync(join(root, failure)) && read(join(root, failure));
+  check('failed grade leaves both reports collected and no checkpoint', r.status !== 0 && collected !== active
+    && chain() === initial && receipt && /\| RCPT-001 .* \| 7 \|/.test(receipt), r.out);
+  r = grade(failure, 0);
+  check('retry cannot overwrite the failed receipt', r.status !== 0 && chain() === initial
+    && receipt && read(join(root, failure)) === receipt, r.out);
+  r = grade('run/race.md', 0, 'collision');
+  check('grade preserves a competing file and suppresses compact diagnostics', r.status !== 0
+    && read(join(runDir, 'race.md')) === 'keep this file' && !r.out.includes('diagnostic-sentinel')
+    && chain() === initial, r.out);
+
+  const success = 'run/passed.md';
+  r = grade('run/changed.md', 0, 'change');
+  check('a passing grader cannot certify changed evidence', r.status !== 0 && read(report).endsWith('changed')
+    && /\| RCPT-001 .* \| 0 \|/.test(read(join(runDir, 'changed.md'))) && chain() === initial, r.out);
+  r = grade(success, 0);
+  check('retry rejects changed reports before grading', r.status !== 0 && !existsSync(join(root, success))
+    && read(journal) === collected && chain() === initial, r.out);
+  writeFileSync(report, '# First\n');
+  r = grade(success, 0);
+  check('retry grades again and checkpoints without reporting twice', r.status === 0 && !r.out.includes('diagnostic-sentinel') && read(journal) === collected
+    && existsSync(join(root, success)) && /\| RCPT-001 .* \| 0 \|/.test(read(join(root, success))), r.out);
+  check('compact wave names reports, checkpoint, remaining work and grade', /wave D-001,D-002/.test(r.stdout)
+    && /checkpoint 2 verified/.test(r.stdout) && /pending 1/.test(r.stdout) && /unresolved acceptance 1\/1/.test(r.stdout)
+    && /grade passed/.test(r.stdout) && /read: run\/D-001\.md/.test(r.stdout) && !/pending dispatches:/.test(r.stdout), r.out);
+  const checkpoint = JSON.parse(chain().trim().split('\n').at(-1));
+  check('checkpoint binds reports and proof without recording acceptance', checkpoint.kind === 'checkpoint'
+    && ['run/D-001.md', 'run/D-002.md', 'run/grade.cjs', success].every((file) => checkpoint.references.artifacts.some((ref) =>
+      ref.path === file && ref.sha256 === createHash('sha256').update(read(join(root, file))).digest('hex')))
+    && read(join(runDir, 'WAVE_ACCEPTANCE.md')) === ACCEPT_HEADER, r.out);
+  if (r.status !== 0) return;
+
+  const proof = read(join(root, success));
+  writeFileSync(join(root, success), proof + '\nchanged\n');
+  r = runtime('verify');
+  check('wave checkpoint detects changed proof', r.status !== 0 && /passed\.md/.test(r.out), r.out);
+  dispatch(contract.units[2]);
+  writeFileSync(join(runDir, 'D-003.md'), '# Review\n');
+  const first = chain();
+  const review = read(journal);
+  r = wave('D-003', '--since', '2');
+  check('wave checks prior proof before collecting new reports', r.status !== 0 && /passed\.md/.test(r.out)
+    && chain() === first && read(journal) === review, r.out);
+  writeFileSync(join(root, success), proof);
+  r = wave('D-001,D-003');
+  check('reported and active IDs cannot cross waves', r.status !== 0 && chain() === first && read(journal) === review, r.out);
+  r = wave('D-003', '--since', '1');
+  check('wave refuses an invalid comparison before collection', r.status !== 0 && chain() === first && read(journal) === review, r.out);
+  // A different valid actor in every event still rewrites earlier dispatch history.
+  writeFileSync(journal, review.replaceAll('agent-D-001', 'replacement-D-001'));
+  r = wave('D-003', '--since', '2');
+  check('wave refuses a rewritten journal prefix', r.status !== 0 && /journal no longer extends/.test(r.out)
+    && chain() === first, r.out);
+  writeFileSync(journal, review);
+  r = wave('D-003', '--verbose', '--since', '2');
+  check('ungraded wave shows new evidence and omits unchanged pointers', r.status === 0 && /grade none/.test(r.stdout)
+    && /read: run\/D-003\.md/.test(r.stdout) && /read: run\/WAVE_LEDGER\.md/.test(r.stdout)
+    && !/read: run\/(D-001\.md|grade\.cjs|WAVE_CONTRACT\.json)/.test(r.stdout)
+    && /unresolved acceptance 1\/1/.test(r.stdout) && /pending dispatches: 0/.test(r.stdout), r.out);
+  const last = chain();
+  r = wave('D-003', '--since', '2');
+  check('an older checkpoint cannot mask changes', r.status !== 0 && chain() === last, r.out);
+  r = runtime('verify');
+  check('wave checkpoint independently verifies', r.status === 0, r.out);
+}
+
 try {
   mkdirSync(root);
   mkdirSync(runDir);
@@ -171,6 +295,7 @@ try {
   writeFileSync(contractPath, `${JSON.stringify(orchestrated, null, 2)}\n`);
   r = run(CONTRACT, ['check', '--contract', contractPath, '--root', root], root);
   check('version 4 enforces a parallel operative plan', r.status === 0, r.out);
+  checkWave(orchestrated);
   const sharedRole = structuredClone(orchestrated);
   sharedRole.units[1].role = sharedRole.units[0].role;
   writeFileSync(contractPath, `${JSON.stringify(sharedRole, null, 2)}\n`);

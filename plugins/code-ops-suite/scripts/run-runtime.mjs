@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Compiles cache-ready prompt prefixes and hash-chained runtime checkpoints.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -11,9 +13,11 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireDistinctReports, verifyDispatchReport } from './report-evidence.mjs';
 import { latestAcceptance, parseAcceptance } from './acceptance-lib.mjs';
 import { LEDGER_ROW_RE, parseNotDispatched, replayDispatchJournal } from './ledger-grammar.mjs';
 import {
+  assertNoSymlinkComponents,
   atomicWrite,
   checkedPath,
   digestJson,
@@ -47,6 +51,7 @@ const REPEATABLE = new Set(['--artifact', '--bundle', '--cache-event']);
 function die(message, code = 1) { console.error(`x ${message}`); process.exit(code); }
 function usage() {
   die('usage: run-runtime.mjs init --root <repo> --contract <path>\n'
+    + '       run-runtime.mjs wave --root <repo> --contract <path> --ledger <path> --ids D-001,D-002 [--verbose] [--since <sequence>] [--artifact <path> ...] [--bundle <path> ...] [--acceptance <path>] [--receipts <new-file> -- <grader argv...>]\n'
     + '       run-runtime.mjs checkpoint --root <repo> --contract <path> --ledger <path> [--acceptance <path>] [--result <path>] [--handoff <path>] [--bundle <path> ...] [--artifact <path> ...]\n'
     + '       run-runtime.mjs resume --root <repo> --contract <path>\n'
     + '       run-runtime.mjs status --root <repo> --contract <path> [--limit <1-100>] [--json]\n'
@@ -282,7 +287,7 @@ function receiptFlags(args) {
   return f;
 }
 
-function runtimeStatus(root, contractArgument, limit) {
+function runtimeStatus(root, contractArgument, limit, previous = null) {
   const contractPath = resolveInput(root, contractArgument, 'contract path');
   const contract = readJson(contractPath.absolute);
   if (contract.version < 3 || !safeRelative(contract.runtime?.receipts)) throw new Error('status requires a version 3 or newer runtime contract');
@@ -355,10 +360,19 @@ function runtimeStatus(root, contractArgument, limit) {
     verifyFileReference(root, reference, 'bundle');
     if (current) bundleReference(root, current.contractPath.absolute, reference.path);
   });
-  const pointers = [...new Set([contractPath.relative, contract.runtime.receipts, contract.runtime.capabilities,
+  let pointers = [...new Set([contractPath.relative, contract.runtime.receipts, contract.runtime.capabilities,
     snapshotPath, ...contract.runtime.stablePrefix, references.ledger?.path,
     references.acceptance?.path, references.result?.path, references.handoff?.path, ...references.bundles.map((item) => item.path),
     ...references.artifacts.map((item) => item.path)].filter(Boolean))];
+  if (previous && !drift.length && same(previous.binding, replayed.activeBinding)) {
+    const old = previous.references;
+    const known = new Map([...old.artifacts, ...old.bundles, old.acceptance].filter(Boolean).map(item => [item.path, item.sha256]));
+    const changed = [contract.runtime.receipts, references.ledger?.path, references.ledger?.journalPath];
+    for (const item of [...references.artifacts, ...references.bundles, references.acceptance].filter(Boolean)) {
+      if (known.get(item.path) !== item.sha256) changed.push(item.path);
+    }
+    pointers = pointers.filter(path => changed.includes(path));
+  }
   const bounded = (items) => ({ total: items.length, items: items.slice(0, limit), omitted: Math.max(0, items.length - limit) });
   return {
     version: 1, runId: contract.runId, revision: contract.revision,
@@ -369,6 +383,199 @@ function runtimeStatus(root, contractArgument, limit) {
     tokenBudgets: { total: budgeted.length, observed: bounded(budgeted), overruns: bounded(budgetOverruns) },
     drift: bounded(drift), readPointers: bounded(pointers),
   };
+}
+
+function printStatus(status, limit, compact = false) {
+  if (!compact) {
+    console.log(`runtime ${status.runId} revision ${status.revision}; checkpoint ${status.checkpoint?.sequence ?? 'MISSING'} (${status.checkpoint?.verified ? 'verified' : 'unverified'})`);
+    console.log(`pending dispatches: ${status.pendingDispatches.total}; unresolved acceptance: ${status.acceptance.unresolved.total}/${status.acceptance.total}; token budget overruns: ${status.tokenBudgets.overruns.total}; drift: ${status.drift.total}`);
+    for (const item of status.pendingDispatches.items) console.log(`pending ${item.unitId} ${item.status}: ${item.artifact}`);
+  }
+  for (const item of status.notDispatched.items) console.log(`not dispatched ${item.unitId}: ${item.reason}`);
+  for (const item of status.acceptance.unresolved.items) if (!compact || item.verdict !== 'MISSING') console.log(`acceptance ${item.criterionId} ${item.verdict}`);
+  for (const item of status.tokenBudgets.overruns.items) console.log(`budget ${item.unitId} exceeded ${item.exceeded.join(',')}`);
+  for (const item of status.drift.items) console.log(`drift ${item.category}: ${item.path}`);
+  for (const path of status.readPointers.items) console.log(`read: ${path}`);
+  if ([status.pendingDispatches, status.notDispatched, status.acceptance.unresolved, status.drift, status.readPointers].some((items) => items.omitted)) console.log(`lists capped at ${limit}; use --json for omitted counts`);
+}
+
+// A wave closes delivered work. No report, contract or receipt chooses an executable.
+// Only an explicit argv after -- may run, through the normal execution receipt writer.
+function gradePath(root, current, argument) {
+  const path = resolveInput(root, argument, 'grade receipt');
+  requireIgnoredPath(root, path.relative, 'grade receipt');
+  assertNoSymlinkComponents(root, path.absolute, 'grade receipt');
+  if (lstatSync(path.absolute, { throwIfNoEntry: false }) || !statSync(dirname(path.absolute)).isDirectory()) {
+    throw new Error('use a fresh grade receipt in an existing ignored directory');
+  }
+  const key = path.relative.normalize('NFC').toLowerCase();
+  if (current.contract.units.some(unit => unit.artifact.normalize('NFC').toLowerCase() === key)) {
+    throw new Error('a grade receipt cannot be a worker report');
+  }
+  return path;
+}
+
+function gradeWave(root, current, path, argv, verbose) {
+  // The ordinary receipt writer appends. Stage in this invocation's private
+  // runtime lock, then publish exclusively, even for a failed attempt.
+  const staged = resolve(lockPath(current.runtimePath.absolute), 'grade.md');
+  const output = verbose ? 'inherit' : 'ignore';
+  const args = [resolve(SCRIPT_DIR, 'run-proof.mjs'), 'record', '--receipts', repoRelative(root, staged), '--', ...argv];
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: ['ignore', output, output], windowsHide: true });
+  if (!existsSync(staged)) throw new Error('grade produced no receipt. Use --verbose for diagnostics');
+  assertNoSymlinkComponents(root, staged, 'staged receipt');
+  gradePath(root, current, path.relative);
+  const bytes = readFileSync(staged);
+  writeFileSync(path.absolute, bytes, { flag: 'wx' });
+  if (result.status !== 0) {
+    const exit = result.status ?? result.signal ?? result.error?.code ?? 'unknown';
+    throw new Error(`grade failed (exit ${exit}, receipt ${path.relative}). Use --verbose for grader output`);
+  }
+  return { path: path.relative, sha256: sha256(bytes) };
+}
+
+function waveJournal(root, ledger, prior) {
+  if (!ledger.journalPath) throw new Error('wave requires a bound dispatch journal');
+  const bytes = readFileSync(checkedPath(root, ledger.journalPath));
+  if (sha256(bytes) !== ledger.journalSha256) throw new Error('dispatch journal changed during verification');
+  // New activations may extend a checkpointed journal, never replace its history.
+  if (prior && prior.journalSha256 !== ledger.journalSha256) {
+    const hash = createHash('sha256');
+    let found = false;
+    for (let start = 0, end; (end = bytes.indexOf(10, start)) !== -1; start = end + 1) {
+      hash.update(bytes.subarray(start, end + 1));
+      if (hash.copy().digest('hex') === prior.journalSha256) { found = true; break; }
+    }
+    if (!found) throw new Error('dispatch journal no longer extends the previous checkpoint');
+  }
+  const journal = replayDispatchJournal(bytes.toString('utf8'));
+  if (journal.violations.length) throw new Error('invalid dispatch journal');
+  return journal;
+}
+
+// Check all earlier deliveries too. A retry after grading failed may reuse the
+// original journal entries, never the grade or unchecked bytes on disk.
+function boundReports(root, contract, journal) {
+  const reports = [];
+  requireDistinctReports(root, contract.units);
+  for (const unit of contract.units) {
+    if (journal.expected.get(unit.id) !== 'reported') continue;
+    const attempt = journal.attempts.get(unit.id);
+    const report = journal.reports.get(unit.id);
+    if (!report?.reportRootSha256 || report.attempt !== attempt?.attempt || report.actorId !== attempt.actorId) {
+      throw new Error(`${unit.id} needs a bound report for its active attempt`);
+    }
+    const sections = [...new Set([...(unit.reportSections ?? []), ...(attempt.reportSections ?? [])])];
+    verifyDispatchReport(root, unit.artifact, report, sections);
+    reports.push({ path: unit.artifact, sha256: report.sha256 });
+  }
+  return reports;
+}
+
+function waveSelection(contract, journal, ids) {
+  const units = new Map(contract.units.map(unit => [unit.id, unit]));
+  const wave = units.get(ids[0])?.wave;
+  if (!wave || ids.length > 8 || new Set(ids).size !== ids.length || ids.some(id => units.get(id)?.wave !== wave)) {
+    throw new Error('--ids requires one to eight distinct units from one wave');
+  }
+  for (const [id, status] of journal.expected) {
+    if (status !== 'reported' && (!ids.includes(id) || status === 'failed')) {
+      throw new Error(`${id} is still ${status}, finish outstanding work before closing the wave`);
+    }
+  }
+  for (const id of ids) if (!journal.expected.has(id)) throw new Error(`${id} has no dispatch`);
+  return ids.filter(id => journal.expected.get(id) !== 'reported');
+}
+
+// Carry forward evidence, never the outcome of a check. The live ledger grows
+// between waves, so validate its history and recheck each retained reference.
+function previousWave(root, current, replayed, refs, since) {
+  if (since === null) return null;
+  const previous = replayed.latestCheckpoint;
+  if (previous?.sequence !== since || previous.references.ledger.path !== refs.ledger.path
+    || !same(previous.binding, replayed.activeBinding)) {
+    throw new Error('--since must name the latest checkpoint for this ledger and binding');
+  }
+  const old = previous.references;
+  if (old.result || old.handoff) throw new Error('cannot continue a completed or handed off checkpoint with --since');
+  const retained = { ...old, ledger: null, acceptance: refs.acceptance ? null : old.acceptance };
+  verifyReferences(root, current, retained);
+  refs.acceptance ??= old.acceptance;
+  for (const key of ['bundles', 'artifacts']) {
+    const paths = new Set(refs[key].map(item => item.path));
+    refs[key].push(...old[key].filter(item => !paths.has(item.path)));
+    portableUnique(refs[key], 'wave ' + key);
+  }
+  return previous;
+}
+
+function waveCheckpoint(root, current, f, ids, grade, argv, since, progress) {
+  return appendReceipt(current.runtimePath.absolute, replayed => {
+    requireCurrentBinding(current, replayed);
+    const refs = buildReferences(root, current, f);
+    progress.previous = previousWave(root, current, replayed, refs, since);
+    let journal = waveJournal(root, refs.ledger, progress.previous?.references.ledger);
+    const active = waveSelection(current.contract, journal, ids);
+    let reports = boundReports(root, current.contract, journal);
+    if (active.length) {
+      runCheck(DISPATCH_LEDGER, ['collect', '--root', root, '--contract', current.contractPath.absolute,
+        '--ledger', checkedPath(root, refs.ledger.path), '--ids', active.join(',')], 'report collection');
+      progress.recorded = true;
+      const original = refs.ledger;
+      refs.ledger = checkLedger(root, original.path);
+      journal = waveJournal(root, refs.ledger, original);
+      reports = boundReports(root, current.contract, journal);
+    }
+    if (ids.some(id => journal.expected.get(id) !== 'reported')) throw new Error('wave is incomplete');
+    const artifacts = new Map(refs.artifacts.map(item => [item.path, item]));
+    for (const report of reports) artifacts.set(report.path, report);
+    refs.artifacts = [...artifacts.values()].sort((a, b) => a.path.localeCompare(b.path));
+    portableUnique(refs.artifacts, 'wave artifacts');
+    if (grade) {
+      if (refs.artifacts.some(item => item.path.toLowerCase() === grade.relative.toLowerCase())) {
+        throw new Error('use a separate path for the grade receipt');
+      }
+      refs.artifacts.push(gradeWave(root, current, grade, argv, f['--verbose']));
+      // A command is allowed to fail or change inputs, never to certify different inputs.
+      requireCurrentBinding(loadCurrent(root, current.contractPath.relative), replayed);
+      const now = loadChain(current.runtimePath.absolute).replayed;
+      if (!same(now.events.at(-1), replayed.events.at(-1))) throw new Error('receipt chain changed during grade');
+      boundReports(root, current.contract, journal);
+    }
+    verifyReferences(root, current, refs);
+    return newReceipt('checkpoint', current.binding, refs, null, replayed);
+  });
+}
+
+function runWave(args) {
+  const split = args.indexOf('--');
+  const argv = split < 0 ? [] : args.slice(split + 1);
+  const f = flags(split < 0 ? args : args.slice(0, split), new Set(['--root', '--contract', '--ledger',
+    '--ids', '--acceptance', '--artifact', '--bundle', '--receipts', '--verbose', '--since']), new Set(['--verbose']));
+  if (!f['--root'] || !f['--contract'] || !f['--ledger'] || !f['--ids']
+    || !!f['--receipts'] !== (split >= 0) || (split >= 0 && !argv[0])) usage();
+  const root = resolve(f['--root']);
+  const current = loadCurrent(root, f['--contract']);
+  if (current.contract.version !== 4) throw new Error('wave requires a version 4 contract');
+  const grade = f['--receipts'] ? gradePath(root, current, f['--receipts']) : null;
+  const ids = f['--ids'].split(',');
+  const progress = { previous: null, recorded: false };
+  let event;
+  try {
+    event = waveCheckpoint(root, current, f, ids, grade, argv, parseToken(f, '--since'), progress);
+  } catch (error) {
+    const prefix = progress.recorded ? 'reports recorded, retry the same IDs after checking evidence. ' : '';
+    throw new Error(`${prefix}No wave checkpoint: ${error.message}`);
+  }
+  const status = runtimeStatus(root, f['--contract'], 20, progress.previous);
+  if (status.checkpoint?.sequence !== event.sequence || !status.checkpoint.verified) {
+    throw new Error(`checkpoint ${event.sequence} written but verification failed. Inspect runtime status`);
+  }
+  const acceptance = status.acceptance;
+  console.log(`wave ${ids.join(',')} checkpoint ${event.sequence} verified | grade ${grade ? 'passed' : 'none'}`
+    + ` | pending ${status.pendingDispatches.total} | unresolved acceptance ${acceptance.unresolved.total}/${acceptance.total}`
+    + ` | budget ${status.tokenBudgets.overruns.total} | drift ${status.drift.total}`);
+  printStatus(status, 20, !f['--verbose']);
 }
 
 const command = process.argv[2];
@@ -394,6 +601,8 @@ if (command === 'init') {
     }
     console.log(`ok runtime ${current.contract.runId} sequence ${event.sequence}`);
   } catch (error) { die(error.message); }
+} else if (command === 'wave') {
+  try { runWave(process.argv.slice(3)); } catch (error) { die(error.message); }
 } else if (command === 'checkpoint') {
   const f = receiptFlags(process.argv.slice(3));
   try {
@@ -507,17 +716,7 @@ if (command === 'init') {
     if (limit < 1 || limit > 100) throw new Error('--limit must be between 1 and 100');
     const status = runtimeStatus(resolve(f['--root']), f['--contract'], limit);
     if (f['--json']) process.stdout.write(`${JSON.stringify(status)}\n`);
-    else {
-      console.log(`runtime ${status.runId} revision ${status.revision}; checkpoint ${status.checkpoint?.sequence ?? 'MISSING'} (${status.checkpoint?.verified ? 'verified' : 'unverified'})`);
-      console.log(`pending dispatches: ${status.pendingDispatches.total}; unresolved acceptance: ${status.acceptance.unresolved.total}/${status.acceptance.total}; token budget overruns: ${status.tokenBudgets.overruns.total}; drift: ${status.drift.total}`);
-      for (const item of status.pendingDispatches.items) console.log(`pending ${item.unitId} ${item.status}: ${item.artifact}`);
-      for (const item of status.notDispatched.items) console.log(`not dispatched ${item.unitId}: ${item.reason}`);
-      for (const item of status.acceptance.unresolved.items) console.log(`acceptance ${item.criterionId} ${item.verdict}`);
-      for (const item of status.tokenBudgets.overruns.items) console.log(`budget ${item.unitId} exceeded ${item.exceeded.join(',')}`);
-      for (const item of status.drift.items) console.log(`drift ${item.category}: ${item.path}`);
-      for (const path of status.readPointers.items) console.log(`read: ${path}`);
-      if ([status.pendingDispatches, status.notDispatched, status.acceptance.unresolved, status.drift, status.readPointers].some((items) => items.omitted)) console.log(`lists capped at ${limit}; use --json for omitted counts`);
-    }
+    else printStatus(status, limit);
   } catch (error) { die(error.message); }
 } else if (command === 'metrics') {
   const f = flags(process.argv.slice(3), new Set(['--root', '--contract', '--json']), new Set(['--json']));
