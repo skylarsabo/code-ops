@@ -26,9 +26,9 @@
 //
 // Caches. Per host, only the code-ops plugins already installed there are refreshed:
 //   claude  plugin marketplace update code-ops, then plugin update <p>@code-ops
-//   codex   plugin marketplace upgrade code-ops, then plugin add <p>@code-ops. Codex keeps a
-//           per-version copy under ~/.codex/plugins/cache/code-ops/<p>/<version>/ written at
-//           install time, so a snapshot upgrade alone does not install a bumped version.
+//   codex   plugin marketplace upgrade code-ops, then install new versions in an isolated home.
+//           Publish verified version directories beside active copies and check CLI selection.
+//           Running services keep their original scripts until the host starts new ones.
 //   grok    plugin marketplace update code-ops (the name; the URL is refused), then plugin update <p>
 // A missing host CLI is a skip, not a failure. Every CLI runs with a fixed argv; a .cmd/.bat
 // shim on Windows runs through cmd.exe only after every argument passes a strict character check.
@@ -41,7 +41,7 @@
 // --check found drift; 2 = bad invocation.
 
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -209,7 +209,7 @@ function which(name) {
   const exts = process.platform === 'win32' ? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
   for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
     for (const ext of exts) {
-      const candidate = join(dir, name + ext.toLowerCase());
+      const candidate = resolve(dir, name + ext.toLowerCase());
       try {
         if (!statSync(candidate).isFile()) continue;
         if (process.platform !== 'win32') accessSync(candidate, constants.X_OK);
@@ -224,7 +224,7 @@ function which(name) {
 // reach cmd.exe as syntax. A value outside this set fails the step instead of being escaped.
 const SAFE_ARG = /^[A-Za-z0-9@._:/+-]+$/;
 
-function run(exe, args) {
+function run(exe, args, options = {}) {
   if (args.some((a) => !SAFE_ARG.test(a))) return { status: null, error: `unsafe argument in ${JSON.stringify(args)}` };
   // Stricter than the shared rewrite, which escapes: a shim path carrying cmd metacharacters is
   // refused outright, because every path here comes from PATH and none should need escaping.
@@ -233,7 +233,7 @@ function run(exe, args) {
   }
   // Node refuses to spawn a .cmd/.bat shim without a shell (CVE-2024-27980 hardening).
   const spec = spawnSpec(exe, args);
-  const r = spawnSync(spec.file, spec.args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: CMD_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, ...spec.options });
+  const r = spawnSync(spec.file, spec.args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: CMD_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, ...spec.options, ...options });
   if (r.error) return { status: null, error: r.error.message };
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
@@ -241,6 +241,214 @@ function run(exe, args) {
 const lastLine = (text) => (text || '').trim().split(/\r?\n/).pop() || '';
 
 function parseJson(text) { try { return JSON.parse(text); } catch { return undefined; } }
+
+function runStep(host, exe, args, options = {}) {
+  const shown = `$ ${host} ${args.join(' ')}${options.env ? ' (isolated home)' : ''}`;
+  if (dryRun) { line('would', host, shown); return; }
+  const r = run(exe, args, options);
+  if (r.status !== 0) {
+    // Git errors can include the configured remote. Keep isolated diagnostics local.
+    const detail = options.env ? (r.error ? 'could not run' : 'exit ' + r.status)
+      : r.error || `exit ${r.status}: ${lastLine(r.stderr) || lastLine(r.stdout)}`;
+    throw new Error(`${shown} -> ${detail}`);
+  }
+  line('ok', host, shown);
+}
+
+function installedCodex(exe) {
+  const r = run(exe, ['plugin', 'list', '--marketplace', MARKETPLACE, '--json']);
+  const list = r.status === 0 ? parseJson(r.stdout) : undefined;
+  if (!Array.isArray(list?.installed)) throw new Error(`plugin list --json failed: ${r.error || lastLine(r.stderr)}`);
+  return list.installed.filter((p) => p?.marketplaceName === MARKETPLACE);
+}
+
+// Never follow links on the way into a cache or inside a package. A version that
+// already exists belongs to its current readers, even if its manifest is gone.
+function directory(root, ...parts) {
+  let path = root;
+  for (const part of parts) {
+    path = join(path, part);
+    if (!lstatSync(path).isDirectory()) throw new Error(`expected a regular directory at ${part}`);
+  }
+  return path;
+}
+
+// A host command can run for several minutes. Before a rename or recursive
+// cleanup, confirm that the directory still belongs to this operation.
+function guardDirectory(path) {
+  const before = lstatSync(path, { bigint: true });
+  if (!before.isDirectory()) throw new Error('expected a regular directory');
+  return () => {
+    const after = lstatSync(path, { bigint: true });
+    if (!after.isDirectory() || before.dev !== after.dev || before.ino !== after.ino) {
+      throw new Error('directory replaced during plugin installation, refusing to modify it');
+    }
+  };
+}
+
+function treeHash(root) {
+  const entries = readdirSync(root).sort().map((name) => {
+    const path = join(root, name);
+    const stat = lstatSync(path);
+    if (stat.isDirectory()) return [name, 'dir', treeHash(path)];
+    if (!stat.isFile()) throw new Error('plugin contains a link or special file');
+    return [name, 'file', sha(readFileSync(path))];
+  });
+  return sha(JSON.stringify(entries));
+}
+
+const cacheParts = ['plugins', 'cache', MARKETPLACE];
+const release = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
+// A live "plugin add" can delete the scripts used by a running server, even
+// when the command succeeds. Let the CLI install in a private home instead.
+// Publish just the verified version directory, never its configuration.
+function installCodexVersion(exe, plugin, home, stage, step) {
+  const { name, version, enabled } = plugin;
+  const from = directory(home, '.tmp', 'marketplaces', MARKETPLACE, 'codex-marketplace', 'plugins', name);
+  const hash = treeHash(from);
+  const manifest = parseJson(readFileSync(join(from, '.codex-plugin', 'plugin.json'), 'utf8'));
+  const next = manifest?.version;
+  if (manifest?.name !== name || typeof next !== 'string' || !release.test(next)
+      || next.localeCompare(version, 'en', { numeric: true }) < 0) {
+    throw new Error(`invalid release or downgrade for ${name}`);
+  }
+  const parent = directory(home, ...cacheParts, name);
+  const current = directory(parent, version);
+  if (next === version) {
+    if (treeHash(current) !== hash) throw new Error(`${name} ${version} differs from the marketplace, leaving it untouched`);
+    line('ok', 'codex', `${name} ${version} already current`);
+    return;
+  }
+
+  const target = join(parent, next);
+  if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${name} ${next} already exists, leaving it untouched`);
+  const checkParent = guardDirectory(parent);
+  step(['plugin', 'add', `${name}@${MARKETPLACE}`]);
+  const staged = directory(stage, ...cacheParts, name, next);
+  if (treeHash(staged) !== hash) throw new Error(`staged ${name} ${next} differs from the marketplace`);
+  directory(home, ...cacheParts, name);
+  checkParent();
+  if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${name} ${next} appeared during installation`);
+  renameSync(staged, target);
+  const selected = installedCodex(exe).filter((row) => row.name === name);
+  if (selected.length !== 1 || selected[0].version !== next || selected[0].enabled !== enabled) {
+    throw new Error(`could not verify ${name} ${next} and its enabled state after sync`);
+  }
+  line('ok', 'codex', `${name} ${next} selected, earlier versions retained`);
+}
+
+// The CLI writes a section header on its own line. The same line inside a
+// multiline TOML string is prose, even if the real registration uses an
+// unsupported inline table. Track only quotes, escapes and comments here.
+function insideString(lines, end) {
+  let delimiter = '';
+  for (const line of lines.slice(0, end)) {
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (!delimiter) {
+        if (c === '#') break;
+        if (c !== '"' && c !== "'") continue;
+        delimiter = line.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+        i += delimiter.length - 1;
+      } else if (c === '\\' && delimiter[0] === '"') {
+        i++;
+      } else if (line.startsWith(delimiter, i)) {
+        i += delimiter.length - 1;
+        // TOML permits up to two quotes just before a closing triple.
+        if (delimiter.length === 3) while (line[i + 1] === c) i++;
+        delimiter = '';
+      }
+    }
+  }
+  return !!delimiter;
+}
+
+// Only the Git registration belongs in the temporary home. Use the CLI's
+// generated scalar and list forms, and refuse unfamiliar settings instead
+// of guessing a ref or copying the operator's configuration.
+function marketplaceConfig(home, installed) {
+  const config = join(home, 'config.toml');
+  if (!lstatSync(config).isFile()) throw new Error('expected a regular host configuration');
+  const lines = readFileSync(config, 'utf8').split(/\r?\n/).map((line) => line.trim());
+  // A multiline instruction can contain an example registration. Refuse
+  // ambiguous headers before a command can fetch the wrong revision.
+  const headers = lines.filter((line) => /^\[\s*marketplaces\s*\.\s*(?:code-ops|"code-ops"|'code-ops')\s*\]\s*(?:#.*)?$/.test(line));
+  if (headers.length !== 1) throw new Error('expected one code-ops Git marketplace configuration');
+  const start = lines.indexOf(headers[0]);
+  if (insideString(lines, start)) throw new Error('marketplace header appears inside a string');
+  const fields = new Map();
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('[')) break;
+    if (!line || line.startsWith('#')) continue;
+    const [, key, value] = /^(source_type|source|ref|sparse_paths)\s*=\s*(.+)$/.exec(line) ?? [];
+    const parsed = parseJson(value);
+    if (!key || fields.has(key) || (key === 'sparse_paths'
+      ? !Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')
+      : typeof parsed !== 'string' || !parsed)) {
+      throw new Error('unsupported code-ops marketplace configuration');
+    }
+    fields.set(key, parsed);
+  }
+  if (fields.get('source_type') !== 'git' || !fields.get('source') || installed.some(({ marketplaceSource: source }) =>
+    source?.sourceType !== 'git' || source.source !== fields.get('source'))) {
+    throw new Error('configured Git marketplace differs from installed source');
+  }
+  return ['[marketplaces.code-ops]', ...Array.from(fields, ([key, value]) => key + ' = ' + JSON.stringify(value)), ''].join('\n');
+}
+
+// Marketplace upgrade itself can reinstall plugins. Share only the managed
+// marketplace snapshots, never the live plugin cache or user settings.
+function syncCodex(exe, installed) {
+  const upgrade = ['plugin', 'marketplace', 'upgrade', MARKETPLACE];
+  if (dryRun) {
+    runStep('codex', exe, upgrade);
+    for (const { name } of installed) line('would', 'codex', `$ codex plugin add ${name}@${MARKETPLACE} (isolated home if newer)`);
+    return;
+  }
+  const home = hostHome('codex');
+  const config = marketplaceConfig(home, installed);
+  const markets = directory(home, '.tmp', 'marketplaces');
+  const market = directory(markets, MARKETPLACE);
+  for (const { name, version, enabled, source } of installed) {
+    if (!/^[a-z0-9-]+$/.test(name) || typeof version !== 'string' || !release.test(version) || typeof enabled !== 'boolean') {
+      throw new Error('invalid installed plugin identity');
+    }
+    if (source?.source !== 'local' || source.path !== join(market, 'codex-marketplace', 'plugins', name)) {
+      throw new Error(`unexpected marketplace source for ${name}`);
+    }
+  }
+  const stage = mkdtempSync(join(home, '.code-ops-sync-'));
+  const checkStage = guardDirectory(stage);
+  const link = join(stage, '.tmp', 'marketplaces');
+  let linked = false;
+  try {
+    mkdirSync(dirname(link));
+    writeFileSync(join(stage, 'config.toml'), config, { flag: 'wx', mode: 0o600 });
+    symlinkSync(markets, link, process.platform === 'win32' ? 'junction' : 'dir');
+    linked = true;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'CODEX_HOME'));
+    env.CODEX_HOME = stage;
+    const step = (args) => {
+      checkStage();
+      runStep('codex', exe, args, { env });
+      checkStage();
+    };
+    step(upgrade);
+    for (const plugin of installed) installCodexVersion(exe, plugin, home, stage, step);
+  } finally {
+    checkStage();
+    if (linked) {
+      // A failed upgrade may already have removed its link or temp directory.
+      const temp = lstatSync(dirname(link), { throwIfNoEntry: false });
+      if (temp && !temp.isDirectory()) throw new Error('temporary marketplace parent was replaced');
+      const entry = temp && lstatSync(link, { throwIfNoEntry: false });
+      if (entry && !entry.isSymbolicLink()) throw new Error('temporary marketplace link was replaced');
+      if (entry) unlinkSync(link);
+    }
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
 
 // Each host: the read-only probes that decide the plan, then the mutating commands.
 const CACHE_HOSTS = {
@@ -253,11 +461,10 @@ const CACHE_HOSTS = {
     return { names, commands: [['plugin', 'marketplace', 'update', MARKETPLACE], ...names.map((n) => ['plugin', 'update', `${n}@${MARKETPLACE}`])] };
   },
   codex(exe, plugins) {
-    const r = run(exe, ['plugin', 'list', '--marketplace', MARKETPLACE, '--json']);
-    const list = r.status === 0 ? parseJson(r.stdout) : undefined;
-    if (!Array.isArray(list?.installed)) return { error: `plugin list --json failed: ${r.error || lastLine(r.stderr)}` };
-    const names = list.installed.filter((p) => p?.marketplaceName === MARKETPLACE && plugins.includes(p?.name)).map((p) => p.name);
-    return { names, commands: [['plugin', 'marketplace', 'upgrade', MARKETPLACE], ...names.map((n) => ['plugin', 'add', `${n}@${MARKETPLACE}`])] };
+    const installed = installedCodex(exe).filter((p) => plugins.includes(p.name));
+    const names = installed.map((p) => p.name);
+    if (new Set(names).size !== names.length) throw new Error('duplicate installed plugin identity');
+    return { names, installed };
   },
   grok(exe, plugins) {
     const m = run(exe, ['plugin', 'marketplace', 'list']);
@@ -280,16 +487,13 @@ function syncCaches(activeHosts) {
   for (const host of activeHosts) {
     const exe = which(host);
     if (!exe) { line('skip', host, `${host} CLI not on PATH; caches not refreshed`); continue; }
-    const plan = CACHE_HOSTS[host](exe, plugins);
-    if (plan.error) { fail(host, plan.error); continue; }
-    if (plan.skip || !plan.names.length) { line('skip', host, plan.skip || `no ${MARKETPLACE} plugins installed`); continue; }
-    for (const args of plan.commands) {
-      const shown = `$ ${host} ${args.join(' ')}`;
-      if (dryRun) { line('would', host, shown); continue; }
-      const r = run(exe, args);
-      if (r.status === 0) line('ok', host, shown);
-      else { fail(host, `${shown} -> ${r.error || `exit ${r.status}: ${lastLine(r.stderr) || lastLine(r.stdout)}`}`); break; }
-    }
+    try {
+      const plan = CACHE_HOSTS[host](exe, plugins);
+      if (plan.error) { fail(host, plan.error); continue; }
+      if (plan.skip || !plan.names.length) { line('skip', host, plan.skip || `no ${MARKETPLACE} plugins installed`); continue; }
+      if (host === 'codex') syncCodex(exe, plan.installed);
+      else for (const args of plan.commands) runStep(host, exe, args);
+    } catch (error) { fail(host, error.message); }
   }
 }
 

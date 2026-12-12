@@ -39,6 +39,24 @@ The documentation manifest and each `98 System/Atlas/MANIFEST.json` store no val
 
 `scripts/sync-global.mjs` keeps one operator machine current after a merge. It installs the user-wide contracts from `global-contracts/` for Claude Code, Codex, and Grok Build, and it refreshes the installed code-ops plugin caches on each host. It refuses to overwrite a contract it did not write unless the operator passes `--force` or `--capture`. `evals/sync-global/run.mjs` covers it. See the README section "Keep this machine current".
 
+For Codex, both a marketplace upgrade and a plugin install can remove older versions.
+A running query server starts a helper by its original path on every request. Removing that
+path can break the next request even when the update command succeeds.
+
+Global sync reads the installed plugin list and the CLI-generated Git registration for
+`code-ops`. It passes only the marketplace source, ref and sparse paths to a temporary
+home. A directory link shares the managed marketplace snapshots with that home. The live
+plugin cache and enabled settings stay separate. Both mutating commands run in the
+temporary home. The script hashes the staged files and compares them with the refreshed
+package before moving a new version into the live cache. It then checks the CLI's selected
+version and enabled state. See `scripts/sync-global.mjs:306` and `scripts/sync-global.mjs:402`.
+
+Sync refuses a downgrade, an unexpected layout, an existing destination or different files
+under the same version. A failed selection check leaves the published files in place because
+a new process could already be using them. Earlier successful updates remain installed.
+Older versions take additional disk space. This command does not prune them, repair missing
+files from an earlier update or change the code already loaded by a running service.
+
 ## Host hook switches
 
 The code-ops-suite package registers eighteen commands across nine events in

@@ -154,6 +154,12 @@ It does two things for Claude Code, Codex, and Grok Build:
 - **Global contracts.** It installs `global-contracts/AGENTS.claude.md` as `~/.claude/CLAUDE.md` and `~/.claude/AGENTS.md`, `global-contracts/AGENTS.grok.md` as the Grok global rule `~/.grok/rules/code-ops-global.md`, and `global-contracts/AGENTS.codex.md` as `~/.codex/AGENTS.md`. All three render from the one authored source `global-contracts/AGENTS.source.md` with `node scripts/render-global-contracts.mjs`. `CODEX_HOME` and `GROK_HOME` move the last two.
 - **Plugin caches.** It refreshes the `code-ops` marketplace on each host and updates each code-ops plugin already installed there. The hosts pull from GitHub, so the caches get merged main, not your working tree.
 
+Codex can keep running during this command. Global sync installs each new version beside the
+previous one. New launches use the selected release. Running services keep their original helper
+files. Sync preserves disabled plugins and skips an identical version. It leaves older versions
+on disk because a service may still need them. A direct `codex plugin add` or marketplace
+upgrade outside this script can still remove those files.
+
 The script never replaces a contract you wrote yourself. It records what it last wrote in `~/.claude/code-ops/global-sync.json`. A file with other edits stops that host, and the script names two ways forward: `--force` backs up the file and overwrites it, and `--capture` copies it into `global-contracts/`. A host whose home directory or CLI is missing is skipped. `--only contracts|caches` and `--hosts claude,codex,grok` narrow the run.
 
 ## Use
