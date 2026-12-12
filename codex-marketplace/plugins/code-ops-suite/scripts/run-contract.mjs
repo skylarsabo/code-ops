@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Fail-closed compiler for a bounded, auditable multi-agent run contract.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TIER_ORDER, TIER_RANK, modelRankOf, modelSupportsTier, providerOfConfigSlug } from './model-tiers.mjs';
 import { LEDGER_ROW_RE, LEDGER_STATUSES, parseNotDispatched, replayDispatchJournal, validReportSections } from './ledger-grammar.mjs';
-import { git, repoRelative, scopesIntersect, verifySnapshotReceipt } from './context-index-lib.mjs';
+import { checkedPath, git, repoRelative, scopesIntersect, verifySnapshotReceipt } from './context-index-lib.mjs';
 import { validateRuntimeConfig, verifyRuntimeConfig } from './runtime-lib.mjs';
 import { requireDistinctReports } from './report-evidence.mjs';
 import { ACCEPT_HEADER, acceptanceBinding, acceptanceVerdicts, actorError, latestAcceptance, parseAcceptance as readAcceptance, renderAcceptance, verifyAcceptanceReports } from './acceptance-lib.mjs';
-import { CONTRACT_KINDS, CONTRACT_KIND_OF, UNIT_SIZES, budgetAdvisory } from './route-unit.mjs';
+import { CONTRACT_KINDS, CONTRACT_KIND_OF, UNIT_SIZES, budgetAdvisory, surfaceOfScope } from './route-unit.mjs';
+import { isCodeExt } from './symbol-lib.mjs';
 
 const TOP_V1 = ['version', 'revision', 'runId', 'head', 'objective', 'nonGoals', 'lead', 'quality', 'budget', 'sharedContext', 'replanOn', 'units'];
 const TOP_V2 = new Set([...TOP_V1, 'context']);
@@ -563,6 +564,45 @@ function init(f) {
   console.log(`! lead must fill ${LEAD_FIELDS.join(', ')}; check fails until they are set`);
 }
 
+// Only a lead can tell whether the questions share a purpose. Suggest one candidate
+// group at plan time, leaving the checked plan and all acceptance rules intact.
+function suggestGroupedFind(contract, path, root) {
+  if (contract.version !== 4 || contract.routingPolicy !== 'task-based') return;
+  const ledger = resolve(dirname(path), 'DISPATCH_LEDGER.md');
+  if (existsSync(ledger) || existsSync(`${ledger}.journal.jsonl`)) return;
+  const work = contract.units.filter((unit) => !isValidator(unit));
+  const { minOperatives, minParallel } = contract.orchestration;
+  if (work.length <= minOperatives) return;
+  const groups = new Map();
+  for (const unit of work) {
+    if (unit.role !== 'code-ops-suite:explorer' || unit.kind !== 'mechanical' || unit.mode !== 'read'
+        || unit.size !== 'S' || unit.effort !== 'low' || unit.roundBudget === undefined || unit.roundBudget > 3
+        || unit.tokenBudget || unit.peerException || unit.independentOf.length
+        || unit.scope.length !== 1 || !isCodeExt(extname(unit.scope[0])) || surfaceOfScope(unit.scope) !== 'none') continue;
+    // Only common validators can consume the reports. A separate downstream
+    // dependency or independence requirement rules out the suggestion.
+    const consumers = contract.units.filter((other) => other.dependsOn.includes(unit.id) || other.independentOf.includes(unit.id));
+    if (consumers.some((other) => !other.validates.includes(unit.id))) continue;
+    const key = JSON.stringify([unit.wave, unit.phase, unit.scope, unit.model, unit.tier, unit.roundBudget,
+      unit.dependsOn, unit.qualityCriteria, unit.reportSections, consumers.map((other) => other.id)]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(unit);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const { wave, scope } = group[0];
+    const width = work.filter((unit) => unit.wave === wave).length;
+    const count = Math.min(8, group.length, work.length - minOperatives + 1, width - minParallel + 1);
+    if (count < 2) continue;
+    try {
+      if (!lstatSync(checkedPath(root, scope[0])).isFile()) continue;
+    } catch { continue; }
+    const ids = group.slice(0, count).map((unit) => unit.id).join(', ');
+    console.log(`! If ${ids} are related symbol lookups, try co context query find file:one file:two in one worker. Preserve independent checks and replan before dispatch.`);
+    return;
+  }
+}
+
 const command = process.argv[2];
 if (!command) usage();
 if (command === 'init') {
@@ -570,7 +610,11 @@ if (command === 'init') {
   init(f);
 } else if (command === 'check') {
   const f = flags(process.argv.slice(3), new Set(['--contract', '--root'])); if (!f['--contract']) usage();
-  const root = resolve(f['--root'] || process.cwd()); const contract = loadContract(resolve(f['--contract']), root); console.log(`ok contract ${contract.runId} revision ${contract.revision}`);
+  const root = resolve(f['--root'] || process.cwd());
+  const path = resolve(f['--contract']);
+  const contract = loadContract(path, root);
+  suggestGroupedFind(contract, path, root);
+  console.log(`ok contract ${contract.runId} revision ${contract.revision}`);
 } else if (command === 'reconcile') {
   const f = flags(process.argv.slice(3), new Set(['--contract', '--ledger', '--root', '--strict', '--in-flight']), new Set(['--strict', '--in-flight'])); if (!f['--contract'] || !f['--ledger']) usage();
   if (f['--strict'] && f['--in-flight']) usage();

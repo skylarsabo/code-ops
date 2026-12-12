@@ -37,7 +37,11 @@ const TOOLS = [
       properties: {
         command: { type: 'string', enum: COMMANDS, description: 'the query to run' },
         target: { type: 'string', description: 'a symbol name or `path:name` pin for find, callers, and callees; a repository path for blast; search terms for explore; omitted for status' },
-        budget: { type: 'integer', minimum: 200, description: 'explore only: byte budget for the answer (default 4000)' },
+        targets: {
+          type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 8, uniqueItems: true,
+          description: 'For find, replace target with 2-8 distinct exact path:name pins in one file. Check complete before using the results.',
+        },
+        budget: { type: 'integer', minimum: 200, description: 'Byte budget for explore or grouped find (default 4000)' },
         pageSize: { type: 'integer', minimum: 1, maximum: 100, description: `status only: maximum stale files on this page (default ${DEFAULT_STATUS_PAGE_SIZE}). A cursor carries its original size.` },
         cursor: { type: 'string', description: 'status only: pagination.nextCursor from the previous page. Start without a cursor if the snapshot changed.' },
         full: { type: 'boolean', description: 'status only: return all stale files. Omit pageSize and cursor.' },
@@ -103,7 +107,21 @@ function callTool(name, args) {
   if (name === 'context_query') {
     if (!COMMANDS.includes(args.command)) throw new BadArgs(`command must be one of ${COMMANDS.join(', ')}`);
     const needsTarget = args.command !== 'status';
-    if (needsTarget && (typeof args.target !== 'string' || !args.target.trim())) throw new BadArgs(`${args.command} needs a non-empty target`);
+    const targets = [];
+    if (args.targets !== undefined) {
+      if (args.command !== 'find' || args.target !== undefined || (args.fuzzy !== undefined && args.fuzzy !== false)) {
+        throw new BadArgs('targets requires exact find without target');
+      }
+      const pins = args.targets;
+      if (!Array.isArray(pins) || pins.length < 2 || pins.length > 8 || new Set(pins).size !== pins.length
+          || pins.some((pin) => typeof pin !== 'string' || !pin.trim() || pin.startsWith('-') || pin.includes('\0'))) {
+        throw new BadArgs('targets needs 2-8 distinct path:name pins');
+      }
+      targets.push(...pins);
+    } else if (needsTarget) {
+      if (typeof args.target !== 'string' || !args.target.trim()) throw new BadArgs(`${args.command} needs a non-empty target`);
+      targets.push(args.target);
+    }
     if (needsTarget && [args.pageSize, args.cursor, args.full].some((value) => value !== undefined)) {
       throw new BadArgs('pageSize, cursor, and full apply to status only');
     }
@@ -120,10 +138,10 @@ function callTool(name, args) {
     }
     if (args.fuzzy === true) flags.push('--fuzzy');
     if (args.budget !== undefined) {
-      if (!Number.isInteger(args.budget) || args.budget < 200) throw new BadArgs('budget must be an integer of at least 200');
+      if (!Number.isSafeInteger(args.budget) || args.budget < 200) throw new BadArgs('budget must be an integer of at least 200');
       flags.push('--budget', String(args.budget));
     }
-    return run([args.command, ...(needsTarget ? [args.target] : []), ...flags], root);
+    return run([args.command, ...targets, ...flags], root);
   }
   if (name === 'context_refresh') {
     const paths = args.paths ?? [];

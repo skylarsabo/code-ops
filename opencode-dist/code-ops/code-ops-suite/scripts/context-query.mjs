@@ -13,7 +13,7 @@
 //   status                    index age, size, and the files changed since it was built
 //                             `--page-size` limits the list, `--cursor` continues a page,
 //                             and `--full` requests the whole list with counts
-//   find <symbol>             definitions named <symbol> (`--fuzzy` for substring matches)
+//   find <symbol>...          one symbol (--fuzzy for substring) or 2-8 exact file:name pins in one file
 //   callers <symbol>          call sites that resolve to <symbol>, with the enclosing definition
 //   callees <symbol>          calls inside <symbol>'s body and where each resolves
 //   blast <path>              files that import <path>, transitively to --depth (default 2),
@@ -45,7 +45,7 @@
 // from strings. A result that touches a file changed since the index was built carries a
 // stale banner, so the reader opens the live file.
 //
-// Exit: 0 on an answer (an empty one included), 1 when a symbol or path is unknown, 2 on a
+// Exit: 0 on an answer, 1 on an unknown symbol or path or an incomplete group, 2 on a
 // usage error or a git failure.
 
 import { execFileSync } from 'node:child_process';
@@ -56,7 +56,7 @@ import { sha256 } from './cli-lib.mjs';
 import { calls, definitions, imports, isCodeExt } from './symbol-lib.mjs';
 
 const USAGE = 'usage: context-query.mjs <refresh|status|find|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
-  + '       status: [--page-size <1..100>] [--cursor <token>] | [--full]';
+  + '       status: [--page-size <1..100>] [--cursor <token>] | [--full]\n       find: <symbol> [--fuzzy] | <file:name>... (2-8 exact pins in one file) [--budget <bytes>]';
 const INDEX_VERSION = 1;
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_STATUS_PAGE_SIZE = 100;
@@ -470,6 +470,10 @@ switch (command) {
   }
   case 'find': {
     if (!args[0]) die('find needs a symbol');
+    if (args.length > 1) {
+      findGroup(args);
+      break;
+    }
     const idx = ensureIndex();
     const defs = needDefs(idx, args[0]);
     const stale = staleFiles(idx, defs.map((d) => d.file));
@@ -557,4 +561,47 @@ switch (command) {
   }
   default:
     die(`unknown command: ${command}`);
+}
+
+// Resolve only exact index keys. The suffix fallback and tree-wide map belong to single find.
+/** @param {string[]} symbols */
+function findGroup(symbols) {
+  if (o.fuzzy || !o.staleCheck) die('grouped find requires exact matching and a stale check');
+  if (symbols.length > 8) die('grouped find accepts at most 8 pins');
+  const file = symbols[0].split(':', 1)[0];
+  if (/^-|[\\\x00-\x1f\x7f]/.test(file) || file.split('/').some((part) => !part || part === '.' || part === '..')) {
+    die('grouped find needs an exact repo-relative file path with forward slashes');
+  }
+  const matches = new Map();
+  for (const symbol of symbols) {
+    const name = symbol.slice(file.length + 1);
+    if (!symbol.startsWith(`${file}:`) || !/^[A-Za-z_$][\w$]*$/.test(name)) {
+      die('grouped find needs file:name pins in one file');
+    }
+    if (matches.has(name)) die('grouped find needs distinct pins');
+    matches.set(name, []);
+  }
+
+  const idx = ensureIndex();
+  const entry = Object.hasOwn(idx.files, file) ? idx.files[file] : null;
+  const stale = entry ? staleFiles(idx, [file]) : [];
+  if (entry && !stale.length) {
+    for (const def of entry.defs) matches.get(def.name)?.push({ file, ...def });
+  }
+  const results = Array.from(matches, ([name, definitions]) => {
+    let status = definitions.length === 1 ? 'found' : 'ambiguous';
+    if (!definitions.length) status = stale.length ? 'stale' : 'missing';
+    return { symbol: `${file}:${name}`, status, definitions };
+  });
+  const complete = results.every((row) => row.status === 'found');
+  const output = o.json ? JSON.stringify({ complete, results, stale })
+    : [...banner(stale), ...results.flatMap((row) => [`${row.status} ${row.symbol}`, ...row.definitions.map(anchor)])].join('\n');
+  if (Buffer.byteLength(output) + 1 > o.budget) {
+    printer([`!! BUDGET_EXCEEDED at ${o.budget} bytes`],
+      { complete: false, error: 'BUDGET_EXCEEDED', budget: o.budget, results: [], stale: [] });
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(`${output}\n`);
+  if (!complete) process.exitCode = 1;
 }

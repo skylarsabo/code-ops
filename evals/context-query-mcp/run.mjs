@@ -17,7 +17,7 @@
 //   - an unknown method is -32601 and a non-string method is -32600.
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,39 @@ try {
     'a current index reports an empty, terminal page');
   expect(payload(replies.get(6))?.truncated === true, `explore honours the budget, got ${JSON.stringify(replies.get(6))}`);
   console.log('ok   context_query and context_refresh return the query script\'s JSON');
+
+  // ---------------------------------------------------------------- grouped find
+  const pins = ['src/text.js:truncate', 'src/text.js:slugify', 'src/text.js:helper'];
+  const batch = { command: 'find', targets: pins };
+  const invalidGroups = [
+    { ...batch, target: 'slugify' }, { ...batch, command: 'status' }, { ...batch, command: 'callers' },
+    { ...batch, fuzzy: true }, { ...batch, budget: 199 }, { ...batch, targets: pins[0] },
+    ...[[pins[0]], [pins[0], pins[0]], [pins[0], 'other.js:test'], [pins[0], '--no-stale-check'],
+      [pins[0], '-h'], [pins[0], null], [pins[0], 'test\0'], Array.from({ length: 9 }, (_, i) => 'src/text.js:f' + i)]
+      .map((targets) => ({ command: 'find', targets })),
+  ];
+  const grouped = speak([batch, { ...batch, targets: [pins[0], 'src/text.js:absent'] }, { ...batch, budget: 200 },
+    ...invalidGroups].map((args) => call('context_query', args))).replies;
+  const schema = statusProperties?.targets;
+  expect(schema?.minItems === 2 && schema?.maxItems === 8 && schema?.uniqueItems === true, 'tools/list bounds grouped find');
+  const answer = payload(grouped.get(1));
+  expect(answer?.complete && answer.results.map((row) => row.symbol).join() === pins.join()
+    && answer.results.map((row) => row.definitions[0]?.line).join() === '5,1,9', 'grouped find preserves pin order and anchors');
+  const partial = payload(grouped.get(2));
+  expect(partial?.complete === false && partial.results.map((row) => row.status).join() === 'found,missing', 'a miss preserves the other result');
+  const limited = payload(grouped.get(3));
+  expect(limited?.error === 'BUDGET_EXCEEDED' && !limited.complete && !limited.results.length, 'a byte limit never returns a prefix');
+  invalidGroups.forEach((_, i) => expect(grouped.get(i + 4)?.error?.code === -32602, `invalid group ${i} is a parameter error`));
+  const source = join(work, 'src/text.js');
+  const original = readFileSync(source);
+  try {
+    writeFileSync(source, '// changed after indexing');
+    const stale = payload(speak([call('context_query', batch)]).replies.get(1));
+    expect(stale?.complete === false && stale.results.length === 3
+      && stale.results.every((row) => row.status === 'stale' && !row.definitions.length), 'grouped find withholds stale definitions');
+  } finally {
+    writeFileSync(source, original);
+  }
 
   // ---------------------------------------------------------------- status pages and drift
   const staleNames = Array.from({ length: 25 }, (_, i) => `stale-${String(i).padStart(2, '0')}.js`);

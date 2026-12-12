@@ -1,0 +1,1 @@
+- Look up two to eight exact symbols in one file with one CLI or MCP request. Flag missing, ambiguous and stale results. Suggest grouping compatible small reads when checking a plan.
