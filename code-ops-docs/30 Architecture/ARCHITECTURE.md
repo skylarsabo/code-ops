@@ -152,8 +152,8 @@ The runtime creates an `init` receipt, then appends checkpoints, resumes, replan
 optional observations under a runtime mutation lock. A checkpoint binds the verified
 ledger, optional acceptance and handoff files, verified context bundles, and named
 artifacts. Resume revalidates the latest checkpoint references. Replan retains the run ID
-and advances exactly one revision. Evidence: `scripts/run-runtime.mjs:107-136` and
-`scripts/run-runtime.mjs:186-290`.
+and advances exactly one revision. The runtime enforces these checks in
+`scripts/run-runtime.mjs:114-170`, `scripts/run-runtime.mjs:220-273`, and `scripts/run-runtime.mjs:618-655`.
 
 Receipt replay verifies contiguous sequence numbers, predecessor digests, receipt digests,
 binding stability, checkpoint requirements, and resume replay. The receipt chain is the runtime

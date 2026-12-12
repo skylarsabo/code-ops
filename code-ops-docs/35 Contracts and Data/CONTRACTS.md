@@ -186,7 +186,7 @@ Context bundles support v2, v3, and v4 contracts. A bundle still binds its run I
 contract revision, work unit, snapshot, compiler digest, and bounded contents. Runtime
 receipts reference a verified bundle by unit ID, bundle ID, path, and file digest.
 Evidence: `scripts/context-bundle.mjs:44-54`, `scripts/context-bundle.mjs:160-214`, and
-`scripts/run-runtime.mjs:179-185`.
+`scripts/run-runtime.mjs:211-218`.
 
 `context-bundle.mjs view` first verifies the canonical bundle, then emits a smaller deterministic unit view. The default view preserves the bundle identity, contract and snapshot bindings, completeness markers, omissions, and dependency edges. It fails on a byte-budget breach and never truncates. `worker-brief.mjs build` then frames invariant files before unit files under separate prefix, unit, and total byte limits. Its receipt binds the compiler, every source, both sections, and the final payload. Both tools reject portable path aliases that could overwrite an input or collapse two outputs onto one physical target. `worker-brief.mjs verify` rejects source, compiler, receipt, or payload drift before dispatch. Evidence: `scripts/context-bundle.mjs` and `scripts/worker-brief.mjs`.
 
@@ -327,9 +327,9 @@ Evidence: `scripts/runtime-lib.mjs:174-219` and `scripts/runtime-lib.mjs:331-346
 A checkpoint requires a validated dispatch-ledger reference and may bind acceptance, handoff,
 bundle, artifact, and finalized result files by digest. `--result` requires the accompanying
 acceptance and dispatch references. Resume replays and revalidates the latest checkpoint
-references. Verification rejects any binding or referenced-file drift. Evidence:
-`scripts/run-runtime.mjs:161-171`, `scripts/run-runtime.mjs:211-232`, and
-`scripts/run-runtime.mjs:255-331`.
+references. Verification rejects binding or file drift. Version 4 also supports [wave verification](../40%20Engineering/Techniques/subagent-trade-offs.md#verify-a-completed-wave). It binds delivered reports and any explicit grade receipt. It never records an acceptance decision. Evidence:
+`scripts/run-runtime.mjs:160-184`, `scripts/run-runtime.mjs:220-244`, and
+`scripts/run-runtime.mjs:251-273`.
 
 Version-4 checkpoint, resume, replan, and verification reconcile active dispatched rows with the bound runtime journal; schema, actor, revision and dependency checks still apply. Version-3 ledger validation remains strict. Bundle directories resolve against the contract directory, with physical containment and ignored-path checks. Checkpoint, resume, replan, and verification accept a partial acceptance ledger when every recorded actor and criterion is valid. Finalization still requires every blocking criterion to pass. `run-runtime.mjs status` emits a bounded view of the latest checkpoint, pending dispatches, acceptance coverage, drift categories, read pointers, observed token totals, and per-unit overruns. It does not mutate the receipt chain.
 
@@ -341,7 +341,7 @@ token metrics. Provider-usage observations must carry at least one metric. The m
 reports normalized totals and event counts plus the minimized capability binding. Raw host
 provenance stays in the ignored descriptor. Elapsed time remains `UNKNOWN`. Evidence:
 `scripts/runtime-lib.mjs:281-294`, `scripts/runtime-lib.mjs:349-383`, and
-`scripts/run-runtime.mjs:295-319`.
+`scripts/run-runtime.mjs:656-689`.
 
 `observe --linkage <metadata.json>` adds optional attempt attribution without changing legacy
 receipt bytes. Metadata binds `runId`, `contractRevision`, opaque `taskId` and `attemptId`,
@@ -729,7 +729,7 @@ remain valid with `context` and without `runtime`. Version 3 requires both `cont
 `runtime`. Context bundles accept versions 2 through 4. The runtime accepts versions 3 and 4.
 Do not add context or runtime fields to a v1 contract, or runtime to a v2 contract.
 Evidence: `scripts/run-contract.mjs:75-89`, `scripts/context-bundle.mjs:44-54`, and
-`scripts/run-runtime.mjs:86-93`.
+`scripts/run-runtime.mjs:114-120`.
 
 The local judgment gate is independent of Run Contract versions. It stores ignored review
 plans and receipts rather than extending v1, v2, or v3 contracts. Evidence:

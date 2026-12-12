@@ -21,7 +21,7 @@ capabilities from a model name. Initialization rejects Git-visible paths and lin
 before writing raw provenance. Evidence: `scripts/host-capabilities.mjs:1-79` and
 `scripts/runtime-lib.mjs:18-30`, `193-218`.
 
-The runtime stores a hash-chained receipt log at a repository-ignored path. It serializes mutations with a lock. A checkpoint or resume fails when its contract, capability receipt, stable prefix, ledger, bundle, or artifact has drifted. Evidence: `scripts/run-runtime.mjs:105-157`, `211-232`, and `255-294`.
+The runtime stores a hash-chained receipt log at a repository-ignored path. It serializes mutations with a lock. A checkpoint or resume fails when its contract, capability receipt, stable prefix, ledger, bundle, or artifact has drifted. Evidence: `scripts/run-runtime.mjs:114-143`, `scripts/run-runtime.mjs:220-244`, and `scripts/run-runtime.mjs:251-273`.
 
 The read-only `run-runtime.mjs status` surface bounds its event output and reports checkpoint, pending-dispatch, partial-acceptance, drift, and token-budget state. Context delivery is also bounded twice: `context-bundle.mjs view` produces a verified unit projection, and `worker-brief.mjs` enforces separate invariant, unit, and total byte limits with a source-bound receipt.
 

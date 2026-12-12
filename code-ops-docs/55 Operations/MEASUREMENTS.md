@@ -1336,3 +1336,63 @@ The 0.17% difference falls below the 5% threshold. This small sample predates th
 additional guard against using a ledger or journal as evidence. It supports no
 general claim about token savings. Choose collection for faster recording and for
 checking a whole group before the first write.
+
+## Verification at wave boundaries, 2026-12-12
+
+One caller ran two waves of two reports. Each wave recorded the reports, ran a
+separate digest check, saved the grade receipt and verified its checkpoint. All
+32 waves passed an independent runtime verification with one acceptance decision
+still open. The command runs a grade only when the caller supplies it.
+
+| Workflow | Commands | Output bytes | Second wave bytes | Median ms | MAD ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Separate commands | 10 | 1,465 | 756 | 5,693 | 366 |
+| Combined with verbose output | 2 | 1,533 | 790 | 6,210 | 873 |
+| Combined with compact output | 2 | 791 | 425 | 6,388 | 813 |
+| Compact with reuse in wave two | 2 | 606 | 240 | 6,041 | 570 |
+
+Run `node evals/run-runtime/benchmark.mjs <existing-scratch-dir>` to reproduce the
+comparison. Four rounds rotate the order on fresh synthetic repositories. Timings
+include command startup and the grader. Fixture preparation and independent replay
+run outside the timed interval. These Windows results used Node 24.22.3.
+Compact output and reuse cut returned bytes by 58.6% against separate commands.
+Median elapsed time rose 6.1%. The ranges overlapped and individual totals varied
+from 5.2 to 20.1 seconds. These timings do not support a speed claim.
+
+### Worker usage
+
+Eight fresh Astra 6.3 operators at low effort followed a task card. Each performed
+the same checks, reported the pending and unresolved counts, and identified readings
+strictly above 10 ms. One case had two exceptions. The other included 10 ms and
+had none. Every operator reported the correct results. The order reversed for the
+second case. Both tasks allowed shell batching.
+
+| Workflow | First case tokens | Second case tokens | Total tokens | Responses |
+| --- | ---: | ---: | ---: | ---: |
+| Separate commands | 100,861 | 100,159 | 201,020 | 8 |
+| Combined with verbose output | 74,450 | 99,594 | 174,044 | 7 |
+| Combined with compact output | 125,316 | 100,074 | 225,390 | 9 |
+| Compact with reuse | 124,333 | 99,682 | 224,015 | 9 |
+
+The operator trials ran before compact mode suppressed grader diagnostics and
+before exclusive receipt publication. Totals include cached reads and exclude
+the coordinator. The first case
+accounts for nearly all the variation. The verbose operator combined both waves
+in a single tool call. The compact operator had a wait, and the reuse operator
+performed an extra read. Each second case used four responses.
+
+A follow-up gave four fresh operators the same instruction to combine reads and
+checks in one shell call and allow 30 seconds before polling. The control used
+separate CLI commands. The other side used compact output with reuse. Both sides
+read the trial card first. Each retained the original checks and answered correctly.
+
+| Follow-up | First case tokens | Second case tokens | Total tokens | Responses |
+| --- | ---: | ---: | ---: | ---: |
+| Separate commands | 75,187 | 100,774 | 175,961 | 7 |
+| Compact with reuse | 74,448 | 74,098 | 148,546 | 6 |
+
+The follow-up used 15.6% fewer tokens with reuse. The extra response in the second
+control fetched another slice of stored output. The first case differed by less
+than 1%. Two cases do not establish a general saving. The 20–30% target remains
+unproven. Group related reads with verification where dependencies allow, and
+check actual responses before estimating savings.

@@ -260,6 +260,45 @@ Keep a single writer. An interruption between the journal append and the table w
 leave a mismatch. Run `co run ledger check --ledger $ledger` before resuming.
 Review each result separately before recording an acceptance decision.
 
+### Verify a completed wave
+
+Use `co run runtime wave` with a current version 4 contract. Name one to eight
+delivered units from the same wave. Include every active dispatch. Finish retries
+first. Future planned units may remain open. Keep a single ledger writer.
+
+```powershell
+node scripts/co.mjs run runtime wave --root . --contract $contract --ledger $ledger --ids D-001,D-002 --artifact src/parser.js --receipts "$run/grade-1.md" -- node checks/parser.mjs
+```
+
+Replace the source and grader with the files for this task. Only pass a trusted
+grader chosen by the lead. It inherits the caller's environment and runs from the
+repository root. The receipt stores arguments and an output digest. Keep secrets
+out of arguments. Verbose output can reveal private grader diagnostics. Use a
+fresh path under an existing ignored directory for every attempt.
+
+The command checks the current plan, records reports and verifies their bytes before
+grading. It checks the evidence again before writing the checkpoint. A failed grade
+leaves the reports recorded and no new checkpoint. Fix the failure and retry the same
+IDs with a new receipt. A changed report needs fresh work under the dispatch rules.
+For changed source, replan first. A failure after the checkpoint write requires
+`co run runtime status` and `verify` before continuing.
+
+For the next wave, use `--since` with the sequence of the latest verified checkpoint
+only when its contents are still available to the lead.
+
+```powershell
+node scripts/co.mjs run runtime wave --root . --contract $contract --ledger $ledger --ids D-003,D-004 --since 2 --receipts "$run/grade-2.md" -- node checks/parser.mjs
+```
+
+Batch related checks and reads in one tool call where possible. Allow enough time
+for the grader to finish before polling. The reading list omits unchanged
+instructions, snapshot references and evidence.
+The runtime rechecks retained artifacts and bundles, including prior grade receipts.
+After a context reset, omit `--since` and pass the needed references explicitly.
+Use `--verbose` for grader output and the full status view. To inspect outstanding
+decisions, pass the acceptance ledger with `--acceptance`. Omitting both the receipt
+and the grader reports `grade none`. A verified checkpoint leaves acceptance with the lead.
+
 ## A typical fan-out
 
 A typical pattern over a large area runs in four steps:

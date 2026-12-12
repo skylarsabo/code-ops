@@ -1,0 +1,2 @@
+- Verify a delivered wave with `co run runtime wave`. Collect named reports, run an optional caller-supplied grader and verify the checkpoint. Failed grades leave a receipt and allow a retry without duplicate deliveries.
+- Use `--verbose` for full status or `--since` to carry verified evidence forward and list only changed inputs. Acceptance remains a separate decision.

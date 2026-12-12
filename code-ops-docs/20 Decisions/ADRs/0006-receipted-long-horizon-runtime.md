@@ -57,4 +57,4 @@ observations remain declared evidence rather than provider-independent facts.
 
 Contracts v1 and v2 remain valid for their existing non-runtime uses. A v3 runtime cannot
 run from either earlier contract version. Evidence: `scripts/run-contract.mjs:75-89` and
-`scripts/run-runtime.mjs:86-93`.
+`scripts/run-runtime.mjs:114-120`.
