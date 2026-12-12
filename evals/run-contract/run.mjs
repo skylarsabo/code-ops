@@ -217,6 +217,22 @@ try {
   r = run(hostArgs('host-flag', '--host-session', 'local_flag-host'), sessionEnv('local_env-host')); check('--host-session outranks CLAUDE_CODE_HOST_SESSION_ID', r.status === 0 && sessionOf('host-flag').hostSessionId === 'local_flag-host', r.out);
   r = run(hostArgs('host-env', '--force'), sessionEnv('')); check('a re-run without the env keeps the recorded host session id', r.status === 0 && sessionOf('host-env').hostSessionId === 'local_env-host', r.out);
   r = run(hostArgs('host-none'), sessionEnv('')); check('init without a host session id records null', r.status === 0 && sessionOf('host-none').hostSessionId === null, r.out);
+  const thread = 'aabbccdd-0000-7000-8000-112233445566';
+  const codexEnv = { ...sessionEnv(''), CLAUDE_CODE_SESSION_ID: '', CODEX_SESSION_ID: '', CODE_OPS_RECEIPTS: '', CODEX_THREAD_ID: thread };
+  r = run(hostArgs('host-codex', '--host', 'codex', '--session', thread.slice(0, 8)), codexEnv);
+  check('a short Codex session label retains its exact matching parent for local usage',
+    r.status === 0 && sessionOf('host-codex').hostSessionId === thread, r.out);
+  r = run(hostArgs('host-unrelated', '--host', 'codex', '--session', '01234567'), codexEnv);
+  check('an unrelated Codex parent never replaces an explicit label',
+    r.status === 0 && sessionOf('host-unrelated').hostSessionId === null, r.out);
+  r = run(hostArgs('host-private', '--host', 'codex', '--session', thread.slice(0, 8)), { ...codexEnv, CODE_OPS_RECEIPTS: 'off' });
+  check('the receipt switch suppresses automatic parent capture', r.status === 0 && sessionOf('host-private').hostSessionId === null, r.out);
+  r = run(hostArgs('host-invalid', '--host', 'codex', '--session', thread.slice(0, 8)), { ...codexEnv, CODEX_THREAD_ID: thread + '-extra' });
+  check('malformed parent IDs cannot extend a short label', r.status === 0 && sessionOf('host-invalid').hostSessionId === null, r.out);
+  r = run(hostArgs('host-implicit', '--host', 'codex'), codexEnv);
+  check('session recording omits the parent value from stdout', r.status === 0 && !r.out.includes(thread), r.out);
+  r = run(hostArgs('host-implicit', '--host', 'codex', '--session', 'other', '--force'), codexEnv);
+  check('session mismatch omits the previous parent from stdout', r.status === 0 && !r.out.includes(thread), r.out);
 } finally { rmSync(root, { recursive: true, force: true }); }
 if (failures.length) { console.error(`\n${failures.length} failure(s):\n${failures.join('\n')}`); process.exit(1); }
 console.log('\nrun-contract eval passed');

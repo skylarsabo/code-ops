@@ -1,7 +1,7 @@
 ---
 type: reference
 status: current
-updated: 2026-09-18
+updated: 2026-12-11
 ---
 
 # Contracts
@@ -75,7 +75,9 @@ and `units` empty, so `check` fails until the lead fills them. Init refuses to o
 existing contract, snapshot, or capability receipt without `--force`. After init, it records the
 session in `SESSION.json` in the run directory: `sessionId` from `--session`, else
 `CLAUDE_CODE_SESSION_ID` or `CODEX_SESSION_ID`, and `hostSessionId` from `--host-session`, else
-`CLAUDE_CODE_HOST_SESSION_ID`, else the id the file already holds. It merges
+`CLAUDE_CODE_HOST_SESSION_ID`, else the id the file already holds. On Codex, a valid `CODEX_THREAD_ID`
+can supply a missing session ID or the exact parent for a matching short label.
+Disabling receipts disables this fallback. It leaves the normal session lookup intact. Init merges
 into an existing file, so a re-run keeps the other fields. It leaves a `SESSION.json` that names
 another session, or that is not a JSON object, unchanged and says so. With no session id it says so
 and writes nothing. The lookups by session id (the compact card and the snapshot) then find the
@@ -209,6 +211,32 @@ Unlinked observations can contribute to observed totals but cannot establish whi
 Invalid and overlapping evidence stays out of the totals. Missing usage remains unknown.
 Compare paired workloads with the same checks and task mix. Retain rejected work in the numerator.
 Report the verified completion rate separately and avoid projecting a bill from observed subsets.
+
+### Local worker accounting
+
+With `--root`, version 4 Codex runs can recover usage at report time from local worker rollouts.
+The reader checks the bound host capabilities, checkpoint ledger and journal before matching any worker.
+It matches the checkout, full parent thread, exact dispatch actor and worker start within the run window.
+New Codex runs preserve a matching full parent in the ignored session record when given a short label.
+For an older eight-character label, pass `--codex-thread <full-uuid>` only after verifying the parent.
+An abbreviated ID alone never authorizes a match. Set `CODE_OPS_RECEIPTS=off` to skip the local lookup.
+The reader checks candidate headers across loaded runs before filtering, to catch duplicate claims.
+It reads matching bodies under the local Codex sessions directory. Keep run directories and cost exports private.
+The ordinary cost report includes the runs path. Session records retain identifiers until the operator removes them.
+
+`outcomes.runs[].workers` shows expected and measured attempts, including failures and retries.
+Each measured attempt carries the observed model, effort, response count and separate token categories.
+Conflicting records, ambiguous matches and incomplete workers cannot contribute usage. The reader counts
+identical response IDs once. A cumulative snapshot can substitute for missing response records only
+when there are no response records. A run with declared observations keeps that source exclusively.
+The lookup writes no transcript or runtime receipt. Its result can change when local logs expire.
+
+`outcomes.observedPerVerifiedRun` divides all observed work in the selected cohort by verified completions.
+Missing worker attempts, missing runs or zero verified completions leave the rate unknown.
+The worker meter excludes lead usage. With a dated rate table, `actualCost.observedPerVerifiedRun` prices
+the same cohort, including failed attempts. Missing model attribution or prices leave the amount unknown.
+Bound the search to 31 UTC dates, plus adjacent folders for timezone differences. The reader accepts
+one complete worker turn per attempt. It caps a scan at 4,096 entries and 256 MiB, with 64 MiB per worker.
 
 The cost estimator preserves numeric per-model subtotals and the existing attributed total.
 Its `actualCost.componentsByModel` adds separate input, cache-read, cache-write, and output

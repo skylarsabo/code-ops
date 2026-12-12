@@ -42,6 +42,8 @@ export const RUNTIME_SCRIPTS = [
   { name: 'calibration-metrics.mjs', plugins: ['code-ops-suite'] },
   { name: 'dispatch-ledger.mjs', plugins: ['code-ops-suite'] },
   { name: 'estimate-run-cost.mjs', plugins: ['code-ops-suite'] },
+  { name: 'codex-usage.mjs', plugins: ['code-ops-suite'] },
+  { name: 'worker-usage.mjs', plugins: ['code-ops-suite'] },
   { name: 'run-contract.mjs', plugins: ['code-ops-suite'] },
   { name: 'attack-chain-graph.mjs', plugins: ['code-ops-suite'] },
   { name: 'context-snapshot.mjs', plugins: ['code-ops-suite'] },
