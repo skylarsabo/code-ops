@@ -688,6 +688,17 @@ try {
       });
       check('integrate-branch: a changed file under evals/<dir>/ selects that dir\'s step', selected.some((s) => s.step.name === 'Eval-dir step'));
       check('integrate-branch: an unrelated runnable step stays skipped', skipped.some((s) => s.step.name === 'Plain node step'));
+      const details = skipped.map(({ step, reason }) => `  skip    ${step.name}  - ${reason}`);
+      const preview = mod.skippedLines(skipped, true);
+      const normal = mod.skippedLines(skipped, false);
+      const guarded = details.filter((_, i) => !mod.classifyStep(skipped[i].step).runnable);
+      check('integrate-branch: dry-run still lists every skipped step and reason', JSON.stringify(preview) === JSON.stringify(details));
+      check('integrate-branch: only unmatched runnable steps collapse into the count',
+        normal.length === guarded.length + 1 && guarded.every((line) => normal.includes(line))
+        && normal.at(-1).includes(`${details.length - guarded.length} unmatched`) && normal.at(-1).includes('--dry-run'));
+      const all = mod.selectSteps({ steps, changedPaths: [], full: true, alwaysSelect: [], evalDirRefersToScript: () => false });
+      check('integrate-branch: full mode reports all non-runnable steps and no aggregate',
+        JSON.stringify(mod.skippedLines(all.skipped, false)) === JSON.stringify(guarded));
     }
 
     // Case: a changed scripts/<name>.mjs selects the evals/<dir>/ step(s) that reference its

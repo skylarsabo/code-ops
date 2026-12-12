@@ -42,13 +42,27 @@ function loadManifest(files) {
   return { manifest, hub };
 }
 function isTarget(path, target) { return path === target || path.startsWith(`${target}/`); }
-function lineCount(absPath) {
+function readLineCount(absPath) {
   let text;
   try { text = readFileSync(absPath, 'utf8'); } catch { return -1; }
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  if (text.length === 0) return 0;
   const nl = (text.match(/\n/g) || []).length;
-  return text.endsWith('\n') ? nl : nl + 1;
+  return !text.length || text.endsWith('\n') ? nl : nl + 1;
+}
+// Restat every reference. Metadata can miss a rewrite, so recheck each shared
+// count against live bytes before this process can report success.
+const lineCounts = new Map();
+const sharedCounts = new Set();
+function lineCount(absPath, stat) {
+  const version = [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  const prior = lineCounts.get(absPath);
+  if (prior?.version === version) {
+    sharedCounts.add(prior);
+    return prior.count;
+  }
+  const count = readLineCount(absPath);
+  if (count >= 0) lineCounts.set(absPath, { absPath, version, count });
+  return count;
 }
 function checkCitation(citPath, startLn, endLn) {
   if (startLn < 1) return 'line 0 is not a valid line number';
@@ -57,9 +71,9 @@ function checkCitation(citPath, startLn, endLn) {
   if (!(abs === ROOT || abs.startsWith(ROOT + sep))) return 'path escapes the repo root';
   if (!existsSync(abs)) return 'target file does not exist';
   let stat;
-  try { stat = statSync(abs); } catch { return 'target file does not exist'; }
+  try { stat = statSync(abs, { bigint: true }); } catch { return 'target file does not exist'; }
   if (!stat.isFile()) return 'target path is not a file';
-  const total = lineCount(abs);
+  const total = lineCount(abs, stat);
   if (total < 0) return 'target file is unreadable';
   const over = Math.max(startLn, endLn);
   return over > total ? `line ${over} exceeds target's ${total} line(s)` : null;
@@ -102,20 +116,36 @@ function objectIdLength() {
   if (!(format in lengths)) die(`unsupported repository object format: ${format}`, 2);
   return lengths[format];
 }
-function checkCommitCitation(value, oidLength, shallow) {
+// Bind positive ancestry checks to one revision. Keep exact spellings distinct
+// so a short ID must resolve on its own even if a full ID already passed.
+const verifiedCommits = new Map();
+let checkedHead;
+function readHead() {
+  try { return git(['rev-parse', '--verify', 'HEAD^{commit}']); }
+  catch { die('infrastructure failure: cannot resolve HEAD during citation checks', 2); }
+}
+function checkCommitCitation(value, oidLength, shallow, recheck = false) {
   if (!/^[0-9a-f]+$/i.test(value)) return 'commit identifier must be hexadecimal';
   if (value.length < 7) return 'commit identifier must be at least 7 hexadecimal characters';
   if (value.length > oidLength) return `commit identifier exceeds this repository's ${oidLength}-character object ID length`;
+  const prior = verifiedCommits.get(value);
+  if (prior && !recheck) {
+    prior.shared = true;
+    return null;
+  }
   let resolved;
   try { resolved = git(['rev-parse', '--verify', '--quiet', `${value}^{commit}`]); }
   catch { return shallow ? 'infrastructure failure: shallow repository lacks required commit history' : 'commit identifier does not resolve to a commit'; }
   if (!resolved || !resolved.startsWith(value.toLowerCase())) return 'commit identifier is ambiguous';
+  if (prior && prior.resolved !== resolved) return 'commit identifier changed its target';
+  checkedHead ??= readHead();
   try {
-    execFileSync('git', ['merge-base', '--is-ancestor', resolved, 'HEAD'], {
+    execFileSync('git', ['merge-base', '--is-ancestor', resolved, checkedHead], {
       cwd: ROOT, timeout: 10000, stdio: 'ignore',
     });
   }
   catch { return 'commit is not a durable ancestor of HEAD'; }
+  if (!prior) verifiedCommits.set(value, { resolved, shared: false });
   return null;
 }
 function allowedCommitFieldTail(tail, kind) {
@@ -223,6 +253,25 @@ for (const rel of docs) {
       }
     }
   }
+}
+for (const { absPath, count } of sharedCounts) {
+  if (count !== readLineCount(absPath)) {
+    infrastructureFailure = true;
+    violations.push(`infrastructure failure: line count changed during citation checks for ${absPath.slice(ROOT.length + 1)}`);
+  }
+}
+// A new ref or a changed shallow boundary can invalidate a citation without moving HEAD.
+for (const [value, { shared }] of verifiedCommits) {
+  if (!shared) continue;
+  const reason = checkCommitCitation(value, oidLength, shallow, true);
+  if (reason) {
+    infrastructureFailure = true;
+    violations.push(`infrastructure failure: commit evidence changed for ${value} (${reason})`);
+  }
+}
+if (checkedHead && checkedHead !== readHead()) {
+  infrastructureFailure = true;
+  violations.push('infrastructure failure: HEAD changed during citation checks');
 }
 for (const advisory of advisories) console.log(advisory);
 if (violations.length) {

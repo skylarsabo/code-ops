@@ -12,8 +12,8 @@ const SCRIPT = join(REPO, 'scripts', 'check-doc-citations.mjs');
 const RECORD_LIB = join(REPO, 'scripts', 'record-lib.mjs');
 const work = mkdtempSync(join(tmpdir(), 'coh-doc-citations-'));
 const { fails: failures, check } = tally(withDetail);
-const run = (script, cwd, args = []) => {
-  try { return { status: 0, out: execFileSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' }) }; }
+const run = (script, cwd, args = [], nodeArgs = []) => {
+  try { return { status: 0, out: execFileSync(process.execPath, [...nodeArgs, script, ...args], { cwd, encoding: 'utf8' }) }; }
   catch (error) { return { status: error.status ?? 1, out: `${error.stdout || ''}${error.stderr || ''}` }; }
 };
 const git = (args, cwd) => execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -127,6 +127,78 @@ try {
     const f = buildCase('commit-forms', '# Evidence\n');
     setCurrentBody(f, `Verified-at: ${f.head}\nOBSOLETE-AT: ${f.head.slice(0, 7)}\nImplementation evidence: commit \`${f.head}\`\n`);
     check('reachable commits pass all three field forms', run(f.script, f.root).status === 0);
+  }
+
+  // Count actual reads and Git calls in a throwaway checkout. Let the real operations
+  // run, including the failures. A fixture may edit the target just after the first read.
+  function observedRun(f, afterRead = '') {
+    const probe = join(f.root, 'probe.cjs');
+    writeFileSync(probe, `
+      const fs = require('node:fs'), cp = require('node:child_process');
+      const read = fs.readFileSync, exec = cp.execFileSync;
+      const counts = { reads: 0, lookups: 0, ancestors: 0 };
+      fs.readFileSync = function (file, ...rest) {
+        const value = read(file, ...rest);
+        if (typeof file === 'string' && require('node:path').basename(file) === 'target.mjs' && ++counts.reads === 1) {
+          ${afterRead}
+        }
+        return value;
+      };
+      cp.execFileSync = function (cmd, args, ...rest) {
+        if (cmd === 'git' && args[0] === 'rev-parse' && args.at(-1).endsWith('^{commit}') && !args.at(-1).startsWith('HEAD')) counts.lookups++;
+        if (cmd === 'git' && args.includes('--is-ancestor')) counts.ancestors++;
+        return exec(cmd, args, ...rest);
+      };
+      require('node:module').syncBuiltinESMExports();
+      process.on('exit', () => fs.writeFileSync('counts.json', JSON.stringify(counts)));
+    `);
+    const result = run(f.script, f.root, [], ['--require', probe]);
+    return { ...result, ...JSON.parse(readFileSync(join(f.root, 'counts.json'), 'utf8')) };
+  }
+  {
+    const f = buildCase('repeated-citations', '', 'scripts/target.mjs:10\n');
+    setCurrentBody(f, `scripts/target.mjs:1-9\nscripts/target.mjs:4\nVerified-at: ${f.head}\nOBSOLETE-AT: ${f.head}\nVerified-at: ${f.head}\n`);
+    const clean = observedRun(f);
+    check('one scan rechecks each shared count and successful commit once',
+      clean.status === 0 && clean.reads === 2 && clean.lookups === 2 && clean.ancestors === 2, JSON.stringify(clean));
+    const drift = observedRun(f, "fs.writeFileSync(file, '// one line');");
+    check('a changed target invalidates the count during a scan', drift.status === 1
+      && drift.out.includes('line 9 exceeds') && drift.out.includes('line 4 exceeds'), drift.out);
+    const repeat = observedRun(f);
+    check('the next scan reloads every input and reports each broken range', repeat.status === 1
+      && repeat.lookups === 2 && repeat.out.includes('3 violation(s)'), repeat.out);
+    setCurrentBody(f, `Verified-at: ${f.head}\nVerified-at: ${f.head} trailing\nVerified-at: deadbee\nOBSOLETE-AT: deadbee\n`);
+    const bad = run(f.script, f.root);
+    check('a valid citation never masks malformed or repeated failures', bad.status === 1 && bad.out.includes('trailing content')
+      && (bad.out.match(/does not resolve/g) ?? []).length === 2, bad.out);
+  }
+  {
+    const f = buildCase('same-metadata', 'scripts/target.mjs:1\nscripts/target.mjs:10\n');
+    const drift = observedRun(f, `
+      const stat = fs.statSync, old = stat(file, { bigint: true });
+      fs.statSync = (path, options) => path === file ? old : stat(path, options);
+      require('node:module').syncBuiltinESMExports();
+      fs.writeFileSync(file, 'x'.repeat(value.length));
+    `);
+    check('stale metadata cannot make a shortened target pass', drift.status === 2 && drift.out.includes('line count changed'), drift.out);
+  }
+  {
+    const f = buildCase('head-drift', '# Fixture\n');
+    setCurrentBody(f, `Verified-at: ${f.head}\nscripts/target.mjs:1\nOBSOLETE-AT: ${f.head}\n`);
+    const moved = observedRun(f, "exec('git', ['-c','user.name=eval','-c','user.email=eval@example.com','commit','--allow-empty','-qm','move']);");
+    check('a HEAD change while reusing commit checks fails closed', moved.status === 2 && moved.out.includes('HEAD changed'), moved.out);
+  }
+  for (const shadow of [true, false]) {
+    const f = buildCase(shadow ? 'tag-drift' : 'ancestry-drift', '# Fixture\n');
+    const id = shadow ? f.head.slice(0, 7) : f.head;
+    setCurrentBody(f, `Verified-at: ${id}\nscripts/target.mjs:1\nOBSOLETE-AT: ${id}\n`);
+    commitTopic(f, 'cite parent');
+    const before = git(['rev-parse', 'HEAD'], f.root);
+    const changed = observedRun(f, shadow
+      ? `exec('git', ['update-ref', 'refs/tags/${id}', 'HEAD']);`
+      : "fs.writeFileSync('.git/shallow', exec('git', ['rev-parse', 'HEAD']));");
+    check(`revalidate ${shadow ? 'short ID resolution' : 'ancestry'} even when HEAD stays fixed`,
+      git(['rev-parse', 'HEAD'], f.root) === before && changed.status === 2 && changed.out.includes('commit evidence changed'), changed.out);
   }
   {
     const f = buildCase('missing-commit', 'Verified-at: 0000000000000000000000000000000000000000\n');

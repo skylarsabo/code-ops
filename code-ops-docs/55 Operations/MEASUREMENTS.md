@@ -1137,3 +1137,36 @@ To repeat, freeze `scripts/route-unit.mjs` and request `defaultRoundBudget`, `ap
 and `hostBindings`. Score the path, line and full declaration against the frozen source.
 Checkpoint the run and sum the observed attempts per arm from `co run cost`, counting
 retries and requiring complete meters. Report cold and warm comparisons separately.
+
+## Repeated verification, 2026-12-11
+
+Two consecutive integration runs selected 16 and 11 workflow steps. Eleven names appeared
+in both. The release base, documents and package inputs changed between runs. Keep every
+required check and share repeated work only inside a single citation scan.
+
+Four pairs per case alternated the original checker at `3688461b` and the revised checker
+on the same 77 documents. Both versions ran as fresh Node 24 processes on Windows against
+the same working tree. An identical probe counted synchronous file reads and Git launches.
+Every pair matched on exit status and both output streams. The change comparison used
+`--base 19d8aa2f` and produced the same 26 advisories.
+
+| Citation scan | Median ms | Range ms | Median absolute deviation ms | Git launches | File reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard, original | 2606.8 | 2592.8–2639.6 | 12.6 | 89 | 1003 |
+| Standard, revised | 619.2 | 618.3–635.0 | 0.9 | 17 | 375 |
+| With change advisories, original | 3339.7 | 3302.8–3489.9 | 19.7 | 113 | 1003 |
+| With change advisories, revised | 1329.1 | 1307.3–1344.1 | 14.2 | 41 | 375 |
+
+The median fell 76.2% and 60.2% respectively, including final checks of shared line
+counts, commit IDs and ancestry. To repeat, alternate the two checkers against a fixed checkout, first without a base
+and then with the same earlier base. Compare diagnostics before timing. The regression
+suite in `evals/doc-citations/run.mjs` changes files and history during the scan.
+
+Replaying the two selection reports with unrelated steps grouped reduced their UTF-8 size
+from 13,048 to 2,838 bytes and from 12,972 to 2,289 bytes. Preview output retained every
+name and reason. These are report sizes and single-check timings. Whole-run token savings
+and billing impact remain unknown.
+
+An independent four-block trial ran the CLI and MCP query checks 24 times in total. Cold
+and warm Node compilation caches each lost two paired comparisons to the default. All
+outputs matched. Leave the compilation cache setting unchanged.

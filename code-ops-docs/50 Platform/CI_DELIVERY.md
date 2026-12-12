@@ -1,12 +1,22 @@
 ---
 type: reference
 status: current
-updated: 2026-09-03
+updated: 2026-12-11
 ---
 
 # CI and Delivery
 
 ## Validation gate
+
+Local integration lists every selected step and every step that needs a workflow guard,
+environment or shell. It counts unrelated runnable steps together. Use
+`node scripts/integrate-branch.mjs --dry-run` to see all names and reasons.
+
+The citation check shares successful commit resolutions and file line counts within one
+invocation. It checks each field and range separately. Before reporting success, it
+reads shared counts again, resolves reused IDs again, verifies their targets and ancestry,
+and checks that HEAD stayed fixed during ancestry checks. Each invocation starts from
+current files and history.
 
 The `validate` workflow runs for every pull request, pushes to `main`, a weekly schedule, and manual dispatch. It cancels an older run for the same Git ref. Evidence: `.github/workflows/validate.yml:1-27`.
 
