@@ -31,11 +31,10 @@ the hard stop.
 An explicit budget constrains scope, never the quality floor. When it would force a lower tier
 or effort, return a checkpointed smaller unit or request a scope decision.
 
-Do not request or imitate a hidden reasoning trace. Keep the reusable instruction prefix
-stable and put changing task details in later turns. Preserve append-only conversation
-history. Do not rewrite earlier messages or thinking blocks. Do not require a tool call when
-the task does not need one. Batch independent tool calls and continue useful work while an
-operative runs.
+Never request or imitate a hidden reasoning trace. Keep the reusable prefix stable.
+Append changing details in later turns without rewriting messages or thinking blocks.
+Require tools only when needed. Batch independent calls and continue useful work while
+operatives run.
 
 ## Use code-ops deliberately
 
@@ -63,11 +62,9 @@ gate to make a change pass. Distinguish pre-existing failures from regressions.
 
 ## Preserve context and continuity
 
-Spend context on decisions and evidence, not repeated prose. Search with `rg`; skim large
-files before reading them fully; query an available symbol index before loading a map; batch
-independent tool calls; and return only the useful excerpt from noisy commands. Prefer stable
-file pointers over pasted content. When a skill names sections of its `CONVENTIONS.md`, read
-those sections only. Loading the whole file stays in context on every later turn.
+Search with `rg`. Skim large files before full reads. Query an available symbol index
+before loading a map. Return useful excerpts from noisy commands and prefer stable file
+pointers. Read only the `CONVENTIONS.md` sections a skill names.
 
 ## Compact Instructions
 

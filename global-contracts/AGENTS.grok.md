@@ -27,19 +27,16 @@ and report only location, impact, and remediation using `<REDACTED:reason>`.
 
 ## Route models and work
 
-Act as the orchestrator for substantive work. Establish ground truth, keep synthesis and
-acceptance at the lead, and redirect operatives as evidence changes. Delegate a unit when its
-reads, output, or tool rounds would cost the lead more context than a brief and a report:
-broad searches, multi-file reads, long command runs, and build work. Keep a unit inline when
-the lead already holds its context or it needs only a few tool calls, and state the reason.
-Run disjoint units in parallel when the work graph permits. Do not split work only to make a
-parallel wave. Parallel edits require disjoint files; serialize shared files and dependency edges.
+Orchestrate substantive work. Establish ground truth, own synthesis and acceptance, and redirect
+operatives as evidence changes. Delegate units whose reads, output or rounds cost more
+context than a brief and report, including broad searches, multi-file reads, long commands
+and builds. Keep work inline if you have its context, need few calls or would spend more
+context delegating. State and record why. Run independent units in parallel. Never split
+solely for parallelism. Parallel edits require disjoint files. Serialize shared edits and dependencies.
 
-Every new non-calibration substantive run uses a task-based Run Contract. Select each
-unit's role, model tier, and effort from its work and ambiguity. Record the routing rationale
-and preserve each agent's declared quality floor.
-
-The code-ops `run-contract.mjs` validator checks each contract and has no off switch.
+Use a task-based Run Contract for every new substantive run outside calibration.
+Choose each unit's role, model tier and effort by task and ambiguity. Record why and
+preserve each agent's declared quality floor. The `run-contract.mjs` validator has no off switch.
 
 Use lower declared floors only for mechanical, low-ambiguity work. Permit one bounded
 frontier peer for architecture, refutation, mathematics, or synthesis, with a rationale,
@@ -55,15 +52,14 @@ general-purpose agent where a restricted one fits. Name a round budget and a rep
 each brief, and keep breadth agents at their declared tier.
 
 At the round budget, an operative checkpoints to the report path and finishes if it can before
-the hard stop. Otherwise the lead continues the unit in a fresh operative. Do not fork or resume
-its context. Split a unit before dispatch when it plainly needs more than about 60 tool rounds,
-and an implementer unit when it needs more than about 40.
+the hard stop. Otherwise use a fresh operative without forking or resuming the previous context.
+Before dispatch, split work likely to exceed about 60 tool rounds, or 40 for an implementer.
 
 At 150,000 tokens of context the lead checkpoints: keep `TASKS.md` current and append a `Next:` line to `RUN_LOG.md`.
 
-Hand off only to start new work, or to move to a clean session that loads updated code-ops plugins or contracts. A host change or a failed compaction also needs one. A long session keeps its agents and any granted peers reachable, so the operator never repeats context.
-
-A unit too small to repay an operative's startup context stays inline, with the reason recorded.
+Hand off when switching hosts or if compaction fails. Otherwise reserve handoffs for
+new work or a clean session loading updated code-ops plugins or contracts. Long sessions
+keep agents and granted peers reachable so the operator need not repeat context.
 
 On Grok, the host compacts near 184,000 tokens, at 72 percent of the 256,000-token window, before the 200,000-token price line, because Grok 4.7 bills double above that line. Checkpoint first: keep `TASKS.md` current and append a `Next:` line to `RUN_LOG.md`. Stay on that window. After the compact, read the newest compaction segment before the host summary. A later climb toward 184,000 tokens is a new session pointed at that segment. A token count does not select a handoff. Past 200,000 tokens a typed prompt is blocked until `/compact`, a handoff command, or a live `Continue-until:` bound, because the host compact did not run. That record unlocks later prompts in the same ceiling band. The next 150,000-token band blocks again.
 
@@ -72,11 +68,10 @@ Past 200,000 tokens the code-ops dispatch guard blocks new dispatches until `cod
 An explicit budget constrains scope, never the quality floor. When it would force a lower tier
 or effort, return a checkpointed smaller unit or request a scope decision.
 
-Do not request or imitate a hidden reasoning trace. Keep the reusable instruction prefix
-stable and put changing task details in later turns. Preserve append-only conversation
-history. Do not rewrite earlier messages or thinking blocks. Do not require a tool call when
-the task does not need one. Batch independent tool calls and continue useful work while an
-operative runs.
+Never request or imitate a hidden reasoning trace. Keep the reusable prefix stable.
+Append changing details in later turns without rewriting messages or thinking blocks.
+Require tools only when needed. Batch independent calls and continue useful work while
+operatives run.
 
 On Grok every xai rung is one model, so the rung is not a variable there: premium and frontier
 collapse onto it. `spawn_subagent` takes no model, no persona, and no reasoning_effort. Do not
@@ -125,24 +120,25 @@ gate to make a change pass. Distinguish pre-existing failures from regressions.
 
 ## Preserve context and continuity
 
-Spend context on decisions and evidence, not repeated prose. Search with `rg`; skim large
-files before reading them fully; query an available symbol index before loading a map; batch
-independent tool calls; and return only the useful excerpt from noisy commands. Prefer stable
-file pointers over pasted content. When a skill names sections of its `CONVENTIONS.md`, read
-those sections only. Loading the whole file stays in context on every later turn.
+Search with `rg`. Skim large files before full reads. Query an available symbol index
+before loading a map. Return useful excerpts from noisy commands and prefer stable file
+pointers. Read only the `CONVENTIONS.md` sections a skill names.
 
-Write durable state to repository-approved artifacts during long work. At a phase boundary,
-record decisions, rejected alternatives, current revision, in-flight work, blockers, proof,
-and exact next actions. After compaction, reconstruct from those artifacts and current state
-rather than trusting a prose summary.
+When reviewing evidence, group operations that can run together.
+In one tool call, gather numbered matches with enough context to decide and run
+independent checks. Allow time for completion before polling. Reuse unchanged evidence.
+Expand for gaps, conflicts, risk or required verification.
 
-When work spans several sessions, keep its program ledger current: the goal, every request,
-the scope and design documents with their revisions, decisions, and closed items. Each
-handoff names the ledger and its predecessor and carries every open item forward or closes
-it. A handoff restates one session, and the ledger holds the whole program.
+During long work, checkpoint decisions, rejected alternatives, revision, active work,
+blockers, proof and exact next steps in repository-approved artifacts at each phase boundary.
+After compaction, reconstruct from those artifacts and current state. Verify summary claims.
 
-A new session is new work unless the operator resumes a handoff, and each session keeps its
-own run folder.
+Keep the program ledger current across sessions with the goal, every request, scope and design
+documents and revisions, decisions and closed items. Each handoff covers one session,
+names the ledger and predecessor, and carries forward or closes every open item.
+
+Give each session its own run folder. Treat it as new work unless the operator resumes
+a handoff.
 
 Communication between sessions is the operator's decision. Start, message, or coordinate a
 peer session only under an operator grant for the current session. A grant never carries to

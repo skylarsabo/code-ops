@@ -1463,3 +1463,65 @@ version, checking the minimum byte cost before numbering lines reduced median
 peak memory from 194.4 to 63.1 MiB. Median elapsed time including startup fell
 from 533 to 312 ms. This measures an extreme overlap. All ten task excerpts
 replayed byte for byte after the change.
+
+## Lead evidence review, 2026-12-12
+
+In the preceding implementation study, the lead used 44,357,924 of 52,158,918
+tokens from runtime initialization through the acceptance checkpoint. Cached
+reads accounted for 44,098,048 lead tokens across 186 responses. This measures
+input and output volume. It does not measure billing.
+
+The next trial tested whether a lead could decide a claim in fewer rounds while
+retaining both citations and a real regression result. Each of six claims went
+to two fresh Astra 6.3 readers at medium effort. Both received the same claim,
+implementation path, test path and check command. Each had seven tool rounds
+and 55 words to report. Three pairs started with each instruction.
+
+The control used the existing advice to batch independent calls, search with
+`rg`, skim large files and return useful excerpts. The alternative asked for
+numbered matches and independent checks in one call, enough time for completion
+before polling, and reuse of unchanged evidence. Readers could expand for gaps,
+conflicts, risk or required verification.
+
+| Claim under review | Verdict | Control tokens | Revised tokens | Responses before / after |
+| --- | --- | ---: | ---: | ---: |
+| A named model exclusion still applies with an unknown catalog | True | 74,637 | 51,873 | 3 / 2 |
+| An oversized view replaces the previous good view | False | 77,004 | 50,546 | 3 / 2 |
+| Collection rejects duplicate IDs | True | 74,731 | 83,524 | 3 / 3 |
+| A host block may contain a lead audience marker | False | 51,417 | 54,783 | 2 / 2 |
+| A range read skips a wide second span to return the third | False | 77,578 | 59,874 | 3 / 2 |
+| Two usable runs in three folders trigger a guess caveat | True | 77,866 | 53,732 | 3 / 2 |
+| Total | | 433,233 | 354,332 | 17 / 13 |
+
+The controller froze the claims, source digests and acceptable line ranges before
+dispatch. Each check ran the corresponding regression suite. All twelve verdicts
+and 24 citations matched. All twelve checks passed on the first attempt. The
+controller matched each reported exit code and output tag to the recorded result.
+
+| Host counters | Uncached input | Cached reads | Output | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 42,590 | 389,376 | 1,267 | 433,233 |
+| Revised | 37,343 | 315,904 | 1,085 | 354,332 |
+
+Totals include reasoning once within output and zero cache writes. Usage fell
+18.2%. All four pairs that saved a response used fewer tokens. Both pairs with
+the same response count used more. The comparison covers fresh readers doing
+lead review tasks, one attempt per instruction. It excludes shared coordination
+and cannot predict the savings in a long session. The 20–30% target remains open.
+
+### Size of the instructions
+
+The rendered contracts also remove repeated guidance. Compare the UTF-8 file
+sizes against `99009d41` and run `node scripts/render-global-contracts.mjs --check --stats`
+for word counts. Claude leads read the core and the lead file. The other hosts
+include lead guidance inline.
+
+| Host | Bytes before | Bytes after | Words before | Words after |
+| --- | ---: | ---: | ---: | ---: |
+| Codex | 11,241 | 10,504 | 1,678 | 1,524 |
+| Claude lead | 12,411 | 11,674 | 1,853 | 1,699 |
+| Grok | 13,036 | 12,557 | 1,983 | 1,874 |
+
+These are file sizes. The trial varied the task instruction while the installed
+contracts stayed fixed. Do not add the file size reductions to the measured
+token savings.
