@@ -1,7 +1,7 @@
 ---
 type: reference
 status: current
-updated: 2026-11-09
+updated: 2026-12-11
 ---
 
 # Measurements
@@ -1082,3 +1082,33 @@ source is `node scripts/cost-split.mjs --all --since 2026-10-26`, which covers 1
 - **Open lever: premium ceiling.** It stays at 25 percent until the guard-derived trigger is
   stamped on the ledger row.
 - **Open lever: effort sweep.** Not run.
+
+## Worker context pilot, 2026-12-11
+
+Nine fresh Astra 6.3 workers at high effort answered three source questions on one frozen checkout.
+Each task required both local behavior and a caller. Each worker read a verified view, checked source
+and wrote a report. The first two arms alternated order across tasks. Both limited the source check
+to 500 tokens. The third arm followed the first comparison and allowed a narrower check for missing evidence.
+
+| View and check policy | Correct | Responses | Uncached input | Cache reads | Output | Uncached input per correct answer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full, one check | 3/3 | 12 | 22,844 | 320,768 | 1,262 | 7,615 |
+| Concise, one check | 1/3 | 12 | 18,429 | 293,888 | 1,189 | 18,429 |
+| Concise, targeted recovery | 3/3 | 15 | 13,118 | 383,744 | 1,471 | 4,373 |
+
+Source counts come from completed direct-worker Codex response records. Cache writes were zero.
+Reasoning is already included in output. Errors stay in the numerator. The two misses concerned
+the checkpoint verifier and the status of disputed usage. Both reports cited clipped evidence.
+Recovery used four, five and three tool calls. One worker took two additional calls.
+
+Recovery used 42.6% less uncached input than full views. Cache reads rose 19.6% and output rose 16.6%.
+Total tokens including cache reads rose from 344,874 to 398,333. Cache reuse varied across workers.
+These small, sequential samples cannot isolate a causal effect or establish lower bills.
+Keep targeted recovery available and measure avoidable launches before changing delegation defaults.
+
+To repeat, assign fresh workers the same questions, scope, checks, model, effort and snapshot.
+Keep the plan and expected answers outside worker context. Record each unit's verified view at
+`bundles/D-NNN.json` and its answer at `trial-D-NNN.md` in the run folder. Use one `Answer: ` line.
+In `trials.json`, list each unit's `id`, `task`, `question`, `expected` and `arm`.
+Use `full` for the control and a concise view for each other arm. Checkpoint the run.
+Run `node evals/estimate-run-cost/benchmark.mjs "<run-folder>"` while the host records are available.

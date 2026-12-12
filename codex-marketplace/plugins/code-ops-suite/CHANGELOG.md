@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.96.0
+## 2.97.0
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
 - State that one final review unit covering every work unit meets the run-contract review rule, and that a refutation panel is for critical, high, or fix-driving findings. The validator already accepted this shape; only the prose said one review per unit.
 - The dispatch guard advises, without denying, when an `implementer` execution brief has no `Anchors:` block, and names the `co brief --anchors` command. `Anchors: none (<reason>)` silences it.
@@ -15,6 +15,8 @@ the source plugin manifest and matching marketplace entries.
 - The coverage sweep, `scope --suggest`, and the STALE path list name a path with a non-ASCII or special character as it is, not in git's quoted form. The sweep no longer reports a top-level path such as `"src`.
 - `check` runs one fewer git process, because the coverage sweep reuses the tracked-tree listing.
 - The atlas reference note states how the checker lists files and which sections to stamp again.
+- Count local Codex worker tokens for checkpointed version 4 runs. Match dispatch attempts, detect overlaps and report observed usage per verified run.
+- Direct workers to check clipped evidence with a narrower read and mark unresolved claims unknown.
 - Resident context on Claude no longer double-counts an advisor turn. A turn with an advisor call writes a top-level usage that sums the main-model iterations, so the count read 229,797 where the real figure was 115,833. `residentContext` now reads the last `message` entry of `usage.iterations`, and the top-level figure stands when no such entry exists. This removes the false handoff cards and ceiling denials the doubled count caused.
 - The handoff card on Claude and Codex now fires at two checkpoints measured against the auto-compaction window W: an early checkpoint at 60 percent of W and a final checkpoint before auto-compaction at 80 percent of W. W is `CODE_OPS_COMPACT_WINDOW` on any non-Grok host, else `CLAUDE_CODE_AUTO_COMPACT_WINDOW` on Claude, else 200,000. Each stage fires once per arm and re-arms below 60 percent. The card asks for a checkpoint only and never asks for `/compact` or a handoff. The fixed 150,000-token bands now apply to Grok only, and Grok behavior is unchanged.
 - The context-ceiling dispatch gate is now off by default on Claude, Codex, and OpenCode, where host auto-compaction holds context. `CODE_OPS_CONTEXT_CEILING` set to an integer of at least 150000 opts in, and its denial asks only for `code-ops-suite:handoff assess`. Grok keeps its 200,000-token default and its `/compact` flow.

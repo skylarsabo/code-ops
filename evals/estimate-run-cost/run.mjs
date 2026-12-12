@@ -37,6 +37,8 @@ import { fileURLToPath } from 'node:url';
 import { receiptSha256 } from '../../scripts/runtime-lib.mjs';
 import { sha256 } from '../../scripts/context-index-lib.mjs';
 import { tally, trimmed } from '../harness.mjs';
+import { checkWorkerOutcomes } from './worker-outcomes.mjs';
+import './codex-usage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -496,6 +498,8 @@ try {
       && !/^const\s+(LEDGER_ROW_RE|ROW_RE)\s*=\s*\//m.test(src)
       && !/^const\s+(LEDGER_STATUSES|STATUSES)\s*=\s*\[/m.test(src), consumer);
   }
+
+  checkWorkerOutcomes({ work, script: SCRIPT, binding, init, emptyRefs, observation, check });
 
   // ---- usage errors fail closed at exit 2 -------------------------------------
   check('m. no --runs exits 2', run([]).status === 2);

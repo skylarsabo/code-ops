@@ -479,8 +479,12 @@ function runSibling(script, args, root) {
 // ids of one `run open` wrote with no session. A SESSION.json that names another session is left
 // alone and reported, and an unknown session id is reported, never guessed. The host session id is
 // `--host-session`, else env CLAUDE_CODE_HOST_SESSION_ID, else the id the file already holds.
+// Local worker accounting can fill an absent Codex parent from a matching host thread.
 function recordSession(runDir, runId, f) {
-  const sessionId = f['--session'] || process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || '';
+  const ambient = process.env.CODEX_THREAD_ID;
+  const thread = f['--host'] === 'codex' && !/^(off|0|false)$/i.test(process.env.CODE_OPS_RECEIPTS || '')
+    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ambient || '') ? ambient : null;
+  const sessionId = f['--session'] || process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID || thread || '';
   const file = resolve(runDir, 'SESSION.json');
   let current = null;
   if (existsSync(file)) {
@@ -488,10 +492,19 @@ function recordSession(runDir, runId, f) {
     if (!current || typeof current !== 'object' || Array.isArray(current)) { console.log('! SESSION.json exists but is not a JSON object; left unchanged'); return; }
   }
   if (!sessionId) { console.log('! no session id (pass --session): the compact snapshot cannot find this run folder by session'); return; }
-  if (current?.sessionId && current.sessionId !== sessionId) { console.log(`! SESSION.json names session ${current.sessionId}, not ${sessionId}; left unchanged`); return; }
-  const host = f['--host-session'] || process.env.CLAUDE_CODE_HOST_SESSION_ID || current?.hostSessionId || null;
+  if (current?.sessionId && current.sessionId !== sessionId) {
+    // Keep the conflict notice for explicit run labels without echoing a host UUID.
+    const named = f['--session'] && f['--host'] !== 'codex'
+      && [current.sessionId, sessionId].every(id => typeof id === 'string' && /^[a-z][a-z0-9_-]{0,31}$/i.test(id));
+    console.log(named ? `! SESSION.json names session ${current.sessionId}, not ${sessionId}; left unchanged`
+      : '! SESSION.json names a different session, left unchanged');
+    return;
+  }
+  // A short run label can locate a folder, but is not unique enough to attribute usage.
+  const codexParent = /^[0-9a-f]{8}$/i.test(sessionId) && thread?.startsWith(sessionId) ? thread : null;
+  const host = f['--host-session'] || process.env.CLAUDE_CODE_HOST_SESSION_ID || current?.hostSessionId || codexParent || null;
   atomicWrite(file, `${JSON.stringify({ v: 1, name: runId, hop: 0, predecessor: null, createdAt: new Date().toISOString(), ...current, sessionId, hostSessionId: host }, null, 2)}\n`);
-  console.log(`ok recorded session ${sessionId} in ${basename(runDir)}/SESSION.json`);
+  console.log('ok recorded session in SESSION.json');
 }
 function tracked(root, path) { try { return git(root, ['ls-files', '--', path]).length > 0; } catch { return false; } }
 function init(f) {

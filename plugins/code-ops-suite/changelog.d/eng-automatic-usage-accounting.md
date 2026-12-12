@@ -1,0 +1,2 @@
+- Count local Codex worker tokens for checkpointed version 4 runs. Match dispatch attempts, detect overlaps and report observed usage per verified run.
+- Direct workers to check clipped evidence with a narrower read and mark unresolved claims unknown.

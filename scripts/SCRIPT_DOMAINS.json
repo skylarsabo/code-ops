@@ -46,6 +46,7 @@
     "citation-lib.mjs": "docs",
     "clean.mjs": "program",
     "cli-lib.mjs": "cli",
+    "codex-usage.mjs": "dispatch",
     "co.mjs": "cli",
     "co-run.mjs": "cli",
     "collision-lib.mjs": "program",
@@ -117,6 +118,7 @@
     "transcript-recall.mjs": "context",
     "vendored-manifest.mjs": "release",
     "worker-brief.mjs": "dispatch",
+    "worker-usage.mjs": "dispatch",
     "workspace-layout.mjs": "program"
   }
 }

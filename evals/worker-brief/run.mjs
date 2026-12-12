@@ -109,6 +109,8 @@ function checkPreparedBrief() {
   const viewBytes = readFileSync(viewPath);
   const view = JSON.parse(viewBytes);
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  check('a concise brief tells the worker to recover clipped evidence and mark unresolved claims unknown',
+    /one narrower source check/.test(prompt) && /unresolved claims unknown/.test(prompt));
   check('scope and checks come from the unit and the compact view retains callers', view.detail === 'concise'
     && view.scope.join(',') === 'target.mjs'
     && view.rows.find(([path]) => path === 'target.mjs')?.[2]?.importedBy?.includes('caller.mjs')
