@@ -34,7 +34,8 @@ export function checkWorkerOutcomes({ work, script, binding, init, emptyRefs, ob
         source: { subagent: { thread_spawn: { parent_thread_id: owner, agent_path } } } }),
       row('turn_context', { ...turn, effort: 'high' }), record, record,
       row('event_msg', { type: 'token_count', info: { total_token_usage: usage } }),
-      row('event_msg', { type: 'task_complete', turn_id: turn.turn_id }),
+      JSON.stringify({ type: 'event_msg', timestamp: '2026-08-20T00:00:40.000Z',
+        payload: { type: 'task_complete', turn_id: turn.turn_id } }),
     ].join('\n') + '\n');
   }
   function fixture(runId, { declared = false, session = parent, finalized = true } = {}) {
@@ -135,6 +136,50 @@ export function checkWorkerOutcomes({ work, script, binding, init, emptyRefs, ob
   check('the cohort rate includes unfinished work while the finalized subtotal stays separate',
     cohort.outcomes.verifiedRuns === 1 && cohort.outcomes.observedPerVerifiedRun.input === 700
     && cohort.actualCost.attributedObservedSubtotal === 0.0044 && cohort.actualCost.observedPerVerifiedRun === 0.0088);
+
+  function lead(response = 'private-lead-response', owner = parent) {
+    const timestamp = '2026-08-20T00:00:24.000Z';
+    const turn = { turn_id: 'private-lead-turn', model: 'metered-model' };
+    const usage = { input_tokens: 150, cached_input_tokens: 40, cache_write_input_tokens: 10,
+      output_tokens: 20, reasoning_output_tokens: 5, total_tokens: 170 };
+    const record = (response_id, at) => JSON.stringify({ type: 'token_usage_record', timestamp: at,
+      payload: { ...turn, response_id, thread_id: owner, usage } });
+    writeFileSync(join(sessions, 'rollout-' + owner + '.jsonl'), [
+      row('session_meta', { id: owner, cwd: work, timestamp: '2026-08-20T00:00:00.000Z' }),
+      JSON.stringify({ type: 'turn_context', timestamp, payload: { ...turn, effort: 'high' } }),
+      record(response, timestamp), record(response, timestamp), record('late-private', '2026-08-20T00:01:05.000Z'),
+    ].join('\n') + '\n');
+  }
+  lead();
+  const mixed = estimate();
+  check('mixed lead coverage cannot yield an all-run delivery rate',
+    mixed.outcomes.delivery?.measuredRuns === 1 && mixed.outcomes.delivery.tokensPerVerifiedRun === 'UNKNOWN');
+  const joined = mixed.outcomes.runs.find(r => r.state === 'verified');
+  check('the checkpoint window includes lead responses and worker retries exactly once',
+    joined.lead?.responses === 1 && joined.lead.usage.input === 100 && joined.delivery?.tokens === 705
+      && joined.delivery.leadTokens === 170 && joined.delivery.workerTokens === 535
+      && joined.delivery.elapsedMs === 60000 && mixed.actualUsage.groups.lead?.['metered-model']?.output === 20);
+  check('the host join exports no lead identifiers or response fingerprints',
+    ![parent, 'private-lead', 'late-private', 'responseHashes', 'threadHash', sha256('private-lead-response')].some(s => JSON.stringify(mixed).includes(s)));
+  check('receipt opt-out suppresses both roles', estimate([], { CODE_OPS_RECEIPTS: 'off' }).outcomes.runs.every(r => !r.lead && !r.workers));
+  lead('private-other-lead', other);
+  const complete = estimate(['--prices', prices]);
+  check('lead and worker costs include unsuccessful work without counting reasoning twice',
+    complete.outcomes.delivery.tokensPerVerifiedRun === 1410 && complete.outcomes.delivery.measuredRuns === 2
+      && complete.actualCost.attributedObservedSubtotal === 0.00586 && complete.actualCost.observedPerVerifiedRun === 0.01172
+      && complete.actualCost.completeTaskCost === 'UNKNOWN');
+  lead('private-lead-response', other);
+  const doubleLead = estimate();
+  check('overlapping lead responses cannot count in either run', doubleLead.outcomes.runs.every(r =>
+    r.lead?.status === 'overlap' && r.delivery?.tokens === 'UNKNOWN' && r.workers.measured === 2));
+  fixture('another-run', { session: other, declared: true });
+  fixture('worker-run', { declared: true });
+  check('manual observations never add automatic lead or worker counts', estimate().outcomes.runs.every(r => !r.lead && !r.workers));
+  fixture('worker-run');
+  lead('private-response-2');
+  const conflict = estimate().outcomes.runs.find(r => r.workers);
+  check('a lead response reused by a worker invalidates both claims',
+    conflict?.lead?.status === 'overlap' && conflict.workers.measured === 1 && conflict.delivery.tokens === 'UNKNOWN');
 }
 
 // Reject easier, cheaper or incomplete comparison arms, and retain wrong answers.

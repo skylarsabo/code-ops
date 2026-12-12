@@ -43,6 +43,9 @@ owns the switches those arms record.
 Check receipt coverage before comparing arms. Count a repeated snapshot once and call out unresolved conflicts.
 Run `co run cost --root . --runs <runs-dir> --json <output>` for the matched run set.
 Use `outcomes` to include retries and unfinished work. Report verified completions separately.
+Check `outcomes.delivery.measuredRuns` against `expectedRuns` before quoting combined lead and worker
+tokens per verified run. This window starts at runtime initialization and ends at the checkpoint.
+Keep unknown coverage visible. Work outside the window remains unmeasured.
 Keep uncached input, cache operations and output separate. Reasoning can already be included in output.
 Compare workloads with the same model, effort, task and checks. Record missing observations alongside the result.
 

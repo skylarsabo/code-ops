@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { checkedPath, repoRelative, sha256 } from './context-index-lib.mjs';
-import { collectCodexUsage } from './codex-usage.mjs';
+import { collectCodexLeadUsage, collectCodexUsage } from './codex-usage.mjs';
 import { replayDispatchJournal } from './ledger-grammar.mjs';
 import { defaultTranscriptDir } from './transcript-lib.mjs';
 
@@ -39,7 +39,7 @@ function dispatches(journal, contract) {
   return attempts;
 }
 
-export function readWorkerMeters(root, run, explicit) {
+export function readHostMeters(root, run, explicit) {
   const { contract, replayed } = run;
   const checkpoint = replayed?.latestCheckpoint;
   const ledger = checkpoint?.references.ledger;
@@ -57,12 +57,11 @@ export function readWorkerMeters(root, run, explicit) {
     checkedText(root, ledger.path, ledger.sha256);
     const journal = replayDispatchJournal(checkedText(root, ledger.journalPath, ledger.journalSha256));
     const attempts = dispatches(journal, contract);
-    if (!attempts.length) return null;
-    const meters = collectCodexUsage({
-      root, parentThreadId, actors: attempts.map(a => a.actor), sessionsDir: resolve(defaultTranscriptDir(root, 'codex')),
-      from: replayed.events[0].recordedAt, to: checkpoint.recordedAt,
-    });
-    return attempts.map(({ actor, ...attempt }) => ({ ...attempt, ...meters.get(actor) }));
+    const from = replayed.events[0].recordedAt, to = checkpoint.recordedAt;
+    const query = { root, parentThreadId, sessionsDir: resolve(defaultTranscriptDir(root, 'codex')), from, to };
+    const meters = collectCodexUsage({ ...query, actors: attempts.map(a => a.actor) });
+    const workers = attempts.map(({ actor, ...attempt }) => ({ ...attempt, ...meters.get(actor) }));
+    return { workers, lead: collectCodexLeadUsage(query), elapsedMs: Date.parse(to) - Date.parse(from) };
   } catch {
     // Host logs can rotate independently of a verified result. Never fall back to
     // planned model tokens, change run acceptance, or print a private file path.
@@ -70,18 +69,46 @@ export function readWorkerMeters(root, run, explicit) {
   }
 }
 
-// Hashes stay inside the collision check. A thread can be unique even when
-// its response records overlap work in another run.
-export function workerObservations(meters, conflicts) {
-  const observations = [];
-  const attempts = meters.map(({ unit, attempt, status, threadHash, responseHashes, model, effort, usage, responses, duplicates }) => {
-    if (status !== 'observed') return { unit, attempt, status };
-    if (conflicts.has(threadHash) || responseHashes.some(hash => conflicts.has(hash))) return { unit, attempt, status: 'overlap' };
-    const { input, cacheRead, cacheWrite, output, reasoning } = usage;
-    observations.push({ unitId: unit, model, source: 'host-telemetry', observability: 'observed',
-      inputTokens: input, cacheReadInputTokens: cacheRead, cacheWriteInputTokens: cacheWrite,
-      outputTokens: output, reasoningTokens: reasoning });
-    return { unit, attempt, status, model, effort, usage, responses, duplicates };
-  });
-  return { observations, workers: { expected: attempts.length, measured: observations.length, attempts } };
+// A lead can own disjoint windows of one conversation. Worker threads, unlike
+// lead threads, belong to a single attempt. No response can belong to both.
+export function meterClaims({ lead, workers }) {
+  const claims = workers.flatMap(w => w.status === 'observed' ? [w.threadHash, ...w.responseHashes] : []);
+  return lead.status === 'observed' ? claims.concat(lead.responseHashes) : claims;
+}
+
+function summarize(meter, conflicts, observations) {
+  const { status, threadHash, responseHashes, model, effort, usage, responses, duplicates, elapsedMs } = meter;
+  if (status !== 'observed') return { status };
+  if (conflicts.has(threadHash) || responseHashes.some(hash => conflicts.has(hash))) return { status: 'overlap' };
+  observations.push({ unitId: meter.unit ?? null, model, source: 'host-telemetry', observability: 'observed',
+    inputTokens: usage.input, cacheReadInputTokens: usage.cacheRead, cacheWriteInputTokens: usage.cacheWrite,
+    outputTokens: usage.output, reasoningTokens: usage.reasoning });
+  return { status, model, effort, usage, responses, duplicates, elapsedMs };
+}
+
+// Codex reports reasoning as a subset of output. A missing bucket is not zero.
+function tokensIn(rows) {
+  let total = 0;
+  for (const row of rows) {
+    if (row.status !== 'observed') return 'UNKNOWN';
+    const { input, cacheRead, cacheWrite, output } = row.usage;
+    if (![input, cacheRead, cacheWrite, output].every(Number.isSafeInteger)) return 'UNKNOWN';
+    total += input + cacheRead + cacheWrite + output;
+  }
+  return Number.isSafeInteger(total) ? total : 'UNKNOWN';
+}
+
+export function hostObservations(meters, conflicts) {
+  const lead = [], workers = [];
+  const attempts = meters.workers.map(meter => ({
+    unit: meter.unit, attempt: meter.attempt, ...summarize(meter, conflicts, workers),
+  }));
+  const summary = summarize(meters.lead, conflicts, lead);
+  const bounded = attempts.every(row => Number.isSafeInteger(row.elapsedMs)) && meters.elapsedMs > 0;
+  const tokens = bounded ? tokensIn([summary, ...attempts]) : 'UNKNOWN';
+  return { lead, workers, report: {
+    lead: summary, workers: { expected: attempts.length, measured: workers.length, attempts },
+    delivery: { tokens, leadTokens: tokensIn([summary]), workerTokens: tokensIn(attempts),
+      elapsedMs: meters.elapsedMs > 0 ? meters.elapsedMs : 'UNKNOWN' },
+  } };
 }

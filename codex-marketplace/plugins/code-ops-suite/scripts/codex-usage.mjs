@@ -1,5 +1,5 @@
 // @ts-check
-// Read completed direct workers only. Keep transcript text and provider IDs local.
+// Read completed direct workers and exact parent windows. Keep transcript text and provider IDs local.
 import { createHash } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync } from 'node:fs';
@@ -15,7 +15,8 @@ const fields = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens
 /** @typedef {{sessionsDir: string, root: string, parentThreadId: string, actors: string[], from: string, to: string}} Query */
 /** @typedef {Record<string, number | null>} Counts */
 /** @typedef {{status: 'observed', threadHash: string, responseHashes: string[], model: string | null, effort: string | null,
- * usage: Counts, responses: number | null, duplicates: number} | {status: 'missing' | 'invalid' | 'ambiguous'}} Result */
+ * usage: Counts, responses: number | null, duplicates: number, elapsedMs?: number} | {status: 'missing' | 'invalid' | 'ambiguous'}} Result */
+/** @typedef {{model: string | null, effort: string | null}} Settings */
 
 /** @param {unknown} condition
  * @returns {asserts condition} */
@@ -72,6 +73,30 @@ function readHeader(fd, budget) {
   throw new Error('Oversized Codex header');
 }
 
+/** @param {number} fd @param {number} size @param {number} mtimeMs @param {number} offset */
+function readBody(fd, size, mtimeMs, offset) {
+  check(size <= 64 * MiB && offset < size);
+  const body = Buffer.allocUnsafe(size - offset);
+  check(readSync(fd, body, 0, body.length, offset) === body.length && body.at(-1) === 10 && isUtf8(body));
+  const after = fstatSync(fd);
+  check(after.size === size && after.mtimeMs === mtimeMs);
+  return body;
+}
+
+/** @param {Settings} settings @param {{model?: unknown, effort?: unknown}} p */
+function bindSettings(settings, p) {
+  if (p.model != null) {
+    check(typeof p.model === 'string' && /^[\w.-]{1,128}$/.test(p.model)
+      && (!settings.model || settings.model === p.model));
+    settings.model = p.model;
+  }
+  if (p.effort != null) {
+    check(typeof p.effort === 'string' && /^[\w-]{1,32}$/.test(p.effort)
+      && (!settings.effort || settings.effort === p.effort));
+    settings.effort = p.effort;
+  }
+}
+
 /** @param {Record<string, unknown>} raw @returns {Counts} */
 function counters(raw) {
   check(raw && typeof raw === 'object');
@@ -89,18 +114,45 @@ function counters(raw) {
   return counts;
 }
 
-/** @param {Buffer} body @param {string} id @param {(key: string) => void} claim @returns {Result} */
-function worker(body, id, claim) {
+// Compare the deltas and both cumulative records before accepting a replay.
+/** @param {{response_id: unknown, turn_id: unknown, usage: Counts, thread_token_usage?: Counts, turn_token_usage?: Counts}} p
+ * @param {Map<string, string>} seen */
+function uniqueResponse(p, seen) {
+  const key = p.response_id;
+  check(typeof key === 'string' && key.length && key.trim() === key);
+  const usage = counters(p.usage);
+  const cumulative = p.thread_token_usage == null ? null : counters(p.thread_token_usage);
+  const turnTotal = p.turn_token_usage == null ? null : counters(p.turn_token_usage);
+  const signature = JSON.stringify([p.turn_id, usage, cumulative, turnTotal]);
+  if (seen.has(key)) {
+    check(seen.get(key) === signature);
+    return null;
+  }
+  seen.set(key, signature);
+  return { key, usage, cumulative, turnTotal };
+}
+
+/** @param {Buffer} body @param {string} id @param {(key: string) => void} claim @param {number} created @param {number} end @param {string} root @returns {Result} */
+function worker(body, id, claim, created, end, root) {
+  const seen = new Map(), thread = new Map(), turnProgress = new Map();
   /** @type {Map<string, Counts>} */
   const responses = new Map();
   /** @type {Map<string, number>} */
   const highWater = new Map();
   let eventTurn = null;
-  let turn = null, model = null, effort = null, snapshot = null, duplicates = 0, complete = false;
+  let lastMeter = created;
+  const settings = { model: null, effort: null };
+  let turn = null, snapshot = null, duplicates = 0, complete = false, elapsedMs = NaN;
   for (const { text } of walkLines(body)) {
-    const { type, payload: p } = JSON.parse(text);
+    const { type, payload: p, timestamp: at } = JSON.parse(text);
     check(typeof type === 'string' && type !== 'session_meta' && p && typeof p === 'object' && !Array.isArray(p));
     check(p.thread_id == null || p.thread_id === id);
+    if (at != null && (type === 'token_usage_record' || (type === 'event_msg' && ['token_count', 'task_complete'].includes(p.type)))) {
+      const time = timestamp(at);
+      check(time >= created && time <= end);
+      if (p.type === 'task_complete') check(time >= lastMeter);
+      else lastMeter = Math.max(lastMeter, time);
+    }
     if (p.turn_id != null) {
       check(typeof p.turn_id === 'string' && p.turn_id.length && (!eventTurn || p.turn_id === eventTurn));
       eventTurn = p.turn_id;
@@ -111,29 +163,21 @@ function worker(body, id, claim) {
       continue;
     }
     if (type === 'turn_context' || type === 'token_usage_record') {
+      check(p.cwd == null || p.cwd === root);
       check(typeof p.turn_id === 'string' && p.turn_id && (!turn || turn === p.turn_id));
       turn = p.turn_id;
-      if (p.model != null) {
-        check(typeof p.model === 'string' && /^[\w.-]{1,128}$/.test(p.model) && (!model || model === p.model));
-        model = p.model;
-      }
-      if (p.effort != null) {
-        check(typeof p.effort === 'string' && /^[\w-]{1,32}$/.test(p.effort) && (!effort || effort === p.effort));
-        effort = p.effort;
-      }
+      bindSettings(settings, p);
     }
     if (type === 'token_usage_record') {
-      const key = p.response_id;
-      check(p.thread_id === id && typeof key === 'string' && key.length && key.trim() === key);
-      const counts = counters(p.usage);
-      const prior = responses.get(key);
-      if (prior) {
-        check(fields.every(k => prior[k] === counts[k]));
-        duplicates++;
-      } else {
-        claim('response:' + key);
-        responses.set(key, counts);
-      }
+      check(p.thread_id === id);
+      const response = uniqueResponse(p, seen);
+      if (!response) { duplicates++; continue; }
+      const { key, usage, cumulative, turnTotal } = response;
+      // Direct workers have one complete turn, with no preceding usage.
+      advance(thread, usage, cumulative, true);
+      advance(turnProgress, usage, turnTotal, true);
+      claim('response:' + key);
+      responses.set(key, usage);
     } else if (type === 'event_msg' && p.type === 'token_count' && p.info?.total_token_usage != null) {
       const next = counters(p.info.total_token_usage);
       for (const key of fields) {
@@ -146,12 +190,21 @@ function worker(body, id, claim) {
     } else if (type === 'event_msg' && p.type === 'task_complete') {
       check(turn && p.turn_id === turn);
       complete = true;
+      elapsedMs = timestamp(at) - created;
     }
   }
   check(complete && (responses.size || snapshot));
-  return { status: 'observed', threadHash: createHash('sha256').update(id.toLowerCase()).digest('hex'),
+  return { ...observed(id, settings, responses, snapshot, duplicates),
+    ...(Number.isSafeInteger(elapsedMs) && elapsedMs > 0 ? { elapsedMs } : {}) };
+}
+
+/** @param {string} id @param {Settings} settings @param {Map<string, Counts>} responses
+ * @param {Counts | null} snapshot @param {number} duplicates */
+function observed(id, settings, responses, snapshot, duplicates) {
+  return { status: /** @type {const} */ ('observed'),
+    threadHash: createHash('sha256').update(id.toLowerCase()).digest('hex'),
     responseHashes: Array.from(responses.keys(), key => createHash('sha256').update(key).digest('hex')),
-    model, effort, usage: reconcile(responses, snapshot), responses: responses.size || null, duplicates };
+    ...settings, usage: reconcile(responses, snapshot), responses: responses.size || null, duplicates };
 }
 
 /** @param {Map<string, Counts>} responses @param {Counts | null} snapshot */
@@ -222,12 +275,8 @@ export function collectCodexUsage({ sessionsDir, root, parentThreadId, actors, f
               owners.set(key, actor);
             }
             claim('thread:' + meta.id.toLowerCase());
-            check(size <= 64 * MiB && (budget.bytes -= size - header.offset) >= 0);
-            const body = Buffer.allocUnsafe(size - header.offset);
-            check(readSync(fd, body, 0, body.length, header.offset) === body.length && body.at(-1) === 10 && isUtf8(body));
-            const after = fstatSync(fd);
-            check(after.size === size && after.mtimeMs === mtimeMs);
-            results.set(actor, worker(body, meta.id, claim));
+            check((budget.bytes -= size - header.offset) >= 0);
+            results.set(actor, worker(readBody(fd, size, mtimeMs, header.offset), meta.id, claim, created, end, root));
           } catch { results.set(actor, { status: 'invalid' }); }
         }
       } finally { closeSync(fd); }
@@ -238,4 +287,143 @@ export function collectCodexUsage({ sessionsDir, root, parentThreadId, actors, f
     for (const actor of actors) results.set(actor, { status: 'invalid' });
   }
   return results;
+}
+
+// A resumed thread may be months older than the requested window. Search only
+// date directories, and never open an unrelated rollout to discover its ID.
+/** @param {string} base @param {string} id */
+function parentRollouts(base, id) {
+  /** @type {string[]} */
+  const paths = [];
+  if (!lstatSync(base, { throwIfNoEntry: false })?.isDirectory()) return [];
+  let entries = 0;
+  /** @param {string} dir @param {number} depth */
+  function visit(dir, depth) {
+    const handle = opendirSync(dir);
+    try {
+      for (let entry; (entry = handle.readSync());) {
+        check(++entries <= 65_536);
+        if (depth < 3) {
+          if (entry.isDirectory() && (depth === 0 ? /^\d{4}$/ : /^\d\d$/).test(entry.name))
+            visit(join(dir, entry.name), depth + 1);
+        } else if (entry.isFile() && entry.name.startsWith('rollout-') && entry.name.endsWith('-' + id + '.jsonl')) {
+          paths.push(join(dir, entry.name));
+        }
+      }
+    } finally { handle.closeSync(); }
+  }
+  visit(base, 0);
+  return paths;
+}
+
+// Cumulative counters constrain the deltas, but never contribute to the bill.
+// Only a resumed thread or turn can have history before its first observed response.
+/** @typedef {Map<string, {sum: number, exact: boolean}>} Progress */
+/** @param {Progress} progress @param {Counts} usage @param {Counts | null} total */
+function advance(progress, usage, total, fresh = false) {
+  for (const key of fields) {
+    const state = progress.get(key) ?? { sum: 0, exact: fresh };
+    const n = usage[key], reported = total?.[key];
+    if (n == null) state.exact = false;
+    else state.sum += n;
+    check(Number.isSafeInteger(state.sum));
+    if (reported != null) {
+      check(state.exact ? reported === state.sum : reported >= state.sum);
+      state.sum = reported;
+      state.exact = true;
+    }
+    progress.set(key, state);
+  }
+}
+
+/** @param {Buffer} body @param {string} id @param {number} start @param {number} end @param {string} root @param {boolean} fresh @returns {Result} */
+function leadWindow(body, id, start, end, root, fresh) {
+  /** @type {Map<string, Settings & {progress: Progress, selected: boolean, foreign: boolean}>} */
+  const turns = new Map();
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  /** @type {Map<string, Counts>} */
+  const responses = new Map();
+  const thread = new Map();
+  const starts = new Set();
+  const highWater = new Map();
+  let duplicates = 0;
+  for (const { text } of walkLines(body)) {
+    const { type, payload: p, timestamp: at } = JSON.parse(text);
+    check(typeof type === 'string' && type !== 'session_meta');
+    const time = timestamp(at);
+    if (type === 'event_msg' && time >= start && time <= end) {
+      if (p.type === 'task_started') starts.add(p.turn_id);
+      if (p.type === 'token_count' && p.info?.total_token_usage != null) {
+        const snapshot = counters(p.info.total_token_usage);
+        for (const key of fields) {
+          const value = snapshot[key];
+          if (value != null) highWater.set(key, Math.max(value, highWater.get(key) ?? 0));
+        }
+      }
+    }
+    if (type !== 'turn_context' && type !== 'token_usage_record') continue;
+    const context = type === 'turn_context';
+    if (!context) check(Number.isFinite(time));
+    if (time > end) continue;
+    const turn = p.turn_id;
+    check(typeof turn === 'string' && turn.length && turn.trim() === turn);
+    check(p.thread_id === id || (context && p.thread_id == null));
+    const state = turns.get(turn) ?? { model: null, effort: null, progress: new Map(), selected: false, foreign: false };
+    if (p.cwd != null && p.cwd !== root) state.foreign = true;
+    turns.set(turn, state);
+    bindSettings(state, p);
+    if (context) continue;
+    const response = uniqueResponse(p, seen);
+    if (!response) {
+      if (time > start) duplicates++;
+      continue;
+    }
+    const { key, usage, cumulative, turnTotal } = response;
+    advance(thread, usage, cumulative, fresh);
+    advance(state.progress, usage, turnTotal, fresh || starts.has(turn));
+    if (time > start) {
+      state.selected = true;
+      responses.set(key, usage);
+    }
+  }
+  if (!responses.size) return { status: 'missing' };
+  // Session snapshots can lag response records. An excess over a known
+  // cumulative counter signals missing usage, never extra billable input.
+  for (const [key, value] of highWater) {
+    const total = thread.get(key);
+    if (total?.exact) check(total.sum >= value);
+  }
+  const selected = [...turns.values()].filter(turn => turn.selected);
+  check(selected.every(turn => !turn.foreign));
+  const settings = { model: null, effort: null };
+  for (const turn of selected) bindSettings(settings, turn);
+  // A setting from a different turn cannot supply a missing observation.
+  if (selected.some(turn => !turn.model)) settings.model = null;
+  if (selected.some(turn => !turn.effort)) settings.effort = null;
+  return observed(id, settings, responses, null, duplicates);
+}
+
+/** @param {Omit<Query, 'actors'>} query @returns {Result} */
+export function collectCodexLeadUsage({ sessionsDir, root, parentThreadId, from, to }) {
+  try {
+    const start = timestamp(from), end = timestamp(to);
+    check(isAbsolute(sessionsDir) && isAbsolute(root) && uuid.test(parentThreadId) && start < end);
+    const paths = parentRollouts(sessionsDir, parentThreadId);
+    if (paths.length > 1) return { status: 'ambiguous' };
+    const path = paths[0];
+    if (!path) return { status: 'missing' };
+    const file = lstatSync(path);
+    check(file.isFile());
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const { size, mtimeMs, dev, ino } = fstatSync(fd);
+      check(file.dev === dev && file.ino === ino);
+      const header = readHeader(fd, { bytes: 8 * MiB });
+      check(header && header.meta.id === parentThreadId && timestamp(header.meta.timestamp) <= end);
+      if (header.meta.cwd !== root || header.offset === size) return { status: 'missing' };
+      return leadWindow(readBody(fd, size, mtimeMs, header.offset), parentThreadId, start, end, root,
+        timestamp(header.meta.timestamp) >= start);
+    } finally { closeSync(fd); }
+  } catch { return { status: 'invalid' }; }
 }

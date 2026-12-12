@@ -1,7 +1,7 @@
 ---
 type: reference
 status: current
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # Measurements
@@ -1170,3 +1170,45 @@ and billing impact remain unknown.
 An independent four-block trial ran the CLI and MCP query checks 24 times in total. Cold
 and warm Node compilation caches each lost two paired comparisons to the default. All
 outputs matched. Leave the compilation cache setting unchanged.
+
+## Delivery cost per accepted repair, 2026-12-12
+
+Use one owner for a small repair when diagnosis and implementation need the same evidence.
+Group related reads, reproduce the failure before editing, and stop a command chain on failure.
+Retain independent checks. The trial did not test broad investigations or high-risk changes.
+
+The pilot used the debug cases `db-1`, `tp-db-1` and `db-3` from the existing benchmark.
+Each task began from an identical seeded tree in each arm. Fresh Astra 6.3 agents ran at
+medium effort. The separate arm assigned diagnosis to an explorer before handing the task
+to an implementer. The direct arm gave the implementer both responsibilities. The order
+alternated by task. Both arms used the same 11-round implementation limit.
+
+| Assignment | Accepted | Uncached input | Cache reads | Output | Tokens per acceptance | Active seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Separate diagnosis and repair | 3/3 | 38,950 | 1,052,416 | 6,349 | 365,905 | 267.8 |
+| Direct repair | 3/3 | 18,768 | 841,600 | 4,291 | 288,220 | 202.2 |
+| Direct repair with batching guidance | 3/3 | 18,959 | 599,808 | 4,823 | 207,863 | 183.8 |
+
+Direct repair saved 21.2%, below the 25% target. A follow-up specified batching before a
+fresh pass over the same three tasks. It shared the original baseline and saved 43.2%.
+All nine new regression tests failed on their seeded trees and passed on the repairs.
+All nine repairs passed the original visible suite and the held-out checks. The sample
+does not isolate the effect of the guidance from run order, cache reuse or model variation.
+
+Token totals include the assigned agents from startup through their reports. Cache writes
+were zero. Active seconds sum their serial durations and independent grading. The experiment
+coordinator, inter-dispatch waits and product reviews are outside this comparison. The parent
+run accounts for its own interval separately. These results do not establish a billing reduction.
+
+To repeat, use the benchmark's `materialize`, `afterRun` and `scoreUnit` helpers with fresh
+isolated copies. Confirm the failing seed and pristine suite first. Keep grading files out of
+the task brief. After dispatch, replay each added test against the seed and the repair.
+Export the checkpointed run with `co run cost --root . --runs <folder> --json <cost.json>`.
+Run `node evals/estimate-run-cost/delivery.mjs <samples.json> <cost.json>` once per comparison.
+
+Each samples array entry records `task`, `arm` (`separate` or `direct`), ordered dispatch
+`units`, and SHA-256 values `sourceDigest`, `taskDigest` and `checksDigest` for the starting
+tree, public instructions and checks. Supply boolean `accepted` and `defectDetected`, the
+integer count `regressions` and measured `verificationMs`. The comparator checks the supplied
+pairings and meters. The independent grader owns the quality labels. Include retries and
+failed work. Keep a missing measurement unknown.

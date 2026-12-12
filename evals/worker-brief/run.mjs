@@ -111,6 +111,9 @@ function checkPreparedBrief() {
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
   check('a concise brief tells the worker to recover clipped evidence and mark unresolved claims unknown',
     /one narrower source check/.test(prompt) && /unresolved claims unknown/.test(prompt));
+  check('implementation briefs batch related reads without skipping reproduction or failures',
+    /Batch related reads/.test(prompt) && /reproduce the failure before editing/.test(prompt)
+    && /stop the chain on failure/.test(prompt));
   check('scope and checks come from the unit and the compact view retains callers', view.detail === 'concise'
     && view.scope.join(',') === 'target.mjs'
     && view.rows.find(([path]) => path === 'target.mjs')?.[2]?.importedBy?.includes('caller.mjs')

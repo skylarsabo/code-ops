@@ -1,0 +1,3 @@
+- Measure lead responses within the local checkpoint interval and report separate lead and worker totals, elapsed time and tokens per verified run. Keep incomplete results unknown and exclude overlapping responses.
+- Include measured worker duration in cost exports and document how to compare delivery cost at matched quality.
+- Ask implementers to batch related reads while preserving reproduction, failure handling and verification.
