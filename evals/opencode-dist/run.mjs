@@ -242,7 +242,7 @@ await hooks['tool.execute.after']({ tool: 'edit', sessionID: 'ses_off', callID: 
 const config = {};
 await hooks.config(config);
 const openai = {};
-for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6.3-astra']) {
+for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6.3-astra-unlisted']) {
   openai[id] = await run({ providerID: 'openai', id });
 }
 console.log(JSON.stringify({
@@ -266,10 +266,10 @@ console.log(JSON.stringify({
     const verdicts = JSON.parse(floorResult.stdout.trim().split('\n').pop());
     expect(verdicts.belowFloor === 'blocked', `model-floor plugin should block a below-floor binding, got ${verdicts.belowFloor}`);
     expect(verdicts.atFloor === 'allowed', `model-floor plugin should allow an at-floor binding, got ${verdicts.atFloor}`);
-    for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra']) {
+    for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6-astra']) {
       expect(verdicts.openai?.[model] === 'allowed', `the generated floor gate should preserve explicit strong authorization for ${model}`);
     }
-    for (const model of ['gpt-6-luna', 'gpt-6.3-astra']) {
+    for (const model of ['gpt-6-luna', 'gpt-6.3-astra-unlisted']) {
       expect(verdicts.openai?.[model] === 'blocked', `the generated floor gate should reject below-floor or invented model ${model}`);
     }
     expect(verdicts.unknown === 'blocked', `model-floor plugin should block an unclassified binding, got ${verdicts.unknown}`);

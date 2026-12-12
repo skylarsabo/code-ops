@@ -5,7 +5,7 @@
     "light": "gpt-6-luna",
     "mid": "gpt-6.2-sol",
     "strong": "gpt-6.2-sol",
-    "premium": "gpt-6.2-astra",
+    "premium": "gpt-6.3-astra",
     "frontier": "gpt-6.2-sol"
   },
   "premiumCollapse": null,

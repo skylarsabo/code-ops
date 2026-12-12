@@ -155,8 +155,11 @@ both measure a finished run. `scripts/estimate-run-cost.mjs` reads the same evid
 forward. Run it at Phase 0, before you set the levers:
 
 ```
-node scripts/estimate-run-cost.mjs --runs <vault>/80\ Runs --skill ship [--model gpt-6.2-astra] [--repo-size 40]
+node scripts/estimate-run-cost.mjs --runs "<vault>/80 Runs" --root . --skill ship [--model gpt-6.3-astra] [--repo-size 40]
 ```
+
+Pass the repository root for version 4 estimates. Include the result, dispatch ledger and acceptance ledger in the final checkpoint.
+The estimator verifies the saved evidence against the historical contract before counting the run. A result header alone cannot qualify it.
 
 It walks prior run folders, parses their `DISPATCH_LEDGER.md` files with grammar (a) from
 [artifact-grammars.md](../Techniques/artifact-grammars.md), and prints two things:

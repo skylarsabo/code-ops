@@ -724,6 +724,8 @@ function gateTier(fullId) {
       const specialists = specialistText ? JSON.parse(specialistText[1]) : {};
       const premiumText = /const PREMIUM_SPECIALIST_MODELS = (\[[\s\S]*?\n\]);/.exec(text);
       const premiumSpecialists = premiumText ? JSON.parse(premiumText[1]) : [];
+      const replayText = /const REPLAY_ONLY_MODELS = (\[[\s\S]*?\n\]);/.exec(text);
+      const replayOnly = replayText ? JSON.parse(replayText[1]) : [];
       const byId = {};
       const bySpecialist = {};
       for (const [provider, models] of Object.entries(known)) {
@@ -734,7 +736,7 @@ function gateTier(fullId) {
       }
       for (const [id, tier] of Object.entries(bySpecialist)) byId[id] ??= tier;
       const prices = /const MODEL_PRICES = (\{[\s\S]*?\n\});/.exec(text);
-      gateTable = { known, byId, premiumSpecialists, prices: prices ? JSON.parse(prices[1]) : {} };
+      gateTable = { known, byId, premiumSpecialists, replayOnly, prices: prices ? JSON.parse(prices[1]) : {} };
     } catch { /* an unavailable verified table cannot qualify a model */ }
   }
   const id = String(fullId);
@@ -1028,7 +1030,8 @@ function pickPremiumModel(strong, catalog, profile = {}) {
   const eligible = catalog
     .filter((id) => id !== strong)
     .map((id) => ({ id, tier: classifyChooserModel(id, profile), value: valueScore(profileRow(id, profile), profile) }))
-    .filter((row) => row.tier && TIER_RANK[row.tier] >= TIER_RANK.strong);
+    .filter((row) => row.tier && TIER_RANK[row.tier] >= TIER_RANK.strong
+      && !gateTable?.replayOnly.includes(bareId(row.id)));
   eligible.sort((a, b) => (a.tier === 'frontier') - (b.tier === 'frontier')
     || (b.value !== null) - (a.value !== null)
     || (b.value ?? 0) - (a.value ?? 0)

@@ -7,7 +7,7 @@ description: "Use to audit a finished run's cost discipline (dispatch counts, ar
 
 **Codex path rule:** Resolve `<plugin-root>` as the installed root of this plugin (the directory containing `CONVENTIONS.md`); use it for every bundled script or reference path.
 
-**Codex routing rule:** When you spawn an agent, set `model` and `reasoning_effort` from the brief's `Tier:` and `Effort:` lines, and pass `fork_turns: "none"`. The spawn tool honors `model` and `reasoning_effort` only then. Rung map: light `gpt-6-luna`, mid `gpt-6.2-sol`, strong `gpt-6.2-sol`, premium `gpt-6.2-astra`, frontier `gpt-6.2-sol`.
+**Codex routing rule:** When you spawn an agent, set `model` and `reasoning_effort` from the brief's `Tier:` and `Effort:` lines, and pass `fork_turns: "none"`. The spawn tool honors `model` and `reasoning_effort` only then. Rung map: light `gpt-6-luna`, mid `gpt-6.2-sol`, strong `gpt-6.2-sol`, premium `gpt-6.3-astra`, frontier `gpt-6.2-sol`.
 
 **Invoke in Codex by naming `code-ops-suite:run-cost-audit`.** First read §1, §12, and §14 of the
 `<plugin-root>/CONVENTIONS.md` bundled with this plugin, and specifically the
@@ -44,6 +44,12 @@ owns the measurement method, and
 owns the switches those arms record.
 
 ## Phase 1: the assessment against doctrine
+
+Check receipt coverage before comparing arms. Count a repeated snapshot once and call out unresolved conflicts.
+Run `co run cost --root . --runs <runs-dir> --json <output>` for the matched run set.
+Use `outcomes` to include retries and unfinished work. Report verified completions separately.
+Keep uncached input, cache operations and output separate. Reasoning can already be included in output.
+Compare workloads with the same model, effort, task and checks. Record missing observations alongside the result.
 
 - **Bounded-wave discipline (`§1`).** Compare the ledger's per-wave dispatch counts against the handful-of-agents-at-a-time rule, and flag any wave that fanned out unbounded.
 - **Artifact-size bounds (`§12`).** Run `node <plugin-root>/scripts/co.mjs scan narration <run folder>/EXECUTIVE_SUMMARY.md <other run summaries>`. A HARD hit is an over-length or narrated artifact, and an advisory is a borderline one.

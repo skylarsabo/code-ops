@@ -3,7 +3,7 @@
 // machinery whose backward-looking half is code-ops-suite:run-cost-audit.
 //
 //   node scripts/estimate-run-cost.mjs --runs <dir> [--skill <name>] [--model <id>]
-//                                      [--root <repo> --prices <snapshot.json>]
+//                                      [--root <repo> [--prices <snapshot.json>]]
 //                                      [--repo-size <mb>] [--json <path>]
 //
 // WHY: code-ops-docs/40 Engineering/Handbook/09-cost-and-scoping.md says cost is a control you hold, set at Phase 0 —
@@ -41,7 +41,7 @@ const MIN_COMPARABLE = 3;
 
 function usage(message) {
   if (message) console.error(`x ${message}`);
-  console.error('usage: estimate-run-cost.mjs --runs <dir> [--skill <name>] [--model <id>] [--root <repo> --prices <snapshot.json>] [--repo-size <mb>] [--json <path>]');
+  console.error('usage: estimate-run-cost.mjs --runs <dir> [--skill <name>] [--model <id>] [--root <repo> [--prices <snapshot.json>]] [--repo-size <mb>] [--json <path>]');
   process.exit(2);
 }
 
@@ -134,7 +134,9 @@ function readRun(ledgerPath) {
       contract = JSON.parse(contractBytes);
       contractSha256 = sha256(contractBytes);
       const result = JSON.parse(readFileSync(resultPath, 'utf8'));
-      finalized = result.status === 'PASS'
+      // Only legacy runs can establish completion with a conventional result alone.
+      // Version 4 evidence is checked against the journal and bound decisions below.
+      finalized = contract.version < 4 && result.status === 'PASS'
         && result.version === 1
         && typeof contract.runId === 'string'
         && result.runId === contract.runId
@@ -166,13 +168,14 @@ function readRun(ledgerPath) {
       if (explicitResult) {
         finalized = false;
         if (!references?.result) throw new Error('latest checkpoint dropped an explicit result reference');
-        verifyRuntimeResult(resolve(flags['--root']), contract, references);
+        // Historical cost reports validate archived evidence independently of today's checkout.
+        verifyRuntimeResult(resolve(flags['--root']), contract, references, { replay: true });
         if (checkedPath(resolve(flags['--root']), references.ledger.path) !== ledgerPath) throw new Error('bound result dispatch ledger differs');
         finalized = true;
       }
     } catch { replayed = null; runtimeInvalid = true; finalized = false; }
   }
-  return { folder, label: basename(folder), dispatches, malformed, byClass, models, contract, contractSha256, contractBacked, finalized, replayed, runtimeInvalid, coverageRecordIds };
+  return { folder, label: basename(folder), dispatches, malformed, byClass, models, contract, contractSha256, contractBacked, finalized, verified: explicitResult && finalized, replayed, runtimeInvalid, coverageRecordIds };
 }
 
 // A run is comparable to a named skill when the skill's name appears in its folder label. Run
@@ -250,6 +253,35 @@ function usageForRun(run) {
   return byModel.size ? byModel : null;
 }
 
+const TOKEN_FIELDS = ['input', 'cacheRead', 'cacheWrite', 'output', 'reasoning'];
+function tokenTotals(usage) {
+  return Object.fromEntries(TOKEN_FIELDS.map((key) => [key, !usage || usage.unknown.has(key) ? 'UNKNOWN' : usage[key]]));
+}
+function usageRows(byModel) {
+  return Object.fromEntries([...byModel].sort(([left], [right]) => left.localeCompare(right))
+    .map(([model, usage]) => [model, { observations: usage.observations, ...tokenTotals(usage) }]));
+}
+
+// Keep retry and unfinished work visible without exporting provider, task or attempt identifiers.
+// The reducer has already removed exact imports and checked the parent chain within the run.
+function attemptRows(linked) {
+  const tasks = new Map();
+  const attempts = new Map();
+  for (const observation of linked) {
+    const { taskId, attemptId, parentAttemptId, relation } = observation.linkage;
+    if (!tasks.has(taskId)) tasks.set(taskId, tasks.size + 1);
+    if (!attempts.has(attemptId)) attempts.set(attemptId, {
+      unit: observation.unitId, task: tasks.get(taskId), attempt: attempts.size + 1,
+      parent: attempts.get(parentAttemptId)?.attempt ?? null, relation, observations: [],
+    });
+    attempts.get(attemptId).observations.push(observation);
+  }
+  return [...attempts.values()].map(({ observations, ...attempt }) => ({
+    ...attempt, models: usageRows(runtimeUsage({ observations })),
+    unattributed: observations.filter((item) => item.observability !== 'observed' || !item.model).length,
+  }));
+}
+
 function stats(values) {
   const s = [...values].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
@@ -291,6 +323,11 @@ const emptyLedgers = comparable.filter((r) => r.finalized && r.dispatches === 0)
 machine.usableRuns = usable.length;
 machine.emptyLedgerRuns = emptyLedgers.length;
 machine.inProgressRuns = inProgress.length;
+if (!flags['--root'] && inProgress.some((run) => run.contract?.version === 4)) {
+  const hint = 'Pass --root <repo> to verify version 4 result checkpoints before including them in the estimate.';
+  machine.caveats.push(hint);
+  p(`  !! ${hint}`);
+}
 
 if (comparable.length && !usable.length) {
   p(`  basis: ${basis}`);
@@ -340,19 +377,38 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
     }
   }
   let runsWithUsage = 0;
-  for (const run of usable) {
-    if (run.replayed?.attribution.recordIds.some((id) => collidingRuns.has(id))) continue;
+  const outcomes = [];
+  const measured = [];
+  for (const run of comparable) {
+    const outcome = { run: outcomes.length + 1, state: run.verified ? 'verified' : 'unverified',
+      coverage: run.runtimeInvalid ? 'invalid' : 'missing', attempts: [] };
+    outcomes.push(outcome);
+    if (!run.replayed) continue;
+    if (run.replayed.attribution.recordIds.some((id) => collidingRuns.has(id))) {
+      outcome.coverage = 'overlap';
+      continue;
+    }
     try {
       for (const event of run.replayed?.events || []) if (event.observation?.linkage && event.binding.contractRevision === run.contract.revision) {
         verifyLinkedObservation(resolve(flags['--root']), run.contract, event.observation);
       }
-    } catch { machine.caveats.push(`${run.label}: linked usage evidence is invalid; usage excluded`); continue; }
+    } catch {
+      outcome.coverage = 'invalid';
+      machine.caveats.push(`${run.label}: linked usage evidence is invalid; usage excluded`);
+      continue;
+    }
+    const { linked, legacy, observations } = run.replayed.attribution;
+    outcome.attempts = attemptRows(linked);
+    outcome.unlinked = legacy.length;
+    if (observations.some((item) => item.observability === 'observed')) outcome.coverage = 'observed-subset';
+    for (const item of observations) measured.push(item);
+    if (!run.finalized || !run.dispatches) continue;
+    linkedObservations += linked.length;
+    legacyObservations += legacy.length;
+    duplicateImports += run.replayed.attribution.duplicates;
+    unattributedObservations += observations.filter((item) => item.observability === 'observed' && !item.model).length;
     const byModel = usageForRun(run);
     if (!byModel) continue;
-    linkedObservations += run.replayed?.attribution.linked.length || 0;
-    legacyObservations += run.replayed?.attribution.legacy.length || 0;
-    duplicateImports += run.replayed?.attribution.duplicates || 0;
-    unattributedObservations += run.replayed?.attribution.observations.filter((item) => item.observability === 'observed' && !item.model).length || 0;
     for (const kind of ['linked', 'legacy']) {
       for (const [model, usage] of runtimeUsage({ observations: run.replayed?.attribution[kind] || [] })) {
         if (!grouped[kind].has(model)) grouped[kind].set(model, { observations: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, unknown: new Set() });
@@ -370,16 +426,17 @@ if ((usable.length || comparable.some((run) => run.contractBacked)) && '--root' 
       for (const key of usage.unknown) total.unknown.add(key);
     }
   }
-  const modelUsage = Object.fromEntries([...aggregate].sort(([left], [right]) => left.localeCompare(right)).map(([model, usage]) => [model, {
-    observations: usage.observations,
-    ...Object.fromEntries(['input', 'cacheRead', 'cacheWrite', 'output', 'reasoning'].map((key) => [key, usage.unknown.has(key) ? 'UNKNOWN' : usage[key]])),
-  }]));
+  // Include model-less usage in the overall quantities. Never price it as an attributed call.
+  const observed = runtimeUsage({ observations: measured }, 'observability').get('observed');
+  machine.outcomes = { runs: outcomes, verifiedRuns: outcomes.filter((row) => row.state === 'verified').length,
+    observed: tokenTotals(observed), completeTaskCoverage: 'UNKNOWN' };
+  const modelUsage = usageRows(aggregate);
   machine.actualUsage = { runsWithUsage, comparableRuns: usable.length, models: modelUsage, linkedObservations, legacyObservations, duplicateImports,
-    unattributedObservations, groups: Object.fromEntries(Object.entries(grouped).map(([kind, models]) => [kind, Object.fromEntries([...models].map(([model, usage]) => [model,
-      { observations: usage.observations, ...Object.fromEntries(['input', 'cacheRead', 'cacheWrite', 'output', 'reasoning'].map((key) => [key, usage.unknown.has(key) ? 'UNKNOWN' : usage[key]])) }]))])),
+    unattributedObservations, groups: Object.fromEntries(Object.entries(grouped).map(([kind, models]) => [kind, usageRows(models)])),
     completeTaskCoverage: 'UNKNOWN', crossRunCoverageConflicts: collidingRuns.size, crossRunScope: 'loaded-run-set', evidence: 'declared-observations' };
   if (collidingRuns.size) machine.caveats.push('linked usage record coverage overlaps across loaded runs; affected usage excluded');
   p();
+  p(`  verified result checkpoints: ${machine.outcomes.verifiedRuns}/${outcomes.length} comparable run(s). Outcome totals include observed unfinished work. Full task coverage is unknown.`);
   p(`  observed token usage: ${runsWithUsage}/${usable.length} comparable run(s) carry attributable runtime receipts`);
   for (const [model, usage] of Object.entries(modelUsage)) {
     p(`    ${model}: input ${usage.input}, cache-read ${usage.cacheRead}, cache-write ${usage.cacheWrite}, output ${usage.output}, reasoning-subset ${usage.reasoning}`);

@@ -24,11 +24,14 @@
 //   node evals/dispatch-ledger/run.mjs   (exit 0 = pass)
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { tally, trimmed } from '../harness.mjs';
+import { replayDispatchJournal } from '../../scripts/ledger-grammar.mjs';
+import { verifyDispatchReport } from '../../scripts/report-evidence.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -38,9 +41,9 @@ const { fails, check } = tally(trimmed(200));
 
 // Spawn the real script directly (never a shell string); capture status via the
 // thrown error's .status on non-zero exit, per execFileSync semantics.
-const run = (args) => {
+const run = (args, cwd = undefined) => {
   try {
-    const outp = execFileSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 10000 });
+    const outp = execFileSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', timeout: 10000 });
     return { status: 0, stdout: outp, stderr: '' };
   } catch (e) {
     return { status: e.status ?? 1, stdout: e.stdout || '', stderr: e.stderr || '' };
@@ -384,7 +387,7 @@ try {
       version: 4,
       runId: 'calib-run-1',
       units: [
-        { id: 'D-001', role: 'explorer', model: 'claude-sonnet-5', brief: 'map the payment lane', artifact: 'MAP.md' },
+        { id: 'D-001', role: 'explorer', model: 'claude-sonnet-5', brief: 'map the payment lane', artifact: 'MAP.md', reportSections: ['Evidence', 'Limits'] },
         { id: 'D-002', role: 'reviewer', model: 'claude-opus-5', brief: 'review the payment diff', artifact: 'REVIEW.md' },
       ],
       ...overrides,
@@ -504,13 +507,178 @@ try {
 
   // z12. a bound ledger passes `check --strict` once every row reports.
   const strictBound = join(dir, 'STRICT_BOUND_LEDGER.md');
-  const z12a = run(['add', '--ledger', strictBound, '--role', 'explorer', '--brief', 'map the payment lane', '--artifact', 'MAP.md', '--model', 'claude-sonnet-5', '--contract', contractPath, '--unit', 'D-001', '--actor-id', 'agent-p']);
-  const z12b = run(['add', '--ledger', strictBound, '--role', 'reviewer', '--brief', 'review the payment diff', '--artifact', 'REVIEW.md', '--model', 'claude-opus-5', '--contract', contractPath, '--unit', 'D-002', '--actor-id', 'agent-q']);
+  const z12a = run(['add', '--ledger', strictBound, '--role', 'explorer', '--brief', 'map the payment lane', '--artifact', 'MAP.md', '--model', 'claude-sonnet-5', '--contract', contractPath, '--unit', 'D-001', '--actor-id', 'agent-p'], dir);
+  const z12b = run(['add', '--ledger', strictBound, '--role', 'reviewer', '--brief', 'review the payment diff', '--artifact', 'REVIEW.md', '--model', 'claude-opus-5', '--contract', contractPath, '--unit', 'D-002', '--actor-id', 'agent-q', '--root', dir]);
   check('z12. both contract adds exit 0', z12a.status === 0 && z12b.status === 0, z12a.stderr + z12b.stderr);
-  run(['update', '--ledger', strictBound, '--id', 'D-001', '--status', 'reported']);
-  run(['update', '--ledger', strictBound, '--id', 'D-002', '--status', 'reported']);
+  const boundJournal = `${strictBound}.journal.jsonl`;
+  const beforeDelivery = [readFileSync(strictBound, 'utf8'), readFileSync(boundJournal, 'utf8')];
+  const deliverMap = ['update', '--ledger', strictBound, '--id', 'D-001', '--status', 'reported'];
+  const mapReport = join(dir, 'MAP.md');
+  const reviewReport = join(dir, 'REVIEW.md');
+  const reportBody = '## Evidence\r\nObserved result.\r\n## Limits\r\nOne fixture.\r\n';
+  writeFileSync(reviewReport, reportBody);
+  const wrong = run([...deliverMap, '--report', reviewReport], dir);
+  check('z12. another unit’s valid report is refused', wrong.status === 1 && /expected report path/.test(wrong.stderr), wrong.stderr);
+  const missing = run(deliverMap, dir);
+  check('z12. omitting --report still requires the expected file', missing.status === 1 && /report file missing/.test(missing.stderr), missing.stderr);
+  writeFileSync(mapReport, '## Evidence\nObserved result.\n');
+  const incomplete = run([...deliverMap, '--report', mapReport, '--sections', 'Evidence'], dir);
+  check('z12. caller-supplied sections cannot omit the contract schema', incomplete.status === 1 && /report section missing: Limits/.test(incomplete.stderr), incomplete.stderr);
+  check('z12. rejected bound reports do not advance either durable file', beforeDelivery[0] === readFileSync(strictBound, 'utf8') && beforeDelivery[1] === readFileSync(boundJournal, 'utf8'));
+  const earlierBody = reportBody.replace('Observed', 'Earlier');
+  writeFileSync(mapReport, earlierBody);
+  const otherRoot = mkdtempSync(join(dir, 'other-'));
+  const updateMap = ['update', '--ledger', strictBound, '--id', 'D-001', '--status'];
+  const wrongCwd = run([...updateMap, 'failed'], otherRoot);
+  const wrongRoot = run([...updateMap, 'redispatched', '--actor-id', 'agent-r', '--root', otherRoot], dir);
+  check('z12. failure and redispatch cannot sample another root', [wrongCwd, wrongRoot].every(({ status, stderr }) =>
+    status === 1 && /report root/.test(stderr)) && beforeDelivery[0] === readFileSync(strictBound, 'utf8')
+    && beforeDelivery[1] === readFileSync(boundJournal, 'utf8'), wrongCwd.stderr + wrongRoot.stderr);
+  const failed = run(['update', '--ledger', strictBound, '--id', 'D-001', '--status', 'failed'], dir);
+  check('z12. failed attempt records the earlier report', failed.status === 0, failed.stderr);
+  const leftover = reportBody.replace('Observed', 'Leftover');
+  writeFileSync(mapReport, leftover);
+  const retry = run(['update', '--ledger', strictBound, '--id', 'D-001', '--status', 'redispatched', '--actor-id', 'agent-r'], dir);
+  check('z12. redispatch selects the new report actor', retry.status === 0, retry.stderr);
+  const beforeRetry = [readFileSync(strictBound, 'utf8'), readFileSync(boundJournal, 'utf8')];
+  writeFileSync(join(otherRoot, 'MAP.md'), reportBody);
+  const misplaced = run(deliverMap, otherRoot);
+  check('z12. delivery cannot switch to a different checkout', misplaced.status === 1 && /report root/.test(misplaced.stderr), misplaced.stderr);
+  for (const body of [leftover, earlierBody]) {
+    writeFileSync(mapReport, body);
+    const stale = run(deliverMap, dir);
+    check('z12. a replacement cannot claim existing or restored report bytes',
+      stale.status === 1 && /unchanged report/.test(stale.stderr), stale.stderr);
+  }
+  check('z12. refused retry leaves both files unchanged', beforeRetry[0] === readFileSync(strictBound, 'utf8')
+    && beforeRetry[1] === readFileSync(boundJournal, 'utf8'));
+  writeFileSync(mapReport, reportBody);
+  const defaultPath = run(deliverMap, dir);
+  check('z12. a valid bound report can use its expected path by default', defaultPath.status === 0, defaultPath.stderr);
+  const explicitPath = run(['update', '--ledger', strictBound, '--id', 'D-002', '--status', 'reported', '--report', reviewReport], dir);
+  check('z12. the explicit expected path is accepted', explicitPath.status === 0, explicitPath.stderr);
   const z12 = run(['check', '--ledger', strictBound, '--strict']);
   check('z12. a bound ledger passes check --strict once all rows report', z12.status === 0, z12.stdout + z12.stderr);
+  const delivered = readFileSync(boundJournal, 'utf8');
+  const withDelivery = (delivery) => delivered.trimEnd().split('\n').map((line) => {
+    const entry = JSON.parse(line);
+    if (entry.op === 'add' && entry.id === 'D-001') entry.delivery = delivery;
+    return JSON.stringify(entry);
+  }).join('\n');
+  const delivery = { receiptId: 'a'.repeat(64), promptSha256: 'b'.repeat(64), observability: 'unobserved' };
+  check('registration distinguishes an unavailable submission from an observed one',
+    replayDispatchJournal(withDelivery(delivery)).violations.length === 0);
+  for (const invalid of [{ promptSha256: '' }, { observability: 'assumed' }, { submitted: 'extra field' }]) {
+    check('registration rejects malformed delivery evidence',
+      replayDispatchJournal(withDelivery({ ...delivery, ...invalid })).violations.some((error) => /invalid delivery/.test(error)));
+  }
+  const report = replayDispatchJournal(delivered).reports.get('D-001');
+  const exactDigest = createHash('sha256').update(Buffer.from(reportBody)).digest('hex');
+  const earlierDigest = createHash('sha256').update(earlierBody).digest('hex');
+  check('z12. replay independently rejects a retry claiming earlier evidence',
+    replayDispatchJournal(delivered.replace(exactDigest, earlierDigest)).violations.some((error) => /unchanged report/.test(error)));
+  check('z12. a bound retry must preserve its prior report state',
+    replayDispatchJournal(delivered.replace(/,"priorReportSha256":"[a-f0-9]{64}"/g, '')).violations.some((error) => /prior report/.test(error)));
+  check('z12. delivery binds the exact report bytes and active attempt', report?.path === 'MAP.md'
+    && report.attempt === 2 && report.actorId === 'agent-r' && report.sha256 === exactDigest);
+  const recheck = (boundReport) => {
+    try { verifyDispatchReport(dir, 'MAP.md', boundReport, ['Evidence', 'Limits']); return ''; }
+    catch (error) { return error.message; }
+  };
+  check('z12. acceptance can verify the originally delivered report', recheck(report) === '');
+  let rootError = '';
+  try { verifyDispatchReport(otherRoot, 'MAP.md', report); } catch (error) { rootError = error.message; }
+  check('z12. acceptance rejects identical bytes in a different checkout', /report root/.test(rootError), rootError);
+  writeFileSync(mapReport, reportBody.replace('Observed result.', 'Replacement.'));
+  check('z12. acceptance rejects a same-shaped replacement at the expected path', /report digest mismatch/.test(recheck(report)));
+  writeFileSync(mapReport, reportBody);
+  const missingProof = delivered.trimEnd().split('\n').map((line) => {
+    const entry = JSON.parse(line);
+    if (entry.id === 'D-001' && entry.to === 'reported') delete entry.report;
+    return JSON.stringify(entry);
+  }).join('\n');
+  check('z12. replay rejects a new reported receipt with its proof omitted', replayDispatchJournal(missingProof).violations.some((problem) => /missing dispatch report binding/.test(problem)));
+
+  // z13. Older reported rows still replay. Only the explicit check binds their current bytes.
+  const legacyBound = join(dir, 'LEGACY_BOUND_LEDGER.md');
+  const legacyJournal = `${legacyBound}.journal.jsonl`;
+  const legacyDispatched = beforeDelivery[0].split('\n').filter((line) => !line.startsWith('| D-002')).join('\n');
+  const legacyAdd = { op: 'add', id: 'D-001', status: 'dispatched', actorId: 'legacy-actor', runId: 'calib-run-1' };
+  const legacyInFlight = join(dir, 'LEGACY_IN_FLIGHT_LEDGER.md');
+  const legacyInFlightJournal = `${legacyInFlight}.journal.jsonl`;
+  writeFileSync(legacyInFlight, legacyDispatched);
+  writeFileSync(legacyInFlightJournal, `${JSON.stringify(legacyAdd)}\n`);
+  const legacyDelivery = run(['update', '--ledger', legacyInFlight, '--id', 'D-001', '--status', 'reported', '--root', dir,
+    '--report', mapReport, '--sections', 'Evidence,Limits']);
+  check('z13. an in-flight legacy dispatch can still report using its expected path and sections', legacyDelivery.status === 0
+    && recheck(replayDispatchJournal(readFileSync(legacyInFlightJournal, 'utf8')).reports.get('D-001')) === '', legacyDelivery.stderr);
+
+  const legacyRetry = join(dir, 'LEGACY_RETRY_LEDGER.md');
+  const legacyRetryJournal = `${legacyRetry}.journal.jsonl`;
+  const retryUpdate = ['update', '--ledger', legacyRetry, '--id', 'D-001', '--status'];
+  writeFileSync(legacyRetry, legacyDispatched);
+  writeFileSync(legacyRetryJournal, `${JSON.stringify(legacyAdd)}\n`);
+  const olderFailure = run([...retryUpdate, 'failed'], dir);
+  const olderSwitch = run([...retryUpdate, 'redispatched', '--actor-id', 'replacement'], otherRoot);
+  const olderRetry = run([...retryUpdate, 'redispatched', '--actor-id', 'replacement'], dir);
+  const olderStale = run([...retryUpdate, 'reported'], dir);
+  check('z13. migration pins a legacy retry to the checkout and rejects unchanged evidence',
+    olderFailure.status === 0 && olderSwitch.status === 1 && /report root/.test(olderSwitch.stderr)
+    && olderRetry.status === 0 && olderStale.status === 1 && /unchanged report/.test(olderStale.stderr), olderStale.stderr);
+  writeFileSync(mapReport, reportBody.replace('Observed', 'Fresh'));
+  const olderFresh = run([...retryUpdate, 'reported'], dir);
+  const upgraded = replayDispatchJournal(readFileSync(legacyRetryJournal, 'utf8'));
+  check('z13. the migrated retry accepts fresh evidence and preserves the original add',
+    olderFresh.status === 0 && upgraded.violations.length === 0 && !upgraded.events[0].reportPath
+    && upgraded.reports.get('D-001')?.reportRootSha256 && recheck(upgraded.reports.get('D-001')) === '', olderFresh.stderr);
+  writeFileSync(mapReport, reportBody);
+  const unobservedRetry = [legacyAdd, { op: 'update', id: 'D-001', to: 'redispatched', actorId: 'replacement' },
+    { op: 'update', id: 'D-001', to: 'reported', report: { path: 'MAP.md', actorId: 'replacement', attempt: 2, sha256: exactDigest } }];
+  check('z13. a pre-upgrade retry without a baseline needs a fresh dispatch before reporting',
+    replayDispatchJournal(unobservedRetry.map((event) => JSON.stringify(event)).join('\n')).violations.some((problem) => /retry.*baseline/.test(problem)));
+
+  const legacyLedgerText = legacyDispatched.replace('| dispatched |', '| reported |');
+  writeFileSync(legacyBound, legacyLedgerText);
+  writeFileSync(legacyJournal, [
+    legacyAdd,
+    { op: 'update', id: 'D-001', to: 'reported' },
+  ].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  const legacyBefore = readFileSync(legacyJournal, 'utf8');
+  const legacyReplay = replayDispatchJournal(legacyBefore);
+  check('z13. legacy reported history replays without proof of checked bytes', legacyReplay.violations.length === 0
+    && legacyReplay.expected.get('D-001') === 'reported' && /bind-report/.test(recheck(legacyReplay.reports.get('D-001'))));
+  const bindLegacy = ['bind-report', '--ledger', legacyBound, '--id', 'D-001', '--contract', contractPath, '--root', dir];
+  const wrongLegacy = run([...bindLegacy, '--report', reviewReport]);
+  check('z13. legacy verification rejects another unit’s report and preserves history', wrongLegacy.status === 1
+    && /expected report path/.test(wrongLegacy.stderr) && readFileSync(legacyJournal, 'utf8') === legacyBefore, wrongLegacy.stderr);
+  const recovered = run(bindLegacy);
+  const backfilled = replayDispatchJournal(readFileSync(legacyJournal, 'utf8'));
+  check('z13. legacy verification appends a receipt without rewriting dispatch history', recovered.status === 0
+    && backfilled.events.at(-1)?.op === 'bind-report' && readFileSync(legacyJournal, 'utf8').startsWith(legacyBefore)
+    && readFileSync(legacyBound, 'utf8') === legacyLedgerText && recheck(backfilled.reports.get('D-001')) === '', recovered.stderr);
+
+  // A completed historical retry cannot prove whether the replacement supplied different bytes.
+  const historicalRetry = [legacyAdd, { op: 'update', id: 'D-001', to: 'failed' }, unobservedRetry[1]];
+  const retryHistory = historicalRetry.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
+  const reportedHistory = retryHistory + JSON.stringify({ op: 'update', id: 'D-001', to: 'reported' }) + '\n';
+  writeFileSync(legacyJournal, reportedHistory);
+  const refused = run(bindLegacy);
+  const historical = replayDispatchJournal(readFileSync(legacyJournal, 'utf8'));
+  check('z13. backfill refuses an unsampled historical retry without changing either file',
+    refused.status === 1 && /retry.*baseline/.test(refused.stderr) && readFileSync(legacyJournal, 'utf8') === reportedHistory
+    && readFileSync(legacyBound, 'utf8') === legacyLedgerText && !historical.violations.length && !historical.reports.has('D-001'), refused.stderr);
+
+  writeFileSync(legacyRetry, legacyDispatched.replace('| dispatched |', '| redispatched |'));
+  writeFileSync(legacyRetryJournal, retryHistory);
+  const resampled = run([...retryUpdate, 'redispatched', '--actor-id', 'third'], dir);
+  const noChange = run([...retryUpdate, 'reported'], dir);
+  writeFileSync(mapReport, reportBody.replace('Observed', 'Third'));
+  const renewed = run([...retryUpdate, 'reported'], dir);
+  const renewedReport = replayDispatchJournal(readFileSync(legacyRetryJournal, 'utf8')).reports.get('D-001');
+  check('z13. a fresh activation restores an unsampled in-flight retry with new bytes',
+    resampled.status === 0 && noChange.status === 1 && /unchanged report/.test(noChange.stderr)
+    && renewed.status === 0 && renewedReport?.attempt === 3 && renewedReport.actorId === 'third'
+    && recheck(renewedReport) === '', resampled.stderr + renewed.stderr);
 
   // ---- n1-sk9. `skip` declares a planned unit that will never run: it writes one marker line,
   // never touches the journal, and every dispatch path then refuses that id.

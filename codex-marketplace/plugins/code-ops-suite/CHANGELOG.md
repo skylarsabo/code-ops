@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.95.0
+## 2.96.0
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
 - State that one final review unit covering every work unit meets the run-contract review rule, and that a refutation panel is for critical, high, or fix-driving findings. The validator already accepted this shape; only the prose said one review per unit.
 - The dispatch guard advises, without denying, when an `implementer` execution brief has no `Anchors:` block, and names the `co brief --anchors` command. `Anchors: none (<reason>)` silences it.
@@ -117,6 +117,9 @@ Transcript recall: `co recall` and the `transcript_recall` MCP tool find and ope
 - `cost-split` prints cost per merged PR from local git history (`--repo`, default `--cwd`) and adds `perPr` to `--json`. `--all` skips the section with one line.
 - The `cost-split` context table and `--json` add turns over 250K and compaction counts per group.
 - The context ceiling now reads as a backstop for a missed host compaction. The Claude contract says auto-compaction normally holds context under the 250,000-token window. The non-Grok ceiling denial says compaction has not run and that an operator `/compact` reopens dispatch. The handoff card's gate sentence adds "or the host compacts".
+- Bind version 4 acceptance to the checked snapshot, criterion and verified reports. Preserve evidence across scheduling changes and recheck changed inputs.
+- Prepare scoped worker briefs, register actual dispatches, and page large index status responses. Count repeated usage snapshots once and expose work from unfinished attempts.
+- Use Astra 6.3 for premium OpenAI work and support it as an explicit frontier signer. Keep Sol 6.2 as the default lead and preserve historical model records.
 - Plugin version conflicts in `plugin.json` and the marketplace file now resolve through the derived merge driver.
 - `context-index-lib.mjs` exports `receiptSha256`, the receipt digest that `judgment-evals.mjs`, `local-review-gate.mjs` and `runtime-lib.mjs` each defined. `runtime-lib.mjs` re-exports it for its callers. The digest bytes are unchanged.
 - The rendered agent files for the second host no longer open with a doubled blank line, because the renderer trims the leading blank line of each agent body.

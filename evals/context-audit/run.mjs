@@ -448,6 +448,45 @@ const rcAll = run([cli, 'receipts', '--ledger', ledger, '--all', '--json']);
 expect(rcAll.status === 0 && JSON.parse(rcAll.stdout || '{}').sessions === 2, 'receipts --all reads every row');
 const rcRoot = run([cli, 'receipts', '--ledger', ledger, '--cwd', root, '--json']);
 expect(rcRoot.status === 0 && JSON.parse(rcRoot.stdout || '{}').sessions === 1, 'receipts --cwd filters to one directory even with other rows present');
+
+const snapshotLedger = join(tmp, 'snapshots.jsonl');
+const snapshot = { v: 1, ts: '2026-09-01T11:00:00Z', host: 'codex', cwd: root, sessionId: 'same',
+  arms: { digest: true }, durationMs: 1_000, tokens: { main: { input: 5, output: 1 } } };
+const repeat = { ...snapshot, ts: '2026-09-01T13:00:00Z', tokens: { main: { output: 1, input: 5 } } };
+const conflict = { ...snapshot, tokens: { main: { input: 10, output: 2 } } };
+const unidentified = { ...snapshot, sessionId: null };
+const snapshotRows = [snapshot, repeat, conflict, { ...snapshot, host: 'claude' },
+  { ...snapshot, cwd: tmp }, unidentified, { ...unidentified, ts: repeat.ts }, { ...snapshot, cwd: '' }];
+const rawSnapshots = jsonl(snapshotRows) + '\n';
+writeFileSync(snapshotLedger, rawSnapshots);
+const receiptsAt = (path, ...args) => run([cli, 'receipts', '--ledger', path, '--all', '--json', ...args]);
+const snapshotTotals = JSON.parse(receiptsAt(snapshotLedger).stdout || '{}');
+const snapshotArms = JSON.parse(receiptsAt(snapshotLedger, '--by-arm').stdout || '{}');
+const coverage = { rawRows: 8, countedRows: 7, duplicateSnapshots: 1, conflictingSessions: 1, conflictingRows: 2, unidentifiedRows: 3 };
+expect(snapshotTotals.sessions === 7 && snapshotTotals.usage?.total === 48
+  && JSON.stringify(snapshotTotals.coverage) === JSON.stringify(coverage), `receipt totals retain conflicts, hosts, projects and unidentified rows: ${JSON.stringify(snapshotTotals)}`);
+expect(snapshotArms.byArm?.[0]?.sessions === 7 && snapshotArms.byArm[0].perSession.tokens === 48 / 7
+  && JSON.stringify(snapshotArms.coverage) === JSON.stringify(coverage), `by-arm uses the same retained rows and reports coverage: ${JSON.stringify(snapshotArms)}`);
+expect(readFileSync(snapshotLedger, 'utf8') === rawSnapshots, 'receipt reports leave raw snapshots unchanged');
+const snapshotPurge = JSON.parse(receiptsAt(snapshotLedger, '--purge-before', '2026-09-01T12:00:00Z').stdout || '{}');
+expect(snapshotPurge.removed === 6 && snapshotPurge.kept === 2 && readFileSync(snapshotLedger, 'utf8') === jsonl([repeat, snapshotRows[6]]) + '\n',
+  'purge operates on each stored row, including the newer duplicates');
+
+const receiptHome = join(tmp, 'receipt-home');
+const codexHome = join(tmp, 'receipt-codex-home');
+const byHostLedger = (home) => join(home, 'code-ops', 'session-receipts.jsonl');
+const receiptFiles = [byHostLedger(join(receiptHome, '.codex')), byHostLedger(join(receiptHome, '.claude')), byHostLedger(codexHome)];
+for (const [i, file] of receiptFiles.entries()) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ ...snapshot, durationMs: i + 1 }) + '\n');
+}
+const receiptEnv = { ...process.env, HOME: receiptHome, USERPROFILE: receiptHome, CODE_OPS_RECEIPTS: '', CODEX_HOME: '' };
+const hostReceipts = (script, env, ...args) => JSON.parse(run([script, 'receipts', '--all', '--json', ...args], { env }).stdout || '{}');
+expect(hostReceipts(cli, receiptEnv, '--host', 'codex').durationMs === 1, 'root receipts --host codex reads the Codex writer default');
+expect(hostReceipts(cli, receiptEnv).durationMs === 2, 'root receipts defaults to the Claude writer directory');
+expect(hostReceipts(cli, { ...receiptEnv, CODEX_HOME: codexHome }, '--host', 'codex').durationMs === 1, 'receipts follow the Codex writer home even when transcripts use CODEX_HOME');
+expect(hostReceipts(cli, { ...receiptEnv, CODE_OPS_RECEIPTS: receiptFiles[1] }, '--host', 'codex').durationMs === 2, 'the receipt environment override selects a ledger');
+expect(hostReceipts(cli, { ...receiptEnv, CODE_OPS_RECEIPTS: receiptFiles[1] }, '--host', 'codex', '--ledger', receiptFiles[2]).durationMs === 3, 'an explicit ledger outranks the receipt environment override');
 // Off switch: no row, no file, exit 0.
 // The guard must return before any write: with the value `off`, a missing guard would
 // treat `off` as a relative ledger path and create a file named `off` in the cwd.

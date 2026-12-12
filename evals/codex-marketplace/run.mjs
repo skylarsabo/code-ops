@@ -24,6 +24,11 @@ const read = (path) => readFileSync(path, 'utf8');
 // these cases must not depend on the branch of the checkout that runs the eval.
 const run = (file, input = '') => spawnSync(process.execPath, [file], { input, encoding: 'utf8', cwd: tmpdir() });
 const { fails, expect } = tally();
+const siblingRoute = spawnSync(process.execPath, [join(pluginsDir, 'code-ops-suite', 'scripts', 'co.mjs'), 'route',
+  '--agent', 'rigor:verifier', '--kind', 'review', '--ambiguity', 'high', '--reversible', 'yes',
+  '--scope', 'src/auth/identity.mjs', '--json'], { encoding: 'utf8', cwd: tmpdir() });
+expect(siblingRoute.status === 0 && JSON.parse(siblingRoute.stdout).bindings.some((row) => row.host === 'codex'
+  && row.model === 'gpt-6.3-astra'), 'the packaged dispatcher must resolve sibling floors and the premium Codex pin');
 
 // Claude-only SKILL.md frontmatter keys that must never reach the Codex output.
 const CLAUDE_ONLY_KEYS = ['disallowed-tools', 'allowed-tools', 'context', 'agent', 'effort', 'paths', 'when_to_use', 'model', 'hooks', 'disable-model-invocation'];
@@ -92,6 +97,12 @@ for (const plugin of pluginNames) {
       expect(JSON.stringify(floors.roles) === JSON.stringify(sourceFloors), `${plugin}: agent floor contract diverged from canonical agents`);
     }
     for (const agent of sourceFloors) {
+      const route = spawnSync(process.execPath, [join(pluginsDir, plugin, 'scripts', 'co.mjs'), 'route',
+        '--agent', `${plugin}:${agent.name}`, '--kind', 'breadth', '--ambiguity', 'medium',
+        '--reversible', 'yes', '--scope', 'src/example.mjs', '--json'], { encoding: 'utf8', cwd: tmpdir() });
+      const rank = ['light', 'mid', 'strong', 'premium', 'frontier'];
+      expect(route.status === 0 && rank.indexOf(JSON.parse(route.stdout).rung) >= rank.indexOf(agent.minimumTier),
+        `${plugin}/${agent.name}: packaged route must resolve the generated floor (${route.stderr.trim()})`);
       const rendered = read(join(pluginsDir, plugin, 'agents', `${agent.name}.md`));
       expect(!/^model:/m.test(rendered) && !/^tools:/m.test(rendered), `${plugin}/${agent.name}: Claude-only agent controls leaked`);
       expect(rendered.includes('agents/model-floors.json') && rendered.includes(`\`${agent.minimumTier}\``), `${plugin}/${agent.name}: role brief does not direct the lead to its floor contract`);

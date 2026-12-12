@@ -1,0 +1,3 @@
+- Bind version 4 acceptance to the checked snapshot, criterion and verified reports. Preserve evidence across scheduling changes and recheck changed inputs.
+- Prepare scoped worker briefs, register actual dispatches, and page large index status responses. Count repeated usage snapshots once and expose work from unfinished attempts.
+- Use Astra 6.3 for premium OpenAI work and support it as an explicit frontier signer. Keep Sol 6.2 as the default lead and preserve historical model records.

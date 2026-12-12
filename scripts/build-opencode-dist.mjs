@@ -400,6 +400,8 @@ function modelFloorPlugin(agents, routingCard) {
   }));
   const premiumSpecialistModels = Object.values(PROVIDER_SPECIALISTS).flat()
     .filter((specialist) => specialist.premium).map((specialist) => specialist.model);
+  const replayOnlyModels = Object.values(PROVIDER_SPECIALISTS).flat()
+    .filter((specialist) => specialist.replayOnly).map((specialist) => specialist.model);
   for (const [model, tiers] of Object.entries(ACCEPTED_MODELS)) {
     const highest = [...tiers].sort((a, b) => rank[a] - rank[b]).at(-1);
     consider('accepted', model, highest);
@@ -421,6 +423,7 @@ const KNOWN_MODELS = ${JSON.stringify(knownModels, null, 2)};
 const TIER_BY_ID = ${JSON.stringify(tierById, null, 2)};
 const SPECIALIST_MODELS = ${JSON.stringify(specialistModels, null, 2)};
 const PREMIUM_SPECIALIST_MODELS = ${JSON.stringify(premiumSpecialistModels, null, 2)};
+const REPLAY_ONLY_MODELS = ${JSON.stringify(replayOnlyModels, null, 2)};
 // Read by the lifecycle chooser and the cost report, never by this gate.
 const MODEL_PRICES = ${JSON.stringify(PROVIDER_PRICES, null, 2)};
 const ROUTING_CARD = ${JSON.stringify(routingCard)};

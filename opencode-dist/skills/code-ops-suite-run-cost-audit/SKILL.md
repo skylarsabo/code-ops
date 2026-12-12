@@ -45,6 +45,12 @@ owns the switches those arms record.
 
 ## Phase 1: the assessment against doctrine
 
+Check receipt coverage before comparing arms. Count a repeated snapshot once and call out unresolved conflicts.
+Run `co run cost --root . --runs <runs-dir> --json <output>` for the matched run set.
+Use `outcomes` to include retries and unfinished work. Report verified completions separately.
+Keep uncached input, cache operations and output separate. Reasoning can already be included in output.
+Compare workloads with the same model, effort, task and checks. Record missing observations alongside the result.
+
 - **Bounded-wave discipline (`§1`).** Compare the ledger's per-wave dispatch counts against the handful-of-agents-at-a-time rule, and flag any wave that fanned out unbounded.
 - **Artifact-size bounds (`§12`).** Run `node <plugin-root>/scripts/co.mjs scan narration <run folder>/EXECUTIVE_SUMMARY.md <other run summaries>`. A HARD hit is an over-length or narrated artifact, and an advisory is a borderline one.
 - **Tier and effort mix.** Compare each dispatch's model tier and reasoning effort, taken from the ledger's brief text or the operative transcripts where recorded, against the routing table in `<plugin-root>/reference/subagent-trade-offs.md`. Flag mechanical work routed above the tier its floor requires, and any judgment-bearing dispatch routed below the strong tier. Under-tiered judgment work is a cost finding, not a saving, so price the redispatches and the discarded reports it caused.

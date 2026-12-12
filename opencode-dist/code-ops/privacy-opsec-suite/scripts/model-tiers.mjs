@@ -23,6 +23,11 @@ export const TIER_ORDER = ['light', 'mid', 'strong', 'frontier'];
 
 export const TIER_RANK = Object.fromEntries(TIER_ORDER.map((tier, index) => [tier, index]));
 
+// The launch ledger also runs in the compact snapshot hook. Share dispatch vocabulary
+// without pulling the routing CLI or its agent-file readers into that hook.
+export const DISPATCH_RUNGS = ['light', 'mid', 'strong', 'premium', 'frontier'];
+export const UNIT_SIZES = ['S', 'M', 'L'];
+
 // Agent frontmatter vocabulary (Anthropic aliases) resolved to canonical rungs. This is
 // the only alias set `model:` may carry in plugins/*/agents/*.md.
 export const CLAUDE_ALIAS_TIER = {
@@ -99,12 +104,12 @@ export const PROVIDER_TIERS = {
       light: 'gpt-6-luna',
       mid: 'gpt-6.2-sol',
       strong: 'gpt-6.2-sol',
-      premium: 'gpt-6.2-astra',
+      premium: 'gpt-6.3-astra',
       frontier: 'gpt-6.2-sol',
     },
     premiumCollapse: null,
     notes:
-      '`gpt-6.2-sol` serves `mid`, `strong`, and the default `frontier` binding. Choose `gpt-6.2-astra` for a premium dispatch or one bounded frontier decision. The Codex host catalog listed both models on 2026-11-18. Record the selected tier and effort with each dispatch.',
+      '`gpt-6.2-sol` serves `mid`, `strong`, and the default `frontier` binding. Choose `gpt-6.3-astra` for a premium dispatch or one bounded frontier decision. The Codex host catalog listed both models on 2026-12-11. Record the selected tier and effort with each dispatch.',
   },
   google: {
     id: 'google',
@@ -195,12 +200,23 @@ export const PROVIDER_SPECIALISTS = {
   openai: [
     {
       name: 'astra',
-      model: 'gpt-6.2-astra',
+      model: 'gpt-6.3-astra',
       tier: 'frontier',
       premium: true,
       uses: ['difficult architecture', 'independent refutation', 'mathematics', 'cross-domain synthesis'],
-      verifiedAt: '2026-11-18',
+      verifiedAt: '2026-12-11',
       notes: 'Select one bounded peer explicitly when architecture, refutation, mathematics, or synthesis justifies it. Record the rationale, stopping criterion, and lead-owned blocking criterion. Ordinary judgment stays on Sol at the strong tier, and final acceptance stays with the session lead.',
+    },
+    {
+      name: 'astra-6-2',
+      model: 'gpt-6.2-astra',
+      tier: 'frontier',
+      historical: true,
+      premium: true,
+      replayOnly: true,
+      uses: ['historical contracts and dispatch records'],
+      verifiedAt: '2026-11-18',
+      notes: 'Preserve the rank and strong authorization of historical records. Exclude this model from new automatic choices.',
     },
     {
       name: 'astra-historical',
@@ -210,7 +226,7 @@ export const PROVIDER_SPECIALISTS = {
       premium: true,
       uses: ['difficult architecture', 'independent refutation', 'cross-domain synthesis'],
       verifiedAt: '2026-09-22',
-      notes: 'Retained for historical stamps, explicit frontier dispatches, and premium fallback when the host does not offer Astra 6.2. Ordinary automatic selection excludes it.',
+      notes: 'Retained for historical stamps, explicit frontier dispatches, and premium fallback when the host does not offer Astra 6.3. Ordinary automatic selection excludes it.',
     },
   ],
   xai: [
@@ -449,6 +465,13 @@ export function modelRankOf(modelId) {
   const rungs = RUNGS_BY_MODEL_ID.get(modelId.trim());
   if (!rungs?.size) return undefined;
   return Math.max(...[...rungs].map((tier) => TIER_RANK[tier]));
+}
+
+// Preflight and recorded decisions must apply the same floor to the actual signer.
+export function canSignAcceptance(modelId) {
+  const rank = modelRankOf(modelId);
+  const floor = TIER_RANK.strong;
+  return typeof floor === 'number' && typeof rank === 'number' && Number.isInteger(rank) && rank >= floor;
 }
 
 // The rank an agent frontmatter alias resolves to, or undefined when the alias is unknown.

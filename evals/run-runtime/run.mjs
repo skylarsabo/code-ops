@@ -181,6 +181,14 @@ try {
   writeFileSync(contractPath, `${JSON.stringify(sharedValidatorRole, null, 2)}\n`);
   r = run(CONTRACT, ['check', '--contract', contractPath, '--root', root], root);
   check('version 4 permits a validator to share a declared role with validated work', r.status === 0, r.out);
+  const sharedReport = structuredClone(orchestrated);
+  for (const artifact of ['run/REPORT.md', 'run/report.md']) {
+    sharedReport.units[2].artifact = artifact;
+    writeFileSync(contractPath, JSON.stringify(sharedReport));
+    r = run(CONTRACT, ['check', '--contract', contractPath, '--root', root], root);
+    check(`a later validator cannot reuse the operative report at ${artifact}`,
+      r.status === 1 && /share a report/.test(r.out), r.out);
+  }
   const validatorHeavy = structuredClone(orchestrated);
   validatorHeavy.units[1].kind = 'review';
   validatorHeavy.units[1].effort = 'high';
@@ -227,7 +235,9 @@ try {
   addV4('D-001', 'gatherer', 'map runtime state', 'run/REPORT.md', 'agent-gatherer');
   addV4('D-002', 'tracer', 'trace runtime boundaries', 'run/TRACE.md', 'agent-tracer');
   reportV4('D-001'); reportV4('D-002');
+  writeFileSync(join(runDir, 'REVIEW.md'), '# Review\n');
   addV4('D-003', 'reviewer', 'review runtime evidence', 'run/REVIEW.md', 'agent-reviewer'); reportV4('D-003');
+  rmSync(join(runDir, 'REVIEW.md'));
   r = run(CONTRACT, ['finalize', '--contract', contractPath, '--acceptance', v4Acceptance, '--dispatch-ledger', v4Ledger, '--result', v4Result, '--root', root], root);
   check('version 4 finalization still rejects a missing operative artifact', r.status === 1 && /D-003/.test(r.out) && !existsSync(v4Result), r.out);
   writeFileSync(join(runDir, 'REVIEW.md'), '# Review\n');
@@ -263,8 +273,127 @@ try {
   addV4('D-002', 'tracer', 'trace runtime boundaries', 'run/TRACE.md', 'agent-tracer');
   reportV4('D-001'); reportV4('D-002');
   addV4('D-003', 'reviewer', 'review runtime evidence', 'run/REVIEW.md', 'agent-reviewer'); reportV4('D-003');
-  r = run(CONTRACT, ['finalize', '--contract', contractPath, '--acceptance', v4Acceptance, '--dispatch-ledger', v4Ledger, '--result', v4Result, '--root', root], root);
+  const finalizeV4 = (result = v4Result) => run(CONTRACT, ['finalize', '--contract', contractPath, '--acceptance', v4Acceptance, '--dispatch-ledger', v4Ledger, '--result', result, '--root', root], root);
+  r = finalizeV4();
+  check('version 4 finalization rejects a legacy PASS without checked evidence', r.status === 1 && /blocking criteria not PASS.*Q-001/.test(r.out) && !existsSync(v4Result), r.out);
+  const recordV4 = (id, verdict, actor, proof) => run(CONTRACT, ['record', '--contract', contractPath, '--acceptance', v4Acceptance, '--dispatch-ledger', v4Ledger, '--criterion', id, '--verdict', verdict, '--actor', actor, '--proof', proof, '--root', root], root);
+  r = recordV4('Q-001', 'PASS', 'tool', 'v4 fixture was checked again');
+  check('fresh acceptance appends after a legacy decision', r.status === 0 && /attempt 2/.test(r.out), r.out);
+  r = finalizeV4();
   check('version 4 finalization requires recorded overlapping work intervals and artifacts', r.status === 0 && existsSync(v4Result), r.out);
+
+  const evidenceContract = structuredClone(orchestrated);
+  evidenceContract.runtime.receipts = 'run/EVIDENCE_RECEIPTS.jsonl';
+  evidenceContract.quality.criteria.push({ ...evidenceContract.quality.criteria[0], id: 'Q-002', description: 'Independent review passes.', oracle: 'review', proof: 'independent report', owner: 'reviewer' });
+  for (const unit of evidenceContract.units.slice(1)) unit.qualityCriteria = ['Q-002'];
+  const writeEvidenceContract = () => writeFileSync(contractPath, `${JSON.stringify(evidenceContract, null, 2)}\n`);
+  const evidenceRuntime = (command, flags = []) => run(RUNTIME, [command, '--root', root, '--contract', contractPath, ...flags], root);
+  const evidenceRefs = ['--ledger', v4Ledger, '--acceptance', v4Acceptance];
+  const unresolvedEvidence = () => JSON.parse(evidenceRuntime('status', ['--json']).stdout).acceptance.unresolved.items;
+  const onlyQ002 = (verdict) => JSON.stringify(unresolvedEvidence()) === JSON.stringify([{ criterionId: 'Q-002', verdict }]);
+  const nextEvidenceResult = join(runDir, 'NEXT_EVIDENCE_RESULT.json');
+  writeEvidenceContract();
+  r = recordV4('Q-001', 'PASS', 'tool', 'source check');
+  check('criterion remapping accepts fresh checked evidence', r.status === 0 && /attempt 3/.test(r.out), r.out);
+  r = recordV4('Q-002', 'PASS', 'reviewer@gpt-5.6-terra', 'review checked report');
+  check('independent reviewer binds its checked report', r.status === 0 && /attempt 1/.test(r.out), r.out);
+  r = evidenceRuntime('init');
+  check('evidence fixture runtime initializes', r.status === 0, r.out);
+  r = evidenceRuntime('checkpoint', evidenceRefs);
+  check('runtime status resolves both current criteria', r.status === 0 && unresolvedEvidence().length === 0, r.out);
+
+  evidenceContract.revision++;
+  evidenceContract.units[2].wave++;
+  writeEvidenceContract();
+  r = evidenceRuntime('replan', evidenceRefs);
+  check('administrative replan preserves both matching decisions', r.status === 0 && unresolvedEvidence().length === 0, r.out);
+
+  // D-002 is already a dependency of D-003. The evidence set stays the same when
+  // D-002 ceases to directly validate Q-002, but its responsibility has changed.
+  evidenceContract.units[1].qualityCriteria = ['Q-001'];
+  writeEvidenceContract();
+  check('a direct requirement becoming only a dependency invalidates the earlier proof',
+    unresolvedEvidence().some((item) => item.criterionId === 'Q-002' && item.verdict === 'MISSING'));
+  evidenceContract.units[1].qualityCriteria = ['Q-002'];
+  writeEvidenceContract();
+
+  evidenceContract.revision++;
+  Object.assign(evidenceContract.quality.criteria[1], { description: 'Manual inspection passes.', oracle: 'artifact', proof: 'inspection', owner: 'lead' });
+  const boundHistory = readFileSync(v4Acceptance, 'utf8');
+  writeEvidenceContract();
+  r = evidenceRuntime('replan', evidenceRefs);
+  check('criterion replan reopens only the changed definition and preserves its former owner', r.status === 0 && onlyQ002('MISSING'), r.out);
+  r = finalizeV4(nextEvidenceResult);
+  check('finalization rejects the obsolete criterion PASS after replan', r.status === 1 && /blocking criteria not PASS: Q-002/.test(r.out) && !existsSync(nextEvidenceResult), r.out);
+  const leadReview = (verdict, proof) => recordV4('Q-002', verdict, 'lead@gpt-5.6-sol', proof);
+  r = leadReview('PASS', 'fresh inspection');
+  check('new owner appends a decision while preserving earlier evidence', r.status === 0 && /attempt 2/.test(r.out) && readFileSync(v4Acceptance, 'utf8').startsWith(boundHistory), r.out);
+  r = leadReview('FAIL', 'new inspection found a failure');
+  check('latest eligible FAIL supersedes PASS in status', r.status === 0 && /attempt 3/.test(r.out) && onlyQ002('FAIL'), r.out);
+  r = finalizeV4(nextEvidenceResult);
+  check('latest eligible FAIL blocks finalization', r.status === 1 && /blocking criteria not PASS: Q-002/.test(r.out), r.out);
+  r = leadReview('PASS', 'fresh inspection after resolving the failure');
+  check('a later eligible attempt can resolve the failure', r.status === 0 && /attempt 4/.test(r.out), r.out);
+  r = finalizeV4(nextEvidenceResult);
+  check('new evidence finalizes the replanned criteria', r.status === 0, r.out);
+  const resultRefs = [...evidenceRefs, '--result', nextEvidenceResult];
+  r = evidenceRuntime('checkpoint', resultRefs);
+  check('runtime accepts the result with the same checked decisions', r.status === 0, r.out);
+
+  const reviewPath = join(runDir, 'REVIEW.md');
+  const savedReview = readFileSync(reviewPath);
+  rmSync(reviewPath);
+  try {
+    linkSync(join(runDir, 'REPORT.md'), reviewPath);
+    r = run(CONTRACT, ['check', '--contract', contractPath, '--root', root], root);
+    check('a hard link cannot turn a work report into independent review evidence',
+      r.status === 1 && /share a report/.test(r.out), r.out);
+  } finally {
+    rmSync(reviewPath, { force: true });
+    writeFileSync(reviewPath, savedReview);
+  }
+
+  const tracePath = join(runDir, 'TRACE.md');
+  const trace = readFileSync(tracePath);
+  writeFileSync(tracePath, '# Edited report\n');
+  check('report byte drift reopens only its dependent criterion', onlyQ002('MISSING'));
+  r = evidenceRuntime('verify');
+  check('runtime refuses to verify a result with changed report bytes', r.status === 1 && /D-002.*digest mismatch/.test(r.out), r.out);
+  writeFileSync(tracePath, trace);
+  r = evidenceRuntime('verify');
+  check('runtime verifies the result when the exact report is present', r.status === 0, r.out);
+  r = leadReview('PASS', 'separate later inspection');
+  check('proof can be recorded again against identical checked inputs', r.status === 0 && /attempt 5/.test(r.out), r.out);
+  r = evidenceRuntime('checkpoint', resultRefs);
+  check('an old result cannot be rebound to a new PASS attempt', r.status === 1 && /bound result acceptance criteria mismatch/.test(r.out), r.out);
+
+  evidenceContract.quality.criteria[1].blocking = false;
+  writeEvidenceContract();
+  const optionalResult = join(runDir, 'OPTIONAL_EVIDENCE_RESULT.json');
+  writeFileSync(tracePath, '# Edited optional report\n');
+  r = finalizeV4(optionalResult);
+  check('finalization still checks a report for optional criteria', r.status === 1 && /D-002.*digest mismatch/.test(r.out) && !existsSync(optionalResult), r.out);
+  writeFileSync(tracePath, trace);
+  r = finalizeV4(optionalResult);
+  check('optional criterion may remain unresolved with an intact report', r.status === 0, r.out);
+  evidenceContract.quality.criteria[1].blocking = true;
+  writeEvidenceContract();
+
+  const sourcePath = join(root, 'source.txt');
+  const originalSource = readFileSync(sourcePath);
+  writeFileSync(sourcePath, 'source dependency changed\n');
+  check('status does not claim PASS against an unchecked source change', unresolvedEvidence().length === 2);
+  const changedSnapshotPath = join(runDir, 'EVIDENCE_SNAPSHOT.json');
+  r = run(SNAPSHOT, ['prepare', '--root', root, '--out', changedSnapshotPath, '--cache', join(runDir, 'cache'), '--untracked', 'exclude'], root);
+  check('changed source snapshot prepares', r.status === 0, r.out);
+  evidenceContract.revision++;
+  evidenceContract.context.snapshot = 'EVIDENCE_SNAPSHOT.json';
+  evidenceContract.context.snapshotId = JSON.parse(readFileSync(changedSnapshotPath, 'utf8')).snapshotId;
+  writeEvidenceContract();
+  r = evidenceRuntime('replan', evidenceRefs);
+  check('source replan reopens both criteria with unknown transitive coverage', r.status === 0 && unresolvedEvidence().length === 2, r.out);
+  writeFileSync(sourcePath, originalSource);
+
   orchestrated.units[1].tier = 'frontier';
   orchestrated.units[1].model = 'gpt-5.6-sol';
   writeFileSync(contractPath, `${JSON.stringify(orchestrated, null, 2)}\n`);
@@ -735,6 +864,7 @@ try {
 
   const addL055 = (unitId, role, brief, artifact, actor) => run(LEDGER, ['add', '--ledger', l055Ledger, '--role', role, '--brief', brief, '--artifact', artifact, '--model', 'gpt-5.6-terra', '--actor-id', actor, '--contract', contractPath, '--unit', unitId], root);
   const reportL055 = (id) => run(LEDGER, ['update', '--ledger', l055Ledger, '--id', id, '--status', 'reported'], root);
+  for (const unit of l055.units) writeFileSync(join(root, unit.artifact), '# Fixture evidence\n');
   addL055('D-001', 'gatherer', 'map runtime state', 'run/L055_REPORT.md', 'agent-l055-gatherer');
   addL055('D-002', 'tracer', 'trace runtime boundaries', 'run/L055_TRACE.md', 'agent-l055-tracer');
   // Active operatives retain the ledger's dispatched status until they report.
@@ -827,15 +957,23 @@ try {
   const checkpointL055 = () => run(RUNTIME, ['checkpoint', '--root', root, '--contract', contractPath, '--ledger', 'run/L055_DISPATCH_LEDGER.md'], root);
 
   const l055SavedJournal = readJournal();
-  writeJournal(l055SavedJournal.map((event) => (event.op === 'add' && event.id === 'D-001')
-    ? { op: event.op, id: event.id, status: event.status, ...(event.runId ? { runId: event.runId } : {}) } : event));
+  writeJournal(l055SavedJournal.map((event) => {
+    if (event.id !== 'D-001') return event;
+    // Use a structurally valid legacy journal to reach reconciliation's actor check.
+    const { actorId: _actor, reportPath: _path, reportRootSha256: _root, reportSections: _sections, report: _report, ...legacy } = event;
+    return legacy;
+  }));
   r = checkpointL055();
   check('in-flight rejects an activation lacking actorId without appending', r.status === 1 && /lacks actorId/.test(r.out)
     && readFileSync(l055Receipts, 'utf8') === l055GoodChain, r.out);
   writeJournal(l055SavedJournal);
 
   const d001ActorId = l055SavedJournal.find((event) => event.op === 'add' && event.id === 'D-001').actorId;
-  writeJournal(l055SavedJournal.map((event) => (event.op === 'add' && event.id === 'D-002') ? { ...event, actorId: d001ActorId } : event));
+  writeJournal(l055SavedJournal.map((event) => {
+    if (event.id !== 'D-002') return event;
+    if (!event.report) return { ...event, actorId: d001ActorId };
+    return { ...event, actorId: d001ActorId, report: { ...event.report, actorId: d001ActorId } };
+  }));
   r = checkpointL055();
   check('in-flight rejects an actor reused across units without appending', r.status === 1 && /reused across/.test(r.out)
     && readFileSync(l055Receipts, 'utf8') === l055GoodChain, r.out);

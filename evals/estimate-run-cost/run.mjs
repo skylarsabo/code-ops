@@ -228,6 +228,19 @@ try {
     rj?.priorRuns === 5 && rj?.comparableRuns === 5 && rj?.usableRuns === 3
     && rj?.inProgressRuns === 2, JSON.stringify(rj));
 
+  // A PASS header cannot stand in for evidence when the criterion or its report changed.
+  const unbound = seedRun(lifecycle, '2026-08-10 ship unbound', [
+    'D-001 | reviewer@gpt-6.2-sol | check delivery | REVIEW.md | reported',
+  ]);
+  const identity = { runId: 'unbound', revision: 1, head: 'a'.repeat(40) };
+  writeFileSync(join(unbound, 'RUN_CONTRACT.json'), JSON.stringify({ version: 4, ...identity }));
+  writeFileSync(join(unbound, 'RUN_CONTRACT_RESULT.json'), JSON.stringify({ version: 1, ...identity, status: 'PASS' }));
+  const unboundRun = run(['--runs', lifecycle, '--skill', 'ship', '--root', work, '--json', lifecycleJson]);
+  const unboundSummary = JSON.parse(readFileSync(lifecycleJson, 'utf8'));
+  check('r. a version 4 header without a verified result checkpoint stays out of the baseline',
+    unboundRun.status === 0 && unboundSummary.usableRuns === 3 && unboundSummary.inProgressRuns === 3,
+    unboundRun.stdout);
+
   // ---- attributed runtime usage and operator-supplied prices -----------------
   const priced = join(work, 'priced'); mkdirSync(priced, { recursive: true });
   const pricedRun = seedRun(priced, '2026-08-20 ship astra', [
@@ -315,6 +328,39 @@ try {
   check('linked reimports are unique in cost and remain distinct from legacy usage', customReadback.machine.actualCost?.attributedObservedSubtotal === 71
     && customReadback.machine.actualUsage?.duplicateImports === 1 && customReadback.machine.actualUsage?.linkedObservations === 1
     && customReadback.machine.actualUsage?.legacyObservations === 0, JSON.stringify(customReadback.machine.actualUsage));
+  const originalAttempt = boundRun.events[1].observation;
+  for (const index of [1, 2]) boundRun.events[index].observation = { ...originalAttempt, model: null };
+  boundRun.save();
+  const noModel = estimateCustom().machine;
+  check('a completed run without model labels counts its usage once without pricing it',
+    noModel.actualUsage?.unattributedObservations === 1 && noModel.actualUsage.duplicateImports === 1
+    && noModel.actualUsage.linkedObservations === 1 && noModel.actualUsage.runsWithUsage === 0
+    && noModel.outcomes?.observed.input === 1_000_000 && Object.keys(noModel.actualUsage.models).length === 0,
+    JSON.stringify(noModel.actualUsage));
+  for (const index of [1, 2]) boundRun.events[index].observation = originalAttempt;
+  const retry = { ...originalAttempt, model: 'gpt-6.2-sol', inputTokens: 100,
+    linkage: { ...originalAttempt.linkage, attemptId: 'second-attempt', parentAttemptId: 'attempt-one',
+      relation: 'retry', recordIds: ['d'.repeat(64)] } };
+  boundRun.events.splice(3, 0, { ...boundRun.events[1], observation: retry });
+  boundRun.save();
+  const withRetry = estimateCustom().machine.outcomes;
+  const attempts = withRetry?.runs?.[0]?.attempts;
+  check('attempt accounting joins the verified outcome, preserves retry cost and suppresses duplicate observations',
+    withRetry?.verifiedRuns === 1 && attempts?.length === 2 && attempts[0].unit === 'D-001'
+    && attempts[0].task === attempts[1].task && attempts[1].relation === 'retry' && attempts[1].parent === 1
+    && attempts[1].models['gpt-6.2-sol'].input === 100 && withRetry.observed.input === 1_000_100
+    && !JSON.stringify(withRetry).includes('second-attempt'), JSON.stringify(withRetry));
+  const terminal = boundRun.events.pop();
+  rmSync(join(boundRun.folder, 'RUN_CONTRACT_RESULT.json'));
+  boundRun.save();
+  const unfinished = estimateCustom().machine;
+  check('open work retains observed costs but cannot count as a completed task',
+    unfinished.usableRuns === 0 && unfinished.outcomes?.verifiedRuns === 0
+    && unfinished.outcomes.observed.input === 1_000_100 && unfinished.outcomes.runs[0].state === 'unverified',
+    JSON.stringify(unfinished.outcomes));
+  boundRun.events.splice(3, 1, terminal);
+  writeFileSync(join(boundRun.folder, 'RUN_CONTRACT_RESULT.json'), readFileSync(boundRun.resultPath));
+  boundRun.save();
   const savedResult = readFileSync(boundRun.resultPath); const savedAcceptance = readFileSync(boundRun.acceptancePath);
   writeFileSync(boundRun.resultPath, Buffer.concat([savedResult, Buffer.from('\n')]));
   check('explicit result digest drift refuses the conventional result fallback', estimateCustom().machine.usableRuns === 0);

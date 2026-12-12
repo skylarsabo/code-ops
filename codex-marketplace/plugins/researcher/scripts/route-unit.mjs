@@ -18,10 +18,10 @@
 // Exit: 0 = routed; 2 = usage error.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseOrDie } from './cli-lib.mjs';
-import { CLAUDE_ALIAS_TIER, PROVIDER_TIERS, TIER_ORDER } from './model-tiers.mjs';
+import { CLAUDE_ALIAS_TIER, DISPATCH_RUNGS as RUNGS, PROVIDER_TIERS, TIER_ORDER, UNIT_SIZES } from './model-tiers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -49,7 +49,7 @@ export const CONTRACT_KINDS = [...new Set(Object.values(CONTRACT_KIND_OF))];
 // yet (MEASUREMENTS.md, registry rows P12-M1b and P12-M1d), so the data cannot justify a
 // different number per size. A measured median replaces a `null` in SIZE_MEDIAN_ROUNDS and the
 // default for that size in one edit; until then budgetAdvisory stays silent.
-export const UNIT_SIZES = ['S', 'M', 'L'];
+export { UNIT_SIZES };
 export const DEFAULT_ROUND_BUDGET = 40;
 export const SIZE_ROUND_BUDGET = Object.fromEntries(UNIT_SIZES.map((size) => [size, DEFAULT_ROUND_BUDGET]));
 export const SIZE_MEDIAN_ROUNDS = Object.fromEntries(UNIT_SIZES.map((size) => [size, null]));
@@ -85,7 +85,7 @@ export const AMBIGUITIES = ['low', 'medium', 'high'];
 export const SURFACES = ['none', 'security', 'egress', 'migration', 'public-contract', 'gate-script'];
 // Dispatch rungs, weakest first. `premium` sits between strong and frontier for routing, but it
 // ranks strong for floors (see FLOOR_RANK), so it clears only strong floors.
-export const RUNGS = ['light', 'mid', 'strong', 'premium', 'frontier'];
+export { RUNGS };
 export const RUNG_RANK = Object.fromEntries(RUNGS.map((rung, index) => [rung, index]));
 export const FLOOR_RANK = { light: 0, mid: 1, strong: 2, premium: 2, frontier: 3 };
 export const EFFORTS = ['low', 'medium', 'high'];
@@ -283,16 +283,35 @@ const premiumNote = (collapse) => (collapse === 'frontier' ? '; premium differs 
 const bindingLine = ({ host, detail, collapse }, rung) =>
   `${host}: ${detail}${collapse ? ` [COLLAPSE: ${rung} shares its model with ${collapse}${rung === 'premium' ? premiumNote(collapse) : ''}]` : ''}`;
 
-// The frontmatter `model:` of a bundled agent, as the rung the agent declares. The root checkout
-// holds every plugin under plugins/; a vendored copy holds only its own plugin's agents.
-function agentFloor(spec) {
-  const [plugin, agent] = String(spec).split(':');
-  if (!plugin || !agent) throw new TypeError('--agent needs <plugin>:<agent>');
-  const candidates = [join(HERE, '..', 'plugins', plugin, 'agents', `${agent}.md`)];
-  const manifest = join(HERE, '..', '.claude-plugin', 'plugin.json');
-  if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name === plugin) candidates.push(join(HERE, '..', 'agents', `${agent}.md`));
-  const file = candidates.find((candidate) => existsSync(candidate));
-  if (!file) throw new TypeError(`no agent file for ${spec}`);
+// Codex strips the model frontmatter. Its generated sidecar preserves both the
+// original alias and the floor, which must agree before a dispatch can use it.
+async function agentFloor(spec) {
+  const match = /^([a-z-]+):([a-z0-9][a-z0-9._-]*)$/i.exec(spec);
+  if (!match) throw new TypeError('--agent needs <plugin>:<agent>');
+  const [, plugin, agent] = match;
+  const root = dirname(HERE);
+  const manifest = ['.claude-plugin', '.codex-plugin'].map((base) => join(root, base, 'plugin.json')).find((path) => existsSync(path));
+  const ownPlugin = manifest ? JSON.parse(readFileSync(manifest, 'utf8')).name : basename(root);
+  const dir = ownPlugin === plugin ? join(root, 'agents') : join(root, 'plugins', plugin, 'agents');
+  let file = join(dir, `${agent}.md`);
+  const resolver = join(root, 'hooks', 'agent-file.mjs');
+  if (!existsSync(file) && ownPlugin !== plugin && existsSync(resolver)) {
+    // Worker preparation can target another installed suite. Use the brief guard's
+    // resolver so its versioned cache lookup and the routing floor stay aligned.
+    const { agentFile } = await import(pathToFileURL(resolver).href);
+    file = agentFile(spec);
+  }
+  if (!file || !existsSync(file)) throw new TypeError(`no agent file for ${spec}`);
+  const sidecar = join(dirname(file), 'model-floors.json');
+  if (existsSync(sidecar)) {
+    const floors = JSON.parse(readFileSync(sidecar, 'utf8'));
+    const roles = floors.version === 1 && Array.isArray(floors.roles) ? floors.roles.filter((role) => role.name === agent) : [];
+    const role = roles[0];
+    if (roles.length !== 1 || !TIER_ORDER.includes(role.minimumTier) || CLAUDE_ALIAS_TIER[role.sourceModel] !== role.minimumTier) {
+      throw new TypeError(`${spec} has no unique verified model floor`);
+    }
+    return role.minimumTier;
+  }
   const model = readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1].match(/^model:[ \t]*(\S+)/m)?.[1];
   const tier = CLAUDE_ALIAS_TIER[model];
   if (!tier) throw new TypeError(`${spec} declares no known model tier`);
@@ -303,7 +322,7 @@ const USAGE = 'usage: co route --kind <k> --ambiguity <l|m|h> --reversible <yes|
 
 const SHORT_AMBIGUITY = { l: 'low', m: 'medium', h: 'high' };
 
-function cli(argv) {
+async function cli(argv) {
   const { flags } = parseOrDie(argv, {
     kind: { value: true, required: true },
     ambiguity: { value: true, required: true },
@@ -324,7 +343,7 @@ function cli(argv) {
       reversible: flags.reversible,
       surface: surfaceOfScope(flags.scope),
       attempt,
-      floor: flags.agent ? agentFloor(flags.agent) : null,
+      floor: flags.agent ? await agentFloor(flags.agent) : null,
       peerException: flags['peer-exception'] === true,
       synthesis: flags.synthesis === true,
     };
@@ -351,4 +370,4 @@ function cli(argv) {
 }
 
 const isMain = () => process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url;
-if (isMain()) process.exitCode = cli(process.argv.slice(2));
+if (isMain()) process.exitCode = await cli(process.argv.slice(2));

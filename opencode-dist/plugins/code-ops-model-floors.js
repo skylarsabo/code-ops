@@ -43,6 +43,7 @@ const KNOWN_MODELS = {
   "openai": {
     "gpt-6-luna": "light",
     "gpt-6.2-sol": "frontier",
+    "gpt-6.3-astra": "frontier",
     "gpt-6.2-astra": "frontier",
     "gpt-6-astra": "frontier"
   },
@@ -126,6 +127,7 @@ const TIER_BY_ID = {
   "muse-spark-1.3-contributor-free": "strong",
   "gemini-3.8-flash": "mid",
   "gpt-6-sol": "frontier",
+  "gpt-6.3-astra": "frontier",
   "gpt-6.2-astra": "frontier",
   "gpt-6-astra": "frontier",
   "grok-build-0.1": "light",
@@ -147,6 +149,7 @@ const TIER_BY_ID = {
 };
 const SPECIALIST_MODELS = {
   "openai": [
+    "gpt-6.3-astra",
     "gpt-6.2-astra",
     "gpt-6-astra"
   ],
@@ -161,8 +164,12 @@ const SPECIALIST_MODELS = {
   ]
 };
 const PREMIUM_SPECIALIST_MODELS = [
+  "gpt-6.3-astra",
   "gpt-6.2-astra",
   "gpt-6-astra"
+];
+const REPLAY_ONLY_MODELS = [
+  "gpt-6.2-astra"
 ];
 // Read by the lifecycle chooser and the cost report, never by this gate.
 const MODEL_PRICES = {

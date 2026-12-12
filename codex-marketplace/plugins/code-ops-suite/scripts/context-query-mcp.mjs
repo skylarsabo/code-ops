@@ -26,17 +26,21 @@ const COMMANDS = ['find', 'callers', 'callees', 'blast', 'explore', 'status'];
 const RECALL_COMMANDS = ['status', 'outline', 'search', 'zoom'];
 const SERVER = { name: 'code-ops-query', version: '1.0.0' };
 const TIMEOUT_MS = 120000;
+const DEFAULT_STATUS_PAGE_SIZE = 20;
 
 const TOOLS = [
   {
     name: 'context_query',
-    description: 'Ask the symbol index a structural question and get file:line anchors, one-line signatures, and edge lists — never a verbatim dump. find: definitions of a symbol. callers/callees: resolved call edges. blast: importers of a path and its definitions with caller counts. explore: definitions and lines matching terms, within a byte budget. status: index age and the files changed since it was built.',
+    description: 'Ask the symbol index a structural question and get file:line anchors, one-line signatures, and edge lists — never a verbatim dump. find: definitions of a symbol. callers/callees: resolved call edges. blast: importers of a path and its definitions with caller counts. explore: definitions and lines matching terms, within a byte budget. status: index age and a page of files changed since it was built, with exact total and omitted counts. Pass pagination.nextCursor to continue.',
     inputSchema: {
       type: 'object',
       properties: {
         command: { type: 'string', enum: COMMANDS, description: 'the query to run' },
         target: { type: 'string', description: 'a symbol name or `path:name` pin for find, callers, and callees; a repository path for blast; search terms for explore; omitted for status' },
         budget: { type: 'integer', minimum: 200, description: 'explore only: byte budget for the answer (default 4000)' },
+        pageSize: { type: 'integer', minimum: 1, maximum: 100, description: `status only: maximum stale files on this page (default ${DEFAULT_STATUS_PAGE_SIZE}). A cursor carries its original size.` },
+        cursor: { type: 'string', description: 'status only: pagination.nextCursor from the previous page. Start without a cursor if the snapshot changed.' },
+        full: { type: 'boolean', description: 'status only: return all stale files. Omit pageSize and cursor.' },
         fuzzy: { type: 'boolean', description: 'find only: match a substring of the symbol name' },
         root: { type: 'string', description: 'repository root (default: cwd)' },
       },
@@ -100,7 +104,20 @@ function callTool(name, args) {
     if (!COMMANDS.includes(args.command)) throw new BadArgs(`command must be one of ${COMMANDS.join(', ')}`);
     const needsTarget = args.command !== 'status';
     if (needsTarget && (typeof args.target !== 'string' || !args.target.trim())) throw new BadArgs(`${args.command} needs a non-empty target`);
+    if (needsTarget && [args.pageSize, args.cursor, args.full].some((value) => value !== undefined)) {
+      throw new BadArgs('pageSize, cursor, and full apply to status only');
+    }
     const flags = [];
+    if (!needsTarget) {
+      const { pageSize, cursor, full } = args;
+      if (full !== undefined && typeof full !== 'boolean') throw new BadArgs('full must be a boolean');
+      if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.trim())) throw new BadArgs('cursor must be a non-empty string');
+      if (pageSize !== undefined && !Number.isSafeInteger(pageSize)) throw new BadArgs('pageSize must be an integer');
+      if (full) flags.push('--full');
+      if (cursor !== undefined) flags.push('--cursor', cursor);
+      if (pageSize !== undefined) flags.push('--page-size', String(pageSize));
+      else if (!full && cursor === undefined) flags.push('--page-size', String(DEFAULT_STATUS_PAGE_SIZE));
+    }
     if (args.fuzzy === true) flags.push('--fuzzy');
     if (args.budget !== undefined) {
       if (!Number.isInteger(args.budget) || args.budget < 200) throw new BadArgs('budget must be an integer of at least 200');

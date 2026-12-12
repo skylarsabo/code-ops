@@ -130,6 +130,22 @@ try {
   expect(!/stale/.test(quiet.stdout), '--no-stale-check suppresses the banner');
   const status = qj('status');
   expect(status.j?.stale.length === 1 && status.j.stale[0].file === 'src/text.js', `status names the changed file, got ${status.r.stdout}`);
+  const newPath = 'src/added.js';
+  writeFileSync(join(work, newPath), 'export const newlyTracked = 42;\n');
+  git('add', newPath);
+  const full = qj('status');
+  const expectedStale = [{ file: newPath, why: 'new' }, { file: 'src/text.js', why: 'changed' }];
+  expect(JSON.stringify(full.j?.stale) === JSON.stringify(expectedStale) && !full.j?.pagination,
+    `unflagged CLI JSON returns each stale file once and in full, got ${full.r.stdout}`);
+  const firstPage = qj('status', '--page-size', '1');
+  const cursor = firstPage.j?.pagination?.nextCursor;
+  const secondPage = qj('status', '--cursor', cursor ?? 'missing');
+  expect(firstPage.j?.pagination?.total === 2 && firstPage.j?.pagination?.omitted === 1
+    && secondPage.j?.pagination?.nextCursor === null
+    && JSON.stringify([...(firstPage.j?.stale ?? []), ...(secondPage.j?.stale ?? [])]) === JSON.stringify(expectedStale),
+  `CLI paging covers the full status exactly, got ${firstPage.r.stdout}${secondPage.r.stdout}`);
+  git('rm', '-q', '--cached', newPath);
+  rmSync(join(work, newPath));
   const one = qj('refresh', 'src/text.js');
   expect(one.j?.parsed === 1, `refresh <path> re-parses only that file, got ${one.r.stdout}`);
   const fresh = q('find', 'extra');

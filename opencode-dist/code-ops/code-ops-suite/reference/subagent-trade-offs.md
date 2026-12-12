@@ -65,7 +65,7 @@ The rungs above are provider-agnostic, so a host running a non-Anthropic model s
 | --- | --- | --- | --- | --- | --- |
 | Anthropic (Claude) | `haiku` (`claude-haiku-5-5`) | `claude-sonnet-5-5` | `claude-opus-5-5` | `fable` (`claude-fable-5-2`) | `fable` (`claude-fable-5-2`) |
 | xAI (Grok) | `grok-4.7` | `grok-4.7` | `grok-4.7` | `grok-4.7` | `grok-4.7` |
-| OpenAI (GPT) | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.2-sol` | `gpt-6.2-astra` | `gpt-6.2-sol` |
+| OpenAI (GPT) | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.2-sol` | `gpt-6.3-astra` | `gpt-6.2-sol` |
 | Google (Gemini) | `gemini-3.1-flash-lite` | `gemini-3.6-flash` | `gemini-3.1-pro-preview` | `gemini-3.1-pro-preview` | `gemini-3.1-pro-preview` |
 | Z.AI (GLM) | `glm-5` | `glm-5.1` | `glm-5.2` | `glm-5.2` | `glm-5.2` |
 | Moonshot AI (Kimi) | `kimi-k2.6` | `kimi-k2.7-code` | `kimi-k3` | `kimi-k3` | `kimi-k3` |
@@ -76,10 +76,12 @@ The rungs above are provider-agnostic, so a host running a non-Anthropic model s
 The `premium` column is a dispatch binding, never a rung. For floors it ranks `strong`, so it clears only strong floors. OpenAI binds it to Astra, and GitHub Copilot binds it to `claude-opus-5.5`. Providers without a distinct premium model repeat `strong`. Anthropic repeats `frontier`, so the model id cannot tell a premium dispatch from a frontier peer. The brief `Tier:` line does. A `Tier: premium` dispatch does not count toward the one-frontier-peer cap, and a dispatch on the frontier model with any other `Tier:` line, or none, counts as a frontier peer.
 
 Use Sol 6.2 for implementation, ordinary review, and the default OpenAI lead.
-Choose Astra 6.2 for a premium dispatch when the task needs deeper judgment.
+Choose Astra 6.3 for a premium dispatch when the task needs deeper judgment.
+An operator-selected Astra 6.3 lead can sign acceptance and serve the frontier tier.
 As an explicit frontier peer, Astra can handle one bounded architecture, refutation, mathematics, or synthesis decision.
 The lead owns acceptance. Record the selected tier and effort because Sol serves several tiers.
-Existing contracts and dispatch records retain their original placements for `gpt-6.1-sol` and `gpt-6-astra`.
+Existing records retain their placements for `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`.
+The automatic chooser excludes Astra 6.2 from new assignments.
 
 The Anthropic `mid` rung binds to `claude-sonnet-5-5` (the `sonnet` alias, a dateless pinned snapshot), $2/$10 per million tokens, cache reads $0.20, cache writes $2.50 (5-minute) or $4 (1-hour), batch $1/$5, 1M context. The pricing table gives the $0.20 cache read; the page prose gives a different figure. The `strong` rung binds to `claude-opus-5-5`, $4/$20 per million tokens with cache reads $0.20, cache writes $5 (5-minute) or $8 (1-hour), and batch $2/$10, so strong costs twice mid. The five strong-floor agents pin that id in their frontmatter. Opus 5.5 has a 1M context, 128K output, and a default effort of `medium`. The `premium` dispatch binding and the `frontier` lead both bind to `claude-fable-5-2` (selected with `model: "fable"`), $8/$40 per million tokens with cache reads $0.20, cache writes $10 (5-minute) or $16 (1-hour), and batch $4/$20, so premium costs twice strong. It has a 1M context and 128K output, and no bundled agent declares it. Fable 5.2 always thinks adaptively and accepts effort `low` to `max`. The API default is `high` and the host default is `medium`, so a dispatch states effort explicitly. Fable 5.1 (`claude-fable-5-1`, $10/$50) stays served and stays an accepted historical id. The Anthropic `light` rung binds `claude-haiku-5-5` (a dateless pinned snapshot, released 2026-10-07), $0.10/$0.50 per million tokens up to a 100,000-token prompt and $0.50/$2.50 above it, cache reads $0.01 ($0.05 above), cache writes $0.125 (5-minute) or $0.20 (1-hour) ($0.625 and $1 above), 1M context, 128K output. Its tokenizer yields about 30 percent more tokens than Haiku 4.5, so the real saving is smaller than the list drop. The `haiku` alias resolves to it on the Anthropic API only: Bedrock, Google Cloud, and Foundry still serve Haiku 4.5 (`claude-haiku-4-5-20251001`), which Anthropic retires no sooner than 2026-10-15. models.dev did not list `claude-haiku-5-5` on 2026-10-07, so `REGISTRY_VERIFIED_AT` was not bumped. The `fable` alias binds to `claude-fable-5-2`. Fable 5.2 uses adaptive thinking,
 so the runtime controls effort and the instruction files do not imitate a reasoning trace.
@@ -201,6 +203,9 @@ The third is **code-ops `mech`** (model: `sonnet`, tools `Read, Edit, Write, Bas
 
 ## Run contract mechanics
 
+Check the signer's eligibility before creating an expensive snapshot with `co run preflight --lead-model <id>`.
+Use the actual host model. An unavailable model remains unavailable even when its registry rank passes.
+
 A version 4 `RUN_CONTRACT.json` records the session model in its `lead` block. The validator checks that block for shape only. A lead below strong, or a model the registry cannot place at its declared tier, prints a warning. The unit floors still fail closed.
 
 Start the contract with `run-contract.mjs init --run <ignored run dir> --lead-model <id>`. It captures the snapshot, host capabilities, head, lead tier, and runtime block. The lead then fills the objective, non-goals, quality criteria, and units, and `check` fails until they do.
@@ -208,6 +213,36 @@ Start the contract with `run-contract.mjs init --run <ignored run dir> --lead-mo
 The contract also declares observed host capabilities, runtime policy, receipt path, and a bounded stable prefix. Earlier contract versions remain replayable legacy formats and must not start a new substantive run. A unit may declare positive input, output, and reasoning token caps. Initialize `HOST_CAPABILITIES.json` from observed host facts. Do not infer capabilities from a model name. Invoke `run-runtime.mjs init` before fan-out. Compile a verified unit view with `context-bundle.mjs view`, then build and verify the dispatched payload with `worker-brief.mjs`.
 
 At every phase boundary, reconcile `DISPATCH_LEDGER.md`, record partial acceptance, checkpoint the referenced artifacts, then replan or resume only through the receipt chain. Read `run-runtime.mjs status` instead of replaying prior prose. Increment `revision` when learning, context, or runtime binding changes. Never rewrite the plan merely to match an unplanned dispatch.
+
+### Prepare and register a dispatch
+
+The following PowerShell example uses the first unit of a checked contract.
+Set `$run` to the run folder and `$bundle` to the verified canonical bundle path.
+Supply the ambiguity and reversibility of the actual task. Choose caps that fit the unit.
+
+```powershell
+$contract = Join-Path $run 'RUN_CONTRACT.json'
+$promptFile = Join-Path $run 'D-001.md'
+$receipt = Join-Path $run 'D-001.receipt.json'
+node scripts/co.mjs run prepare --root . --contract $contract --unit D-001 --bundle $bundle --view "$run/D-001.view.json" --out $promptFile --receipt $receipt --max-view-bytes 64000 --max-bytes 16000 --report-cap 350 --ambiguity medium --reversible yes
+```
+
+Stop on a preparation error. Pass `--availability <file>` when the host exposes model and effort information.
+An availability file can contain `{"models":{"gpt-6.2-sol":["medium","high"],"gpt-6.3-astra":["high"]},"excludedModels":[]}`.
+Record explicit exclusions even when availability is unknown. A missing observation cannot establish delivery.
+
+Dispatch the exact prompt through the host. Use the actor returned by the host for `$actorId`.
+Set `$model` and `$effort` to the actual dispatch selection. Supply `--submitted <file>` only for independently captured prompt bytes.
+
+```powershell
+$ledger = Join-Path $run 'DISPATCH_LEDGER.md'
+node scripts/co.mjs run register --ledger $ledger --contract $contract --unit D-001 --actor-id $actorId --model $model --effort $effort --out $promptFile --receipt $receipt
+node scripts/co.mjs run ledger update --ledger $ledger --id D-001 --status reported
+```
+
+Wait for the worker's report before running the last command. The ledger reads the assigned path directly.
+The journal stores the receipt and prompt digests and whether the submitted bytes were observed.
+Keep trusted reports accessible for finalization. A retry should carry the failed assertion and changed inputs.
 
 ## A typical fan-out
 

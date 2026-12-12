@@ -1,15 +1,168 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256 } from '../../scripts/context-index-lib.mjs';
 import { tally, withDetail } from '../harness.mjs';
 
 const script = resolve(dirname(fileURLToPath(import.meta.url)), '../../scripts/worker-brief.mjs');
 const scratch = mkdtempSync(join(tmpdir(), 'co-worker-brief-'));
 const { fails: failures, check } = tally(withDetail);
-const run = (args) => { try { return { status: 0, out: execFileSync(process.execPath, [script, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (error) { return { status: error.status ?? 1, out: `${error.stdout || ''}${error.stderr || ''}` }; } };
+const run = (args, tool = script) => { try { return { status: 0, out: execFileSync(process.execPath, [tool, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (error) { return { status: error.status ?? 1, out: `${error.stdout || ''}${error.stderr || ''}` }; } };
+
+function checkPreparedBrief() {
+  const root = join(scratch, 'repo');
+  const runDir = join(root, 'runs', 'prep-eval');
+  mkdirSync(runDir, { recursive: true });
+  const write = (path, value) => writeFileSync(join(root, path), value);
+  const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value));
+  write('.gitignore', '/runs/\n');
+  write('AGENTS.md', '# Fixture rules\n');
+  write('target.mjs', 'export const scoped = 1;\n');
+  write('caller.mjs', "import { scoped } from './target.mjs';\nexport const neighbor = scoped;\n");
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Eval', '-c', 'user.email=eval@example.test', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Fixture');
+  const call = (name, args) => execFileSync(process.execPath, [join(dirname(script), name), ...args], { encoding: 'utf8', stdio: 'pipe' });
+  const contract = join(runDir, 'RUN_CONTRACT.json');
+  const model = 'gpt-6.2-sol';
+  call('run-contract.mjs', ['init', '--root', root, '--run', runDir, '--lead-model', model, '--host', 'codex']);
+  const initial = JSON.parse(readFileSync(contract, 'utf8'));
+  const criterion = (id, owner) => ({ id, owner, dimension: 'correctness', description: `Check ${id}.`, oracle: 'review', proof: `Report evidence for ${id}.`, blocking: true });
+  const unit = {
+    id: 'D-001', phase: 'build', wave: 1, lens: 'edit', mode: 'write', kind: 'execution', role: 'code-ops-suite:implementer',
+    tier: 'strong', model, effort: 'high', scope: ['target.mjs'], artifact: 'runs/prep-eval/RESULT.md',
+    brief: 'Edit the scoped target', dependsOn: [], validates: [], independentOf: [], qualityCriteria: ['Q-001'],
+    roundBudget: 19, size: 'S', routingRationale: 'Strong implementation floor.', reportSections: ['Evidence', 'Limits'],
+  };
+  const reviewer = {
+    ...unit, id: 'D-002', phase: 'review', wave: 2, lens: 'review', mode: 'read', role: 'code-ops-suite:reviewer',
+    kind: 'review', artifact: 'runs/prep-eval/REVIEW.md', brief: 'Review the target change', dependsOn: ['D-001'],
+    validates: ['D-001'], independentOf: ['D-001'], qualityCriteria: ['Q-002'],
+  };
+  const valid = {
+    ...initial, objective: 'Exercise preparation.', nonGoals: ['No external writes.'],
+    quality: { dimensions: ['correctness'], criteria: [criterion('Q-001', 'lead'), criterion('Q-002', 'reviewer')] },
+    orchestration: { mode: 'lead-and-operatives', minOperatives: 1, minParallel: 1, singleUnitReason: 'One indivisible target edit.' },
+    units: [unit, reviewer],
+  };
+  writeJson(contract, valid);
+  const bundle = join(runDir, 'bundles', 'D-001.json');
+  const buildBundle = ['build', '--root', root, '--contract', contract, '--unit', 'D-001', '--cache', join(runDir, 'cache'), '--out', bundle];
+  call('context-bundle.mjs', buildBundle);
+  const out = join(runDir, 'brief.md');
+  const receiptPath = join(runDir, 'brief.json');
+  const viewPath = join(runDir, 'view.json');
+  const availability = join(runDir, 'availability.json');
+  const outputs = ['--out', out, '--receipt', receiptPath];
+  const prepare = ['prepare', '--root', root, '--contract', contract, '--unit', 'D-001', '--bundle', bundle, '--view', viewPath,
+    '--ambiguity', 'high', '--reversible', 'yes', '--report-cap', '140', '--max-view-bytes', '20000', '--max-bytes', '4000', ...outputs];
+  const verify = ['verify', ...outputs, '--json'];
+  let result = run([...prepare, '--actor', 'lead@gpt-5-mini']);
+  check('a declared tier cannot authorize a weak observed signer', result.status === 1 && /signer|strong-or-better/.test(result.out), result.out);
+  result = run([...prepare, '--actor', 'lead@gpt-6.3-astra']);
+  check('another eligible model cannot substitute for the contract lead signer', result.status === 1 && /contract signer/.test(result.out), result.out);
+  writeJson(contract, { ...valid, lead: { ...valid.lead, model: 'gpt-5-mini' } });
+  result = run(prepare);
+  check('a lead-owned criterion requires an eligible declared lead', result.status === 1 && /signer|strong-or-better/.test(result.out), result.out);
+  writeJson(contract, { ...valid, units: [{ ...unit, tier: 'mid' }, reviewer] });
+  result = run(prepare);
+  check('a supported model at a tier below its agent floor fails', result.status === 1 && /floor|below/.test(result.out), result.out);
+  writeJson(contract, valid);
+  writeJson(availability, { models: { [model]: ['medium'] } });
+  result = run([...prepare, '--availability', availability]);
+  check('the reported catalog must support the planned effort', result.status === 1 && /availability|unavailable|unsupported/.test(result.out), result.out);
+  writeJson(availability, { excludedModels: [model] });
+  result = run([...prepare, '--availability', availability]);
+  check('explicit exclusions fail even if host availability is unknown', result.status === 1 && /excluded/.test(result.out), result.out);
+  const invalidScope = [...prepare];
+  invalidScope[invalidScope.indexOf('--view') + 1] = join(root, 'caller.mjs');
+  result = run(invalidScope);
+  check('preparation cannot overwrite a source outside its output ownership', result.status === 1 && /ignored|overwrite/.test(result.out)
+    && readFileSync(join(root, 'caller.mjs'), 'utf8').includes('neighbor'), result.out);
+  const premium = 'gpt-6.3-astra';
+  const highRisk = prepare.slice();
+  highRisk[highRisk.indexOf('--reversible') + 1] = 'no';
+  result = run(highRisk);
+  check('a premium route rejects a strong-only host selection', result.status === 1 && /premium/.test(result.out), result.out);
+  writeJson(contract, { ...valid, units: [{ ...unit, model: premium }, reviewer] });
+  writeJson(availability, { host: 'codex', models: { [premium]: ['high'] } });
+  result = run([...prepare, '--availability', availability]);
+  check('the distinct premium host pin requires a trigger', result.status === 1 && /no premium trigger/.test(result.out), result.out);
+  result = run([...highRisk, '--availability', availability]);
+  check('the selected premium pin satisfies a premium route while the contract retains its strong tier', result.status === 0
+    && /Tier: premium/.test(readFileSync(out, 'utf8'))
+    && JSON.parse(readFileSync(receiptPath, 'utf8')).availability.status === 'confirmed', result.out);
+  writeJson(contract, valid);
+  write(unit.artifact, 'Existing result.\n');
+  result = run(prepare);
+  check('preparation requires a fresh report path', result.status === 1 && /fresh report path/.test(result.out)
+    && readFileSync(join(root, unit.artifact), 'utf8') === 'Existing result.\n', result.out);
+  rmSync(join(root, unit.artifact));
+  result = run([...prepare, '--anchor', 'target.mjs:1', '--actor', `lead@${model}`]);
+  check('preparation compiles a checked dispatch with an optional actual signer', result.status === 0, result.out);
+  if (result.status !== 0) return;
+  const prompt = readFileSync(out);
+  const viewBytes = readFileSync(viewPath);
+  const view = JSON.parse(viewBytes);
+  const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  check('scope and checks come from the unit and the compact view retains callers', view.detail === 'concise'
+    && view.scope.join(',') === 'target.mjs'
+    && view.rows.find(([path]) => path === 'target.mjs')?.[2]?.importedBy?.includes('caller.mjs')
+    && /Scope: target\.mjs/.test(prompt) && /Q-001/.test(prompt) && !/Q-002|REVIEW\.md/.test(prompt)
+    && /Anchors: target\.mjs:1/.test(prompt) && /Size: S/.test(prompt) && /Round budget: 19/.test(prompt) && /Report cap: 140/.test(prompt));
+  check('receipt pins exact brief bytes and records unknown host availability', receipt.version === 2 && receipt.binding.unitId === unit.id
+    && receipt.promptSha256 === sha256(prompt) && receipt.availability.status === 'unknown');
+  const tightView = [...prepare];
+  tightView[tightView.indexOf('--max-view-bytes') + 1] = '1';
+  result = run(tightView);
+  check('view cap failure preserves the previous prepared bytes', result.status === 1 && /exceeds max-bytes/.test(result.out)
+    && readFileSync(viewPath).equals(viewBytes) && readFileSync(out).equals(prompt), result.out);
+  result = run(verify);
+  check('verification without submitted bytes records unobserved delivery', result.status === 0 && JSON.parse(result.out).delivery === 'unobserved', result.out);
+  const submitted = join(runDir, 'submitted.md');
+  writeFileSync(submitted, prompt);
+  write('target.mjs', 'export const scoped = 2;\n');
+  result = run([...verify, '--submitted', submitted]);
+  check('observed exact payload verifies after the worker starts editing', result.status === 0 && JSON.parse(result.out).delivery === 'observed', result.out);
+  result = run(prepare);
+  check('fresh preparation still rejects live snapshot drift', result.status === 1 && /snapshot drift/.test(result.out), result.out);
+  writeFileSync(submitted, Buffer.concat([prompt, Buffer.from('\n')]));
+  result = run([...verify, '--submitted', submitted]);
+  check('observed submission drift fails', result.status === 1 && /submitted.*drift/.test(result.out), result.out);
+  writeFileSync(viewPath, Buffer.concat([viewBytes, Buffer.from('\n')]));
+  result = run(verify);
+  check('worker view drift fails', result.status === 1 && /view.*drift/.test(result.out), result.out);
+  writeFileSync(viewPath, viewBytes);
+
+  const ledger = join(runDir, 'DISPATCH_LEDGER.md');
+  const journal = `${ledger}.journal.jsonl`;
+  const register = ['register', '--contract', contract, '--unit', unit.id, '--actor-id', 'actor-1',
+    '--model', model, '--effort', unit.effort, '--ledger', ledger, '--submitted', submitted, ...outputs];
+  const ledgerScript = join(dirname(script), 'dispatch-ledger.mjs');
+  result = run(register, ledgerScript);
+  check('registration rejects altered submitted bytes without writing a dispatch', result.status === 1
+    && /submitted.*drift/.test(result.out) && !existsSync(ledger) && !existsSync(journal), result.out);
+  writeFileSync(submitted, prompt);
+  const wrongModel = register.slice();
+  wrongModel[wrongModel.indexOf('--model') + 1] = 'gpt-5-mini';
+  result = run(wrongModel, ledgerScript);
+  check('registration rejects a mismatched actual model without writing a dispatch', result.status === 1
+    && /routing/.test(result.out) && !existsSync(ledger) && !existsSync(journal), result.out);
+  result = run(register, ledgerScript);
+  const event = existsSync(journal) ? JSON.parse(readFileSync(journal, 'utf8').split('\n')[0]) : {};
+  check('registration derives the role and binds observed delivery after checkout edits',
+    result.status === 0 && event.op === 'add' && event.actorId === 'actor-1'
+    && readFileSync(ledger, 'utf8').includes(`| ${unit.id} | ${unit.role}@${model} |`)
+    && event.delivery?.receiptId === receipt.receiptId && event.delivery?.promptSha256 === receipt.promptSha256
+    && event.delivery?.observability === 'observed', result.out);
+  result = run(['update', '--ledger', ledger, '--id', unit.id, '--status', 'failed', '--root', root], ledgerScript);
+  check('registration binds the prepared checkout even from another directory', result.status === 0
+    && /^[a-f0-9]{64}$/.test(event.reportRootSha256), result.out);
+}
 try {
   const invariant = join(scratch, 'doctrine.md'); const unit = join(scratch, 'unit.md');
   const out = join(scratch, 'brief.md'); const receiptPath = join(scratch, 'receipt.json');
@@ -41,6 +194,7 @@ try {
   const invalidBudget = build.slice(); invalidBudget[invalidBudget.indexOf('--max-bytes') + 1] = '9007199254740992'; result = run(invalidBudget);
   check('unsafe byte budget fails', result.status === 1 && /invalid total byte budget/.test(result.out), result.out);
   writeFileSync(unit, Buffer.from([0xff])); result = run(build); check('invalid UTF-8 fails instead of replacement', result.status === 1 && readFileSync(out).equals(saved), result.out);
+  checkPreparedBrief();
 } finally { rmSync(scratch, { recursive: true, force: true }); }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
 console.log('\nworker-brief eval passed');

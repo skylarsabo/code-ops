@@ -51,6 +51,11 @@ shapes, and the [infrastructure reference](../50%20Platform/INFRASTRUCTURE.md) o
 
 ## Run contract
 
+For lead-owned decisions, run `co run preflight --lead-model <id>` before creating the snapshot.
+Preflight and acceptance use the same model rank check. Host availability is a separate observation.
+Sol 6.2 remains the default OpenAI lead. An operator-selected Astra 6.3 lead can sign decisions.
+The premium binding also uses Astra 6.3. Explicit frontier units still require the bounded peer exception.
+
 `RUN_CONTRACT.json` is the machine-checked plan for an orchestrated run.
 `run-contract.mjs` supports versions 1 through 4. Version 2 adds a required context
 binding. Version 3 adds a required runtime binding and `runtime-drift` to the canonical
@@ -154,6 +159,11 @@ The snapshot command can generate a delta only when it receives both a previous 
 
 ## Context bundle
 
+Use `context-bundle.mjs view --detail concise` when a worker needs the scoped symbols and neighboring call paths.
+The view keeps each adjacent path and its import edges. It lists omitted definitions in `omittedDetails`.
+Workers can follow the canonical bundle reference for those definitions. Full detail remains the default.
+Both modes enforce the same required sections, byte cap and snapshot checks.
+
 `CONTEXT_BUNDLE.json` binds one work unit to a version 2, 3, or 4 contract revision and snapshot identifier. It contains scoped repository-map entries, direct import relations, scoped visible changes, an optional snapshot delta, and Atlas material. Evidence: `scripts/context-bundle.mjs:41-75` and `scripts/context-bundle.mjs:108-149`.
 
 The bundle never silently falls back to broad context. It writes `BROAD_CONTEXT_REQUIRED` for high-risk or oversized scope. It writes `BUDGET_EXCEEDED` when the rendered bundle exceeds `maxBundleBytes`. Evidence: `scripts/context-bundle.mjs:52-55` and `scripts/context-bundle.mjs:117-162`.
@@ -190,6 +200,15 @@ lead. Missing, unknown, or incompatible routing fields fail validation. Evidence
 `scripts/run-contract.mjs` and `evals/run-contract/run.mjs`.
 
 ## Attributed cost components
+
+With `--root`, the estimator also reports `outcomes` for the comparable runs.
+`verifiedRuns` counts verified result checkpoints. `observed` includes recorded work from unfinished attempts.
+Each run lists linked attempts by ordinal, task, unit, parent, relation and measured model.
+The ordinals are local to that run. The report omits the raw task and attempt identifiers.
+Unlinked observations can contribute to observed totals but cannot establish which attempt incurred them.
+Invalid and overlapping evidence stays out of the totals. Missing usage remains unknown.
+Compare paired workloads with the same checks and task mix. Retain rejected work in the numerator.
+Report the verified completion rate separately and avoid projecting a bill from observed subsets.
 
 The cost estimator preserves numeric per-model subtotals and the existing attributed total.
 Its `actualCost.componentsByModel` adds separate input, cache-read, cache-write, and output
@@ -281,6 +300,16 @@ Provider-internal attempts and missing categories remain unknown. Evidence:
 `scripts/runtime-lib.mjs`, `scripts/run-runtime.mjs`, and `evals/run-runtime/run.mjs`.
 
 ## Session receipt hook
+
+The receipt reader uses `--ledger`, then `CODE_OPS_RECEIPTS`, then the selected host's default ledger.
+Both aggregate and by-arm output include `coverage`. Only matching payloads for the same host, project and session
+collapse into a single snapshot. The write timestamp can differ. Distinct payloads remain visible as conflicts.
+Rows without enough identity information remain counted and appear under `unidentifiedRows`.
+These counts describe the selected ledger. Deduplication leaves the raw data and purge behavior unchanged.
+
+Agent dispatch rows retain declared size, round budget and model source when known.
+The requested tier can resolve a shared binding only when compatible with the model registry.
+Unresolved routing remains unknown. A launch declaration alone cannot prove which model actually ran.
 
 The `SessionEnd` hook `session-receipt.mjs` is on by default on hosts that expose a transcript
 callback. Claude summarizes the main transcript and its `subagents/*.jsonl` siblings. Codex
@@ -610,15 +639,38 @@ judgment. Evidence: `.github/workflows/validate.yml:23-67` and
 
 ## Acceptance and result
 
-`ACCEPTANCE.md` is an append-only table. Every row names a quality criterion, attempt number, verdict, proof, actor, and reason. Evidence: `scripts/run-contract.mjs:24`, `scripts/run-contract.mjs:188-205`, and `scripts/run-contract.mjs:218-224`.
+`ACCEPTANCE_LEDGER.md` records the criterion, attempt number, verdict, proof, actor and reason in an append-only table.
+Version 4 appends an `acceptance-v1` comment to each new row. It binds the decision and owner to the criterion definition,
+the checked snapshot, and the relevant units and their dependencies. Keep this comment when copying a ledger.
+Older unbound rows remain historical evidence. Record fresh decisions before relying on them for acceptance.
 
-Finalization requires every planned dispatch to be reported and every blocking criterion to have a latest `PASS` verdict. It writes a `RUN_RESULT.json` receipt only after those checks pass. Evidence: `scripts/run-contract.mjs:217-223`.
+A bound dispatch records its expected artifact and optional `reportSections` at activation.
+Every unit needs a distinct report, even across waves. Case aliases and hard links cannot supply independent proof.
+`dispatch-ledger.mjs update --status reported` checks that file even without `--report`.
+Additional sections cannot relax declared requirements. The journal ties the digest to the actual actor and attempt.
+Prepare a worker with an unused report path. Registration pins the prepared checkout.
+For manual dispatch, check the path before launch and run `add` from the checkout root or pass `--root <repo>`.
+Use that same root for updates and acceptance. Moving a report to another checkout invalidates its binding.
+For bound reports, failure and redispatch each record the digest of any leftover file, or null if absent.
+A retry must deliver bytes distinct from every recorded earlier attempt. This detects stale evidence without proving authorship.
+An older version 4 dispatch pins its report location on the next update. If a retry was already underway
+before the upgrade, redispatch once to record the prior report state before accepting a new delivery.
+For a legacy first attempt reported without a digest, run `dispatch-ledger.mjs bind-report --ledger <path> --id D-NNN --contract <path>`.
+This validates the existing report. It cannot replace a recorded digest. A completed legacy retry with no prior
+report state remains readable as history. Collect fresh evidence in a new unit.
+
+`run-contract.mjs record` reads the sibling `DISPATCH_LEDGER.md` unless given `--dispatch-ledger <path>`.
+A scheduling change can retain an unchanged decision. Changing a criterion, report or snapshot invalidates its proof.
+Reassigning direct responsibility also invalidates evidence when the same files remain reachable through dependencies.
+The latest eligible decision controls each criterion. All planned reports and a current pass for each blocker are required.
+Checkpoint the result together with both ledgers. The runtime verifier also checks the per-decision digests.
+See `scripts/acceptance-lib.mjs`, `scripts/report-evidence.mjs`, `scripts/run-contract.mjs` and `scripts/runtime-lib.mjs`.
 
 ## Compatibility
 
 Version 1 contracts remain valid without `context` or `runtime`. Version 2 contracts
 remain valid with `context` and without `runtime`. Version 3 requires both `context` and
-`runtime`. Context bundles accept v2 and v3. The long-horizon runtime accepts v3 only.
+`runtime`. Context bundles accept versions 2 through 4. The runtime accepts versions 3 and 4.
 Do not add context or runtime fields to a v1 contract, or runtime to a v2 contract.
 Evidence: `scripts/run-contract.mjs:75-89`, `scripts/context-bundle.mjs:44-54`, and
 `scripts/run-runtime.mjs:86-93`.
@@ -1700,7 +1752,7 @@ From and To state to belong to its entity and every Writer cell to be non-empty.
 | 5 | Unit (dispatch row) | dispatched | worker returns | artifact exists and passes its section check | reported | S `dispatch-ledger.mjs update --status reported --report` | `DISPATCH_LEDGER.md` | built |
 | 6 | Worker run | dispatched | host reports the stop | SubagentStop carries `agent_id` (Grok: `subagentId`) | reported | H SubagentStop in `plugins/code-ops-suite/hooks/agent-ledger.mjs`; covered by 5 or 7 | agent ledger | built |
 | 7 | Unit (dispatch row) | dispatched | worker errors or dies | lead sees the error or a stale view | failed | S `dispatch-ledger.mjs update --status failed` | `DISPATCH_LEDGER.md` | built |
-| 8 | Unit (dispatch row) | failed | lead retries | new row with a new actor | redispatched | S `dispatch-ledger.mjs update --status redispatched`, then `add` | `DISPATCH_LEDGER.md` | built |
+| 8 | Unit (dispatch row) | failed | lead retries | same row with a new actor | redispatched | S `dispatch-ledger.mjs update --status redispatched --actor-id <id>` | `DISPATCH_LEDGER.md` | built |
 | 9 | Unit acceptance | pending | lead records verdicts | unit reported and every blocking criterion PASS | accepted | S `run-contract.mjs record` and `finalize` | `RUN_CONTRACT.json` | built |
 | 10 | Unit acceptance | pending | lead records a FAIL | unit reported and any blocking criterion FAIL; a new unit is planned | rejected | S `run-contract.mjs record` | `RUN_CONTRACT.json` | built |
 | 11 | Context band | unassessed | lead runs the assessment | context crossed a 150k band, so dispatch is denied until assessed | assessed | H `dispatch-guard.mjs assessed` writes the marker | `.assessed.json` | built |
@@ -2016,6 +2068,11 @@ spawns a process. Every path fails open. Evidence: `scripts/change-feed.mjs`,
 `plugins/code-ops-suite/hooks/handoff-card.mjs`, and `evals/change-feed/run.mjs`.
 
 ## Symbol index and query
+
+MCP `context_query` returns 20 stale files per status page by default. Set `pageSize` from 1 to 100.
+Read `pagination.total`, `omitted` and `nextCursor`. Pass the returned cursor unchanged to continue.
+Restart the query if the index or working files change. Use `full: true` for a complete response.
+CLI JSON retains full output by default and supports `--page-size`, `--cursor` and `--full`.
 
 `context-query.mjs` answers a structural question with `file:line` anchors, one-line
 signatures, and edge lists, never a verbatim dump: `find`, `callers`, `callees`, `blast`, and

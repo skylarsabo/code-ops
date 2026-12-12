@@ -2,7 +2,7 @@
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { TextDecoder } from 'node:util';
-import { parseAcceptance } from './acceptance-lib.mjs';
+import { acceptanceVerdicts, latestAcceptance, parseAcceptance, verifyAcceptanceReports } from './acceptance-lib.mjs';
 import { replayDispatchJournal, LEDGER_ROW_RE } from './ledger-grammar.mjs';
 import {
   assertNoTrackedPortableAlias,
@@ -17,6 +17,7 @@ import {
   safeRelative,
   samePhysicalFile,
   sha256,
+  verifySnapshotReceipt,
 } from './context-index-lib.mjs';
 
 export const CAPABILITY_NAMES = ['promptCaching', 'compaction', 'contextEditing', 'hostMemory', 'taskBudget'];
@@ -390,7 +391,8 @@ export function verifyLinkedObservation(root, contract, observation) {
   if (link.failedAcceptance) {
     const ref = link.failedAcceptance;
     const rows = parseAcceptance(readReference(ref, 'failed acceptance'), contract);
-    if (!rows.some((row) => row.criterion === ref.criterion && row.attempt === ref.attempt && row.verdict === 'FAIL')) throw new Error('repair does not bind a failed acceptance attempt');
+    if (!rows.some((row) => row.criterion === ref.criterion && row.attempt === ref.attempt
+      && row.verdict === 'FAIL' && (contract.version < 4 || row.binding))) throw new Error('repair does not bind a failed acceptance attempt');
     const unit = contract.units.find((item) => item.id === observation.unitId);
     if (!unit.qualityCriteria.includes(ref.criterion)) throw new Error('repair failed acceptance is outside unit criteria');
   }
@@ -404,7 +406,7 @@ export function verifyLinkedObservation(root, contract, observation) {
   }
 }
 
-export function verifyRuntimeResult(root, contract, references) {
+export function verifyRuntimeResult(root, contract, references, { contractPath = null, replay = false } = {}) {
   if (!references.result || !references.acceptance || !references.ledger) throw new Error('bound result requires acceptance and dispatch references');
   for (const [label, reference] of [['result', references.result], ['acceptance', references.acceptance], ['dispatch ledger', references.ledger]]) {
     if (sha256(readFileSync(checkedPath(root, reference.path))) !== reference.sha256) throw new Error(`${label} digest mismatch`);
@@ -414,18 +416,32 @@ export function verifyRuntimeResult(root, contract, references) {
     || result.head !== contract.head || !normalizedTimestamp(result.completedAt) || !Array.isArray(result.criteria)
     || result.criteria.length !== contract.quality.criteria.length || new Set(result.criteria.map((item) => item.id)).size !== result.criteria.length
     || result.dispatch?.planned !== contract.units.length || !Number.isSafeInteger(result.dispatch?.reported) || result.dispatch.reported < 0) throw new Error('bound result has stale or invalid finalization semantics');
-  const latest = new Map(parseAcceptance(checkedPath(root, references.acceptance.path), contract).map((row) => [row.criterion, row]));
-  for (const criterion of contract.quality.criteria) {
-    const verdict = latest.get(criterion.id)?.verdict || 'MISSING';
-    if (result.criteria.find((item) => item.id === criterion.id)?.verdict !== verdict || criterion.blocking && verdict !== 'PASS') throw new Error('bound result acceptance criteria mismatch');
-  }
   const rows = readFileSync(checkedPath(root, references.ledger.path), 'utf8').split(/\r?\n/).map((line) => LEDGER_ROW_RE.exec(line)).filter(Boolean);
   if (rows.length !== result.dispatch.reported || rows.length !== contract.units.length || new Set(rows.map((row) => row[1])).size !== rows.length
     || rows.some((row) => row[5] !== 'reported' || !contract.units.some((unit) => unit.id === row[1]))) throw new Error('bound result dispatch finalization mismatch');
+  let journal = null;
+  let reports;
   if (contract.version >= 4) {
+    if (!replay) {
+      if (!contractPath) throw new Error('live bound result verification requires the contract path');
+      const snapshotPath = checkedPath(root, repoRelative(root, resolve(dirname(contractPath), contract.context.snapshot)));
+      const snapshot = readJson(snapshotPath);
+      if (snapshot.snapshotId !== contract.context.snapshotId || snapshot.head !== contract.head
+        || snapshot.state?.untracked?.policy !== contract.context.untrackedPolicy) throw new Error('bound result context snapshot mismatch');
+      verifySnapshotReceipt(root, snapshot);
+    }
     if (!references.ledger.journalPath || sha256(readFileSync(checkedPath(root, references.ledger.journalPath))) !== references.ledger.journalSha256) throw new Error('bound result dispatch journal digest mismatch');
-    const journal = replayDispatchJournal(readFileSync(checkedPath(root, references.ledger.journalPath), 'utf8'));
-    if (journal.violations.length || contract.units.some((unit) => journal.expected.get(unit.id) !== 'reported')) throw new Error('bound result dispatch journal finalization mismatch');
+    journal = replayDispatchJournal(readFileSync(checkedPath(root, references.ledger.journalPath), 'utf8'));
+    if (journal.violations.length || journal.events.some((event) => event.op === 'add' && event.runId !== contract.runId)
+      || contract.units.some((unit) => journal.expected.get(unit.id) !== 'reported')) throw new Error('bound result dispatch journal finalization mismatch');
+    reports = verifyAcceptanceReports(root, contract, journal);
+  }
+  const latest = latestAcceptance(parseAcceptance(checkedPath(root, references.acceptance.path), contract), contract, root, journal, reports);
+  const byId = new Map(result.criteria.map((item) => [item.id, item]));
+  for (const [index, expected] of acceptanceVerdicts(contract, latest).entries()) {
+    const stored = byId.get(expected.id);
+    if (stored?.verdict !== expected.verdict || contract.quality.criteria[index].blocking && expected.verdict !== 'PASS'
+      || contract.version >= 4 && stored.decisionSha256 !== expected.decisionSha256) throw new Error('bound result acceptance criteria mismatch');
   }
   return result;
 }
