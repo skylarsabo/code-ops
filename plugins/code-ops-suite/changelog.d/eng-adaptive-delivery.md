@@ -1,0 +1,2 @@
+- Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
+- Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.

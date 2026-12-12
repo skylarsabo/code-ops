@@ -146,7 +146,7 @@ The index is one JSON document, version `1`, with `root`, `excludes`, `builtAt`,
 sig}`, a `calls` list of `{name, line, member, from}`, and an `imports` list of `{spec, target,
 names}` where `names` pairs a local binding with the exported name. A file over 512 KB or holding
 a NUL byte keeps only its `sha`, `size`, and a `skipped` reason. The index stores only a one-line signature capped at 120 characters
-for each definition. See `scripts/context-query.mjs:133-142`
+for each definition. See `scripts/context-query.mjs:136-145`
 and `scripts/symbol-lib.mjs:46-76`.
 
 ## Retention and sensitivity
