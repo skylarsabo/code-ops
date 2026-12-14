@@ -3,6 +3,7 @@
 //
 //   node scripts/run-proof.mjs record [--receipts <path>] -- <cmd ...>
 //   node scripts/run-proof.mjs verify <RUN_RECEIPTS.md> [--only RCPT-NNN] [--root <repo>] [--report-only]
+//   node scripts/run-proof.mjs match <RUN_RECEIPTS.md> --only RCPT-NNN --head <full sha> --exit <code> -- <cmd ...>
 //
 // WHY: the proven field failure is fabricated tool output — a transcript that SHOWS a passing
 // run that never happened. `record` wraps the real execution: it spawns the command directly
@@ -33,17 +34,24 @@
 // the executable cannot be spawned — no receipt is written for a run that never happened).
 // verify → non-zero on any exit-code mismatch, refused row, or unparseable row, unless
 // --report-only.
+// match → 0 for a unique matching row, 1 for invalid evidence, 2 on usage or read error.
+// It checks recorded fields without replay or repository inspection.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { resolve, isAbsolute, sep } from 'node:path';
-import { sha256, spawnSpec } from './cli-lib.mjs';
+import { parseFlags, sha256, spawnSpec, UsageError } from './cli-lib.mjs';
 
 const META_RE = /[;|&$`<>]/; // shell metacharacters — refused on replay (see header)
+const UNRECORDABLE_RE = /[|\r\n]/;
+const RECEIPT_ID_RE = /^RCPT-\d+$/;
+const INTEGER_RE = /^-?\d+$/;
+const FULL_HEAD_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 function usage() {
   console.error('usage: run-proof.mjs record [--receipts <path>] -- <cmd ...>');
   console.error('       run-proof.mjs verify <RUN_RECEIPTS.md> [--only RCPT-NNN] [--root <repo>] [--report-only]');
+  console.error('       run-proof.mjs match <RUN_RECEIPTS.md> --only RCPT-NNN --head <full sha> --exit <code> -- <cmd ...>');
   process.exit(2);
 }
 
@@ -57,7 +65,7 @@ function headSha(cwd) {
 // or newline cannot live in a markdown table cell (and `|` is refused on replay anyway) —
 // refuse to record those rather than write a row that can never verify.
 function encodeToken(t) {
-  if (t.includes('|') || /[\r\n]/.test(t)) {
+  if (UNRECORDABLE_RE.test(t)) {
     console.error(`x cannot record a command token containing '|' or a newline in a table row: ${JSON.stringify(t)}`);
     process.exit(2);
   }
@@ -67,7 +75,8 @@ function encodeToken(t) {
 // Inverse of encodeToken: whitespace-split, except a token opening with `"` is parsed as a
 // JSON string. Returns null on anything malformed (unterminated quote, bad escape) — the
 // caller treats that row as unparseable and fails closed.
-function parseCommandCell(cell) {
+// Match also enforces the record format's token boundaries, preserving legacy replay behavior.
+function parseCommandCell(cell, strict = false) {
   const tokens = [];
   let i = 0;
   while (i < cell.length) {
@@ -76,12 +85,17 @@ function parseCommandCell(cell) {
       let j = i + 1, esc = false;
       while (j < cell.length && (esc || cell[j] !== '"')) { esc = !esc && cell[j] === '\\'; j++; }
       if (j >= cell.length) return null;
-      try { tokens.push(JSON.parse(cell.slice(i, j + 1))); } catch { return null; }
+      let token;
+      try { token = JSON.parse(cell.slice(i, j + 1)); } catch { return null; }
+      if (strict && (UNRECORDABLE_RE.test(token) || (j + 1 < cell.length && cell[j + 1] !== ' '))) return null;
+      tokens.push(token);
       i = j + 1;
     } else {
       let j = i;
       while (j < cell.length && cell[j] !== ' ') j++;
-      tokens.push(cell.slice(i, j));
+      const token = cell.slice(i, j);
+      if (strict && /[\s"]/.test(token)) return null;
+      tokens.push(token);
       i = j;
     }
   }
@@ -107,6 +121,7 @@ function cmdRecord(args) {
     console.error('(run-proof) note: a token contains a shell metacharacter — verify will refuse to replay this row');
 
   const receiptsPath = resolve(receipts);
+  const startHead = headSha(process.cwd());
   const chunks = [];
   const [exe, ...rest] = cmd;
   // No-hang invariant exception, deliberate: this IS the proof command (arbitrary, caller-chosen —
@@ -141,7 +156,9 @@ function cmdRecord(args) {
     let max = 0;
     for (const m of text.matchAll(/\bRCPT-(\d+)\b/g)) max = Math.max(max, Number(m[1]));
     const id = `RCPT-${String(max + 1).padStart(3, '0')}`;
-    const row = `| ${id} | ${new Date().toISOString()} | ${headSha(process.cwd())} | ${exit} | ${sha256(Buffer.concat(chunks))} | ${encoded} |\n`;
+    // A command spanning revisions cannot attest to either checkout.
+    const head = startHead === headSha(process.cwd()) ? startHead : 'unknown';
+    const row = `| ${id} | ${new Date().toISOString()} | ${head} | ${exit} | ${sha256(Buffer.concat(chunks))} | ${encoded} |\n`;
     if (!text.endsWith('\n')) text += '\n';
     writeFileSync(receiptsPath, text + row);
     if (signal) console.error(`(run-proof) command killed by ${signal} — recorded exit ${exit}`);
@@ -175,16 +192,21 @@ function screenTokens(tokens, root) {
   return reasons;
 }
 
-function parseReceipt(cells) {
+function receiptCells(line) {
+  if (!line.startsWith('|')) return null;
+  return line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
+function parseReceipt(cells, strict = false) {
   if (cells.length !== 6) return null;
   const [id, when, head, exit, hash, cmdCell] = cells;
-  if (!/^RCPT-\d+$/.test(id)) return null;
+  if (!RECEIPT_ID_RE.test(id)) return null;
   if (!when || !head) return null;
-  if (!/^-?\d+$/.test(exit)) return null;
+  if (!INTEGER_RE.test(exit)) return null;
   if (!/^[0-9a-f]{64}$/i.test(hash)) return null;
-  const tokens = parseCommandCell(cmdCell);
+  const tokens = parseCommandCell(cmdCell, strict);
   if (!tokens) return null;
-  return { id, exit: Number(exit), hash: hash.toLowerCase(), tokens, cmdText: cmdCell };
+  return { id, when, head, exit: Number(exit), hash: hash.toLowerCase(), tokens, cmdText: cmdCell };
 }
 
 function cmdVerify(args) {
@@ -210,8 +232,8 @@ function cmdVerify(args) {
   const unparseable = [];
   lines.forEach((raw, idx) => {
     const line = raw.replace(/\r$/, '').trim();
-    if (!line.startsWith('|')) return; // prose/heading — only table rows are receipts
-    const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    const cells = receiptCells(line);
+    if (!cells) return; // prose/heading — only table rows are receipts
     if (cells[0] === 'id' || cells.every((c) => /^:?-+:?$/.test(c))) return; // table header / rule
     const rec = parseReceipt(cells);
     if (!rec) { unparseable.push(`L${idx + 1}: ${line.slice(0, 80)}`); return; }
@@ -264,9 +286,57 @@ function cmdVerify(args) {
   }
 }
 
+// ---------------------------------------------------------------- match
+
+function cmdMatch(args) {
+  const separator = args.indexOf('--');
+  if (separator < 0 || !args[separator + 1]) usage();
+  const expected = args.slice(separator + 1);
+  let options;
+  try {
+    options = parseFlags(args.slice(0, separator), {
+      only: { value: true, many: true },
+      head: { value: true, many: true },
+      exit: { value: true, many: true },
+    });
+  } catch (error) {
+    if (error instanceof UsageError) usage();
+    throw error;
+  }
+  const { flags, positional: [file, ...extra] } = options;
+  const { only: [id, ...otherIds], head: [head, ...otherHeads], exit: [status, ...otherStatuses] } = flags;
+  if (!file || extra.length || otherIds.length || otherHeads.length || otherStatuses.length
+    || !RECEIPT_ID_RE.test(id) || !FULL_HEAD_RE.test(head) || !INTEGER_RE.test(status)
+    || !Number.isSafeInteger(Number(status))) usage();
+
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch { console.error('x cannot read receipts file'); process.exit(2); }
+
+  // Count matching IDs before parsing, so a malformed duplicate cannot be silently dropped.
+  const rows = text.split('\n').map((line) => receiptCells(line.trim())).filter((cells) => cells?.[0] === id);
+  if (rows.length !== 1) {
+    console.error(`x ${id}: ${rows.length ? 'duplicate receipt' : 'receipt missing'}`);
+    process.exit(1);
+  }
+  const receipt = parseReceipt(rows[0], true);
+  const time = Date.parse(receipt?.when);
+  if (!receipt || !Number.isFinite(time) || new Date(time).toISOString() !== receipt.when) {
+    console.error(`x ${id}: malformed receipt`);
+    process.exit(1);
+  }
+  if (receipt.head !== head || receipt.exit !== Number(status) || receipt.tokens.length !== expected.length
+    || !expected.every((token, index) => token === receipt.tokens[index])) {
+    console.error(`x ${id}: receipt does not match`);
+    process.exit(1);
+  }
+  console.log(`ok ${id}`);
+}
+
 // ---------------------------------------------------------------- dispatch
 
 const argv = process.argv.slice(2);
 if (argv[0] === 'record') cmdRecord(argv.slice(1));
 else if (argv[0] === 'verify') cmdVerify(argv.slice(1));
+else if (argv[0] === 'match') cmdMatch(argv.slice(1));
 else usage();

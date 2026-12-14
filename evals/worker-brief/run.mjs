@@ -36,6 +36,7 @@ function checkPreparedBrief() {
     id: 'D-001', phase: 'build', wave: 1, lens: 'edit', mode: 'write', kind: 'execution', role: 'code-ops-suite:implementer',
     tier: 'strong', model, effort: 'high', scope: ['target.mjs'], artifact: 'runs/prep-eval/RESULT.md',
     brief: 'Edit the scoped target', dependsOn: [], validates: [], independentOf: [], qualityCriteria: ['Q-001'],
+    decision: 'Can the caller safely consume the new value?',
     roundBudget: 19, size: 'S', routingRationale: 'Strong implementation floor.', reportSections: ['Evidence', 'Limits'],
   };
   const reviewer = {
@@ -45,9 +46,10 @@ function checkPreparedBrief() {
   };
   const valid = {
     ...initial, objective: 'Exercise preparation.', nonGoals: ['No external writes.'],
-    quality: { dimensions: ['correctness'], criteria: [criterion('Q-001', 'lead'), criterion('Q-002', 'reviewer')] },
+    quality: { dimensions: ['correctness'], criteria: [criterion('Q-001', 'lead'), criterion('Q-002', 'reviewer'),
+      { ...criterion('Q-003', 'lead'), blocking: false }] },
     orchestration: { mode: 'lead-and-operatives', minOperatives: 1, minParallel: 1, singleUnitReason: 'One indivisible target edit.' },
-    units: [unit, reviewer],
+    units: [{ ...unit, qualityCriteria: ['Q-001', 'Q-003'] }, reviewer],
   };
   writeJson(contract, valid);
   const bundle = join(runDir, 'bundles', 'D-001.json');
@@ -131,6 +133,12 @@ function checkPreparedBrief() {
   check('preparation compiles a checked dispatch with an optional actual signer', result.status === 0, result.out);
   if (result.status !== 0) return;
   const prompt = readFileSync(out);
+  check('only the scoped decision reaches the worker, with explicit criterion priorities',
+    prompt.includes(`Decision: ${unit.decision}`) && !prompt.includes(valid.objective)
+    && /Q-001 \(blocking, review, lead\)/.test(prompt) && /Q-003 \(advisory, review, lead\)/.test(prompt));
+  check('the worker gets the collector heading syntax and claim checks',
+    /## Evidence\n## Limits/.test(prompt) && /counterevidence/.test(prompt) && /receipt ID/.test(prompt)
+    && /CONFIRMED.*PROBABLE.*SPECULATIVE/.test(prompt));
   check('ordinary briefs carry no query instructions', !/co context query read/.test(prompt));
   const viewBytes = readFileSync(viewPath);
   const view = JSON.parse(viewBytes);

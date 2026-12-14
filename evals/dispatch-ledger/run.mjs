@@ -495,6 +495,17 @@ try {
   const yj = run(['check', '--ledger', reportLedger]);
   check('y. the ledger still checks clean after the rejections', yj.status === 0 && /journal: verified\./.test(yj.stdout), yj.stdout + yj.stderr);
 
+  const namedReport = join(dir, 'NAMED_REPORT.md');
+  const collectNamed = () => run(['update', '--ledger', reportLedger, '--id', 'D-003', '--status', 'reported',
+    '--report', namedReport, '--sections', 'Evidence,Evidence detail,C#']);
+  writeFileSync(namedReport, '## Evidence detail\nOne check.\n## C#\nLanguage results.\n');
+  const overlap = collectNamed();
+  check('one detailed heading cannot also stand for its shorter prefix',
+    overlap.status === 1 && /report section missing: Evidence\s*$/.test(overlap.stderr) && unchanged(), overlap.stderr);
+  writeFileSync(namedReport, '## Evidence detail\nOne check.\n## Evidence: summary ##\nResults.\n## C#\nLanguage results.\n');
+  const literalHash = collectNamed();
+  check('distinct headings preserve literal hashes and allow closing markers', literalHash.status === 0, literalHash.stderr);
+
   // ---- z. L-053/L-054: `add --contract <path> --unit <D-NNN>` keys the row by the contract's
   // unit id (never nextId), checks the row against the unit exactly, and — for a version 4
   // contract — requires and binds an actor. A minimal fixture (version, runId, units[{id, role,

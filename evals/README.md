@@ -74,6 +74,12 @@ All 95 `run.mjs` suites and the MCP smoke eval are wired into `.github/workflows
 A structural step, `node scripts/check-no-deps.mjs`, guards the zero-dependency invariant (no third-party imports), and a **fixture-drift guard** runs `score.mjs --check` over every `ANSWER_KEY.json` (see below).
 
 ## 2. Judgment evals (model-in-the-loop — run manually or in a scheduled job)
+
+The [lead judgment benchmark](lead-judgment/README.md) tests acceptance decisions across twelve
+fixed packets of worker reports. Run `node evals/lead-judgment/judge.mjs emit` to obtain blind inputs.
+Keep the answer key and grading output outside the reader's context. Compare decisions, cited
+evidence and next actions under two sets of lead instructions. Model scores remain advisory.
+CI runs `node evals/lead-judgment/run.mjs` to check the fixture, key isolation and scorer.
 These measure skill *quality* and can't be a pure assertion — they need a skill run, then scoring against an answer key. Build them as fixtures + `ANSWER_KEY.md` and score **both** axes:
 
 - **Recall** — did the skill find the planted real issues?

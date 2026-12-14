@@ -1,5 +1,9 @@
 # Changelog — rigor
 
+## 3.8.0
+- Match a recorded execution receipt against an expected command, revision and exit status without running the command.
+- Record an unknown revision when HEAD changes during a check.
+
 ## 3.7.1
 - Point verifier scratch at the host folder's `.tmp`; refresh vendored scripts.
 

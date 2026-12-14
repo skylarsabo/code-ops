@@ -134,6 +134,7 @@ jobs:
         run: |
           node evals/local-review-gate/run.mjs
           node evals/judgment-orchestration/run.mjs
+          node evals/lead-judgment/run.mjs
 
       - name: Context snapshot and bundle regression evals
         run: |
@@ -860,6 +861,7 @@ jobs:
         run: |
           node evals/local-review-gate/run.mjs
           node evals/judgment-orchestration/run.mjs
+          node evals/lead-judgment/run.mjs
 
   # One Windows status that fails unless every Windows shard reports success.
   structural-lint-windows:

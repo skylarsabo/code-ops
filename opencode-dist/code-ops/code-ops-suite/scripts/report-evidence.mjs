@@ -64,14 +64,22 @@ function reportSectionProblems(text, sections) {
     // Shell comments and Markdown examples inside fences are report content, not headings.
     if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return; }
     if (fenced) return;
-    const [, marker, title] = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line) ?? [];
+    // Only space-separated hashes close a heading. A language name such as C# keeps its hash.
+    const [, marker, title] = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line) ?? [];
     if (marker && title !== undefined) headings.push({ level: marker.length, title: title.toLowerCase(), idx });
   });
   const problems = [];
   const headingLines = new Set(headings.map((heading) => heading.idx));
+  // A descriptive suffix may extend a section name, but one heading cannot satisfy two requirements.
+  const names = sections.map((name) => name.toLowerCase()).sort((a, b) => b.length - a.length);
+  const matches = new Map();
+  for (const heading of headings) {
+    const title = heading.title;
+    const match = names.find((name) => title === name || title.startsWith(`${name} `) || title.startsWith(`${name}:`));
+    if (match && !matches.has(match)) matches.set(match, heading);
+  }
   for (const name of sections) {
-    const want = name.toLowerCase();
-    const heading = headings.find(({ title }) => title === want || title.startsWith(`${want} `) || title.startsWith(`${want}:`));
+    const heading = matches.get(name.toLowerCase());
     if (!heading) { problems.push(`report section missing: ${name}`); continue; }
     const end = headings.find(({ idx, level }) => idx > heading.idx && level <= heading.level)?.idx ?? lines.length;
     const hasBody = lines.slice(heading.idx + 1, end).some((line, index) => line.trim() && !headingLines.has(heading.idx + 1 + index));
