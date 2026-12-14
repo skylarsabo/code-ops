@@ -4,7 +4,10 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.103.1
+## 2.104.0
+- Give workers a scoped decision question, blocking priorities and exact report headings. Reopen affected acceptance decisions when the question changes.
+- Guide leads to resolve conflicting reports and check execution claims. Match a recorded command, revision and exit status without replay.
+- Preserve literal hashes in report headings and require distinct sections. Withhold the recorded revision when HEAD changes during a check.
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.

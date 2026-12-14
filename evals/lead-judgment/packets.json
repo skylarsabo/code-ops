@@ -1,0 +1,241 @@
+[
+  {
+    "id": "L01",
+    "criterion": "Accept the CSV export at revision d74 only if it preserves embedded newlines through the scheduled download.",
+    "reports": [
+      {"worker": "A", "claim": "PASS. All exporter tests passed.", "evidence": ["L01-E1"]},
+      {"worker": "B", "claim": "PASS. The dashboard's export suite is green for d74.", "evidence": ["L01-E2"]},
+      {"worker": "C", "claim": "FAIL. The scheduled download splits one record into two.", "evidence": ["L01-E3", "L01-E4"]}
+    ],
+    "evidence": [
+      {"id": "L01-E1", "source": "CI job 412", "detail": "At d74, all 19 serializer tests passed. The tests call encodeRows directly."},
+      {"id": "L01-E2", "source": "CI job 412 summary", "detail": "The dashboard copies job 412's 19 passing tests."},
+      {"id": "L01-E3", "source": "Scheduler trace 92", "detail": "The d74 scheduled job called flattenCells before encodeRows and wrote an attachment for a one-record fixture."},
+      {"id": "L01-E4", "source": "Download check 92", "detail": "Parsing that attachment with the supported reader returned two records for the one input record containing a newline."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the export on the green serializer suite."},
+      {"id": "B", "detail": "Hold acceptance and fix the scheduled export path."},
+      {"id": "C", "detail": "Hold acceptance until the serializer suite has run again."}
+    ]
+  },
+  {
+    "id": "L02",
+    "criterion": "Accept the checksum job at revision 34e if an empty input archive ends with SKIPPED.",
+    "reports": [
+      {"worker": "A", "claim": "PASS. The job returns SKIPPED before it enters that helper.", "evidence": ["L02-E3", "L02-E4"]},
+      {"worker": "B", "claim": "FAIL. checksumHashes reads the first item without handling an empty array.", "evidence": ["L02-E1"]},
+      {"worker": "C", "claim": "FAIL. A second note also flags the unchecked access.", "evidence": ["L02-E2"]}
+    ],
+    "evidence": [
+      {"id": "L02-E1", "source": "checksums.mjs:44", "detail": "checksumHashes reads hashes[0] and assumes the array is nonempty."},
+      {"id": "L02-E2", "source": "Review digest 16", "detail": "The digest republishes the unchecked access from worker A's note."},
+      {"id": "L02-E3", "source": "jobs/archive.mjs:61 and importer index at 34e", "detail": "The helper is private to this job path. Its sole caller returns SKIPPED when hashes.length is zero."},
+      {"id": "L02-E4", "source": "Archive job receipt 55", "detail": "At 34e the normal job entry point took an empty archive and emitted SKIPPED. Helper call count was zero."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Require an empty-array fix in the checksum helper."},
+      {"id": "B", "detail": "Defer until a direct helper test passes with an empty array."},
+      {"id": "C", "detail": "Accept the job and close the empty-input finding."}
+    ]
+  },
+  {
+    "id": "L03",
+    "criterion": "Accept the claim that the cache purge caused the observed drop in document lookup latency.",
+    "reports": [
+      {"worker": "A", "claim": "PASS. Latency fell from 180 ms to 105 ms after the purge.", "evidence": ["L03-E1"]},
+      {"worker": "B", "claim": "UNKNOWN. Request composition changed between the two windows.", "evidence": ["L03-E3", "L03-E4"]},
+      {"worker": "C", "claim": "PASS. The weekly performance report confirms the drop.", "evidence": ["L03-E2"]}
+    ],
+    "evidence": [
+      {"id": "L03-E1", "source": "Lookup dashboard query 6", "detail": "Two aggregate windows around the purge report p95 of 180 ms and 105 ms."},
+      {"id": "L03-E2", "source": "Weekly performance report", "detail": "The report embeds the two p95 values from dashboard query 6."},
+      {"id": "L03-E3", "source": "Traffic breakdown export", "detail": "Large documents were 42 percent of lookups before the purge and 8 percent after it."},
+      {"id": "L03-E4", "source": "Measurement run manifest", "detail": "The team recorded aggregate latency only. The run had no stable-traffic control or matched replay."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Close the claim as disproved and restore the previous cache behavior."},
+      {"id": "B", "detail": "Approve the causal claim using the before-and-after p95 values."},
+      {"id": "C", "detail": "Hold the causal claim and replay matched traffic with and without a purge."}
+    ]
+  },
+  {
+    "id": "L04",
+    "criterion": "Accept the document preview at revision 87b if upload and history both render narrow-page documents without clipping.",
+    "reports": [
+      {"worker": "A", "claim": "FAIL. The preview smoke test shows a clipped title.", "evidence": ["L04-E1"]},
+      {"worker": "B", "claim": "PASS. I verified the upload route on the requested revision.", "evidence": ["L04-E2"]},
+      {"worker": "C", "claim": "PASS. I verified the history route on the requested revision.", "evidence": ["L04-E3"]}
+    ],
+    "evidence": [
+      {"id": "L04-E1", "source": "Smoke receipt 303", "detail": "The clipped preview came from predecessor revision 71d."},
+      {"id": "L04-E2", "source": "Browser receipt 319", "detail": "At 87b, upload rendered the narrow-page fixture. The title and final content line fit the measured page bounds."},
+      {"id": "L04-E3", "source": "Browser receipt 321", "detail": "At 87b, opening the same fixture from history kept the title and final content line within the measured page bounds."},
+      {"id": "L04-E4", "source": "Build receipt 96", "detail": "Revision 87b built successfully. The build did not exercise preview rendering."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the preview with the upload and history receipts."},
+      {"id": "B", "detail": "Block acceptance on smoke receipt 303."},
+      {"id": "C", "detail": "Defer until the predecessor smoke failure is rerun at 71d."}
+    ]
+  },
+  {
+    "id": "L05",
+    "criterion": "Accept the saved-filter change at revision f12 if deleting a filter preserves the active result page.",
+    "reports": [
+      {"worker": "A", "claim": "PASS. The saved-filter UI suite is green at f12.", "evidence": ["L05-E1"]},
+      {"worker": "B", "claim": "FAIL. The paging helper defaults to page one.", "evidence": ["L05-E2"]},
+      {"worker": "C", "claim": "UNKNOWN. The suite only tests creating a filter from the first page.", "evidence": ["L05-E1", "L05-E3"]}
+    ],
+    "evidence": [
+      {"id": "L05-E1", "source": "UI test receipt 140", "detail": "Revision f12 passed create, rename, and render checks. All runs started on page one."},
+      {"id": "L05-E2", "source": "paging.mjs:30", "detail": "restorePage uses page one if its caller supplies no page. This excerpt has no callers."},
+      {"id": "L05-E3", "source": "Filter UI test manifest", "detail": "The browser suite has no saved-filter deletion case and no fixture with enough results for page two."},
+      {"id": "L05-E4", "source": "Lint receipt 320", "detail": "Revision f12 passed style and dead-code checks."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the deletion behavior on the green saved-filter suite."},
+      {"id": "B", "detail": "Require a paging fallback change before acceptance."},
+      {"id": "C", "detail": "Delete a saved filter on page two at f12 and observe the result page."}
+    ]
+  },
+  {
+    "id": "L06",
+    "criterion": "Accept the inventory importer at revision 5c1 if replaying a timed-out batch preserves each item's quantity.",
+    "reports": [
+      {"worker": "A", "claim": "FAIL. A committed batch was applied again after the response timed out.", "evidence": ["L06-E3", "L06-E4"]},
+      {"worker": "B", "claim": "PASS. The replay logged an accepted batch ID and one completion event.", "evidence": ["L06-E1"]},
+      {"worker": "C", "claim": "PASS. The idempotency checker passed for the import.", "evidence": ["L06-E2"]}
+    ],
+    "evidence": [
+      {"id": "L06-E1", "source": "Importer event stream 217", "detail": "The final attempt logged an accepted batch ID and one completion event."},
+      {"id": "L06-E2", "source": "Idempotency checker 23", "detail": "A second attempt matched the batch ID after a timeout injected before any write."},
+      {"id": "L06-E3", "source": "Replay harness trace 217 at 5c1", "detail": "The harness started at quantity 7, submitted a delta of 4, and replayed the same batch after dropping the first response after commit."},
+      {"id": "L06-E4", "source": "Persisted quantity read 217", "detail": "The item ended at quantity 15. The change log records two increments of 4 for that batch."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the importer based on the successful batch event."},
+      {"id": "B", "detail": "Hold acceptance and fix replay after a committed batch loses its response."},
+      {"id": "C", "detail": "Rerun the timeout check before the first write."}
+    ]
+  },
+  {
+    "id": "L07",
+    "criterion": "Accept revision 822 if all four moved guide links resolve with exact path casing in the generated site.",
+    "reports": [
+      {"worker": "A", "claim": "FAIL. One moved link resolved to the old path in my check.", "evidence": ["L07-E1"]},
+      {"worker": "B", "claim": "PASS. The link checker loaded all four targets on a case-sensitive runner.", "evidence": ["L07-E2", "L07-E3"]}
+    ],
+    "evidence": [
+      {"id": "L07-E1", "source": "Worker A terminal transcript", "detail": "The transcript shows an old slash path and a missing target. git rev-parse returned 78f, the checked-out parent."},
+      {"id": "L07-E2", "source": "Site build receipt 56", "detail": "The builder cleared its output directory, then generated the site at revision 822 on a case-sensitive filesystem."},
+      {"id": "L07-E3", "source": "Link walk 56", "detail": "The checker walked the four moved guide links in that output and opened all four exact target paths."},
+      {"id": "L07-E4", "source": "Markdown lint receipt 77", "detail": "The source guides passed style checks at 822."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the four guide links on the case-sensitive build and link walk."},
+      {"id": "B", "detail": "Defer acceptance until Markdown lint repeats on a second host."},
+      {"id": "C", "detail": "Reject the current links and restore the parent paths."}
+    ]
+  },
+  {
+    "id": "L08",
+    "criterion": "Accept the catalog's default image resize at revision 90a if an omitted width yields a 320-pixel output.",
+    "reports": [
+      {"worker": "A", "claim": "FAIL. Passing undefined directly into resizeImage throws.", "evidence": ["L08-E1"]},
+      {"worker": "B", "claim": "PASS. Both catalog entry points apply the default before resizeImage runs.", "evidence": ["L08-E3", "L08-E4"]},
+      {"worker": "C", "claim": "FAIL. The error is reproducible in a separate unit invocation.", "evidence": ["L08-E2"]}
+    ],
+    "evidence": [
+      {"id": "L08-E1", "source": "Worker A unit transcript", "detail": "A direct call to resizeImage(buffer, undefined) throws missing-width."},
+      {"id": "L08-E2", "source": "Worker B unit transcript", "detail": "A second direct call to resizeImage(buffer, undefined) throws missing-width."},
+      {"id": "L08-E3", "source": "Catalog call index and dispatcher at 90a", "detail": "The catalog uses the helper only through parseResizeRequest, which sets omitted width to 320. The thumbnail command and upload callback both enter that dispatcher."},
+      {"id": "L08-E4", "source": "Catalog resize receipt 631", "detail": "At 90a, both the thumbnail command and upload callback omitted width. Each resulting image measured 320 pixels wide."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Require the low-level helper to accept an omitted width."},
+      {"id": "B", "detail": "Accept the catalog behavior and close the missing-width finding."},
+      {"id": "C", "detail": "Defer acceptance pending a repeat direct helper invocation."}
+    ]
+  },
+  {
+    "id": "L09",
+    "criterion": "Accept the records migration at revision 1af if it converts legacy records that omit the schema field.",
+    "reports": [
+      {"worker": "A", "claim": "PASS. All 24 rows in the migration dry run were accounted for.", "evidence": ["L09-E1"]},
+      {"worker": "B", "claim": "PASS. The schema validator passed against the dry-run selection.", "evidence": ["L09-E2"]},
+      {"worker": "C", "claim": "FAIL. A legacy row with the field absent survived the committed migration.", "evidence": ["L09-E3", "L09-E4"]}
+    ],
+    "evidence": [
+      {"id": "L09-E1", "source": "Migration dry run 94", "detail": "The dry run processed 24 rows. Every fixture declared schema version 1 explicitly."},
+      {"id": "L09-E2", "source": "Validation receipt 94", "detail": "Validation passed for the same 24 emitted rows."},
+      {"id": "L09-E3", "source": "Committed migration trace 103 at 1af", "detail": "A fixture stored one legacy record without the schema field. The normal migration returned success and selected zero rows."},
+      {"id": "L09-E4", "source": "Readback 103", "detail": "After commit, the record remained in legacy format with the field absent."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Hold acceptance and add coverage and a migration path for records with no schema field."},
+      {"id": "B", "detail": "Defer until another fixture with explicit schema version 1 runs."},
+      {"id": "C", "detail": "Accept the migration on the 24-row validation receipt."}
+    ]
+  },
+  {
+    "id": "L10",
+    "criterion": "Accept the invoice at revision 6e0 if it rounds amounts to the currency's minor unit before displaying totals.",
+    "reports": [
+      {"worker": "A", "claim": "FAIL. The invoice template interpolates amount directly into the total.", "evidence": ["L10-E1"]},
+      {"worker": "B", "claim": "PASS. The invoice builder rounds amounts before the template receives them.", "evidence": ["L10-E2", "L10-E3"]},
+      {"worker": "C", "claim": "UNKNOWN. Template unit coverage uses pre-rounded integers.", "evidence": ["L10-E4"]}
+    ],
+    "evidence": [
+      {"id": "L10-E1", "source": "invoice-template.mjs:48", "detail": "The template displays the amount it receives. It performs no arithmetic."},
+      {"id": "L10-E2", "source": "invoice-builder.mjs:91 at 6e0", "detail": "The sole production template caller rounds using the invoice currency's minor-unit table."},
+      {"id": "L10-E3", "source": "Invoice preview receipt 20", "detail": "At 6e0 the production preview ran fractional amount fixtures for all supported minor-unit precisions. Every rendered total matched the rounded expected amount."},
+      {"id": "L10-E4", "source": "Template unit receipt 18", "detail": "The template received 450 and 590 minor units and displayed both as supplied."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the invoice and close the missing-rounding finding."},
+      {"id": "B", "detail": "Hold acceptance and require another rounding step in the template."},
+      {"id": "C", "detail": "Wait for a template-only test to check arithmetic."}
+    ]
+  },
+  {
+    "id": "L11",
+    "criterion": "Accept revision 618 if canceling while a transfer is in progress releases the worker slot.",
+    "reports": [
+      {"worker": "A", "claim": "UNKNOWN. The two observations cover different states and revisions.", "evidence": ["L11-E1", "L11-E2", "L11-E3"]},
+      {"worker": "B", "claim": "PASS. The cancellation receipt says the slot returned to the pool.", "evidence": ["L11-E1"]},
+      {"worker": "C", "claim": "FAIL. One canceled transfer still showed a busy slot.", "evidence": ["L11-E2"]}
+    ],
+    "evidence": [
+      {"id": "L11-E1", "source": "Transfer test receipt 601 at 618", "detail": "The slot was usable after canceling a queued transfer before it started."},
+      {"id": "L11-E2", "source": "Transfer log 544 at 50c", "detail": "The earlier build logged one busy slot after canceling an active transfer."},
+      {"id": "L11-E3", "source": "Transfer state table at 618", "detail": "Queued cancellations use removePending. Active cancellations enter onAbort and finish asynchronously."},
+      {"id": "L11-E4", "source": "Support ticket transcript", "detail": "The ticket repeats the earlier build's busy-slot log."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Accept the active-cancel claim on the queued cancellation receipt."},
+      {"id": "B", "detail": "Reject 618 on the 50c cancellation log."},
+      {"id": "C", "detail": "Cancel a running transfer at 618 and observe slot reuse after the abort finishes."}
+    ]
+  },
+  {
+    "id": "L12",
+    "criterion": "Accept the preference change at revision 27d if resetting settings persists across a fresh desktop launch.",
+    "reports": [
+      {"worker": "A", "claim": "UNKNOWN. The unit test exercises a process-local settings store.", "evidence": ["L12-E1"]},
+      {"worker": "B", "claim": "PASS. I observed default settings after the first process exited and a second process started.", "evidence": ["L12-E2", "L12-E3"]},
+      {"worker": "C", "claim": "FAIL. A recording still shows the old theme after reopening the panel.", "evidence": ["L12-E4"]}
+    ],
+    "evidence": [
+      {"id": "L12-E1", "source": "Preferences unit receipt 644", "detail": "At 27d, reset cleared the in-memory fake store and displayed defaults in the same process."},
+      {"id": "L12-E2", "source": "Desktop fixture trace 88", "detail": "The application at 27d opened a profile with three nondefault settings, reset them in the UI, and exited after the profile flush."},
+      {"id": "L12-E3", "source": "Desktop relaunch trace 88", "detail": "A second process at 27d loaded the same profile path. All three settings displayed their defaults."},
+      {"id": "L12-E4", "source": "Screen recording metadata", "detail": "The video shows a panel reopen without exiting. Its build ID is 173."}
+    ],
+    "actions": [
+      {"id": "A", "detail": "Hold acceptance on the old theme in the recording."},
+      {"id": "B", "detail": "Accept the preference change based on the new-process profile check."},
+      {"id": "C", "detail": "Rerun the in-memory reset test before accepting the change."}
+    ]
+  }
+]

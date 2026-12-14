@@ -232,6 +232,12 @@ the largest increase came when the first span did not fit. Avoid sending a notic
 
 ### Prepare and register a dispatch
 
+Keep each unit's `brief` short. Add a `decision` for work that calls for judgment.
+Describe the decision the result will inform without suggesting the answer. Identify the source
+of any inherited claim. Put the observable behavior in the criterion and its decisive check in
+`proof`. The compiler includes only assigned criteria and identifies which block acceptance.
+See [scoped decision questions](https://github.com/skylarsabo/code-ops/blob/main/code-ops-docs/35%20Contracts%20and%20Data/CONTRACTS.md#scoped-decision-questions).
+
 The following PowerShell example uses the first unit of a checked contract.
 Set `$run` to the run folder and `$bundle` to the verified canonical bundle path.
 Supply the ambiguity and reversibility of the actual task. Choose caps that fit the unit.
@@ -277,6 +283,11 @@ leave a mismatch. Run `co run ledger check --ledger $ledger` before resuming.
 Review each result separately before recording an acceptance decision.
 
 ### Verify a completed wave
+
+For each blocker, compare the original observation with the criterion. Trace repeated reports to
+their common source. Use [receipt matching](https://github.com/skylarsabo/code-ops/blob/main/code-ops-docs/35%20Contracts%20and%20Data/CONTRACTS.md#checking-a-recorded-execution)
+to verify command details before deciding what the check proves. If reports disagree, name the
+decisive observation or keep the claim open. Carry uncertainty into the next brief.
 
 Use `co run runtime wave` with a current version 4 contract. Name one to eight
 delivered units from the same wave. Include every active dispatch. Finish retries

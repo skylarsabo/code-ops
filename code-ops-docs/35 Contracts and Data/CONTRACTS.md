@@ -198,6 +198,19 @@ completeness. A selected view records its selected, required, and omitted sectio
 selection or byte overflow fails before replacing the output. Evidence:
 `scripts/context-bundle.mjs` and `evals/context-bundle/run.mjs`.
 
+### Scoped decision questions
+
+Version 4 units may carry a `decision` string. Write a single question in at most 32 words.
+Empty values, control characters and line breaks fail validation. Keep the question inside the unit's scope.
+The ten-word `brief` still names the task. For example, pair “Trace retry accounting” with
+“Do the two attempts prove two settled charges for this operation?”
+
+`co run prepare` includes this question only when supplied. It omits the run objective and
+marks assigned criteria as blocking or advisory. It prints the required Markdown headings.
+Judgment, execution, review and refutation briefs request evidence, confidence and counterevidence.
+Changing a unit's decision reopens acceptance for that unit and its dependents.
+Contracts without this field retain their previous acceptance bindings.
+
 ## Task-based routing
 
 Version 4 contracts may set `routingPolicy: "task-based"`. Each unit then supplies a
@@ -721,6 +734,25 @@ Reassigning direct responsibility also invalidates evidence when the same files 
 The latest eligible decision controls each criterion. All planned reports and a current pass for each blocker are required.
 Checkpoint the result together with both ledgers. The runtime verifier also checks the per-decision digests.
 See `scripts/acceptance-lib.mjs`, `scripts/report-evidence.mjs`, `scripts/run-contract.mjs` and `scripts/runtime-lib.mjs`.
+
+### Checking a recorded execution
+
+Before relying on a worker's execution claim, choose the expected command and full revision
+from the task. Use the recorded receipt ID. For a successful check on the current commit, run
+
+```powershell
+node scripts/co.mjs run receipt match RUN_RECEIPTS.md --only RCPT-001 --head (git rev-parse HEAD) --exit 0 -- node evals/worker-brief/run.mjs
+```
+
+`match` reads one existing ledger without running any recorded command. It requires a unique
+well-formed row with the expected revision, exit code and exact argument list. Exit 0 means
+those fields match. Exit 1 means invalid or different evidence. Exit 2 indicates a usage or read error.
+
+New receipts record an unknown revision when HEAD differs between command start and completion.
+Earlier receipts recorded the final HEAD only. Check the behavior the command exercised.
+A matching row cannot authenticate its author,
+establish the state of uncommitted files or prove coverage. Preserve UNKNOWN for a missing check.
+Use the separate replay command only for a trusted command within the granted scope.
 
 ## Compatibility
 

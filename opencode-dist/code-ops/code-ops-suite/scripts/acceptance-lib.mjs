@@ -11,7 +11,7 @@ export const ACCEPT_HEADER = '| criterion | attempt | verdict | proof | accepted
 /** @typedef {{ criterion: string, attempt: number, verdict: string, proof: string, actor: string, reason: string }} Decision */
 /** @typedef {{ owner: string, inputs: string }} Binding */
 /** @typedef {Decision & { binding: Binding | null }} AcceptanceRow */
-/** @typedef {{ id: string, kind: string, brief: string, artifact: string, scope: string[], reportSections?: string[], dependsOn: string[], qualityCriteria: string[] }} Unit */
+/** @typedef {{ id: string, kind: string, brief: string, decision?: string, artifact: string, scope: string[], reportSections?: string[], dependsOn: string[], qualityCriteria: string[] }} Unit */
 /** @typedef {{ version: number, runId: string, head: string, quality: { criteria: Criterion[] }, context?: { snapshotId: string }, units: Unit[] }} Contract */
 /** @typedef {ReturnType<typeof import('./ledger-grammar.mjs').replayDispatchJournal>} Journal */
 
@@ -112,7 +112,8 @@ export function acceptanceBinding(root, contract, criterion, journal, verifiedRe
     else if (!verifiedReports.has(id)) {
       verifiedReports.set(id, verifyDispatchReport(root, artifact, journal.reports.get(id), reportSections));
     }
-    return { id, artifact, kind, brief, scope: [...unit.scope].sort(), sections: [...reportSections].sort(),
+    return { id, artifact, kind, brief, ...('decision' in unit ? { decision: unit.decision } : {}),
+      scope: [...unit.scope].sort(), sections: [...reportSections].sort(),
       direct: unit.qualityCriteria.includes(criterion.id), dependsOn: [...unit.dependsOn].sort(),
       report: verifiedReports.get(id) ?? null };
   });

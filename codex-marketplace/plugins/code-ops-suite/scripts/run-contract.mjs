@@ -27,9 +27,9 @@ const QUALITY = new Set(['dimensions', 'criteria']);
 const CRITERION = new Set(['id', 'dimension', 'description', 'oracle', 'proof', 'blocking', 'owner']);
 const BUDGET = new Set(['maxDispatches', 'maxParallel', 'maxRetriesPerUnit']);
 const UNIT = new Set(['id', 'phase', 'wave', 'lens', 'mode', 'role', 'kind', 'model', 'tier', 'effort', 'brief', 'scope', 'artifact', 'dependsOn', 'qualityCriteria', 'tokenBudget']);
-const UNIT_V4 = new Set([...UNIT, 'validates', 'independentOf', 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections']);
+const UNIT_V4 = new Set([...UNIT, 'validates', 'independentOf', 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections', 'decision']);
 const OPTIONAL_UNIT = new Set(['tokenBudget']);
-const OPTIONAL_UNIT_V4 = new Set([...OPTIONAL_UNIT, 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections']);
+const OPTIONAL_UNIT_V4 = new Set([...OPTIONAL_UNIT, 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections', 'decision']);
 const ORCHESTRATION = new Set(['mode', 'minOperatives', 'minParallel', 'singleUnitReason']);
 const OPTIONAL_ORCHESTRATION = new Set(['singleUnitReason']);
 const TOKEN_BUDGET = new Set(['input', 'output', 'reasoning']);
@@ -222,6 +222,10 @@ function validate(c, root, warnings = []) {
     if (unit.kind === 'refutation' && (rank < TIER_RANK.strong || unit.effort !== 'high')) errors.push(`${unit.id || expected} violates refutation routing floor`);
     if (['breadth', 'mechanical'].includes(unit.kind) && ['high', 'xhigh'].includes(unit.effort)) errors.push(`${unit.id || expected} violates breadth/mechanical effort ceiling`);
     if (typeof unit.role !== 'string' || !unit.role || typeof unit.brief !== 'string' || !unit.brief.trim() || words(unit.brief) > 10) errors.push(`${unit.id || expected} needs role and a brief of at most ten words`);
+    if ('decision' in unit && (typeof unit.decision !== 'string' || !unit.decision.trim()
+      || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(unit.decision) || words(unit.decision) > 32)) {
+      errors.push(`${unit.id || expected} decision must be one nonempty line of at most 32 words`);
+    }
     if (taskBased && (typeof unit.routingRationale !== 'string' || !unit.routingRationale.trim() || words(unit.routingRationale) > 20)) errors.push(`${unit.id || expected} needs a routingRationale of at most twenty words`);
     if (!taskBased && ('routingRationale' in unit || 'peerException' in unit)) errors.push(`${unit.id || expected} task-based routing fields require routingPolicy task-based`);
     if (unit.peerException !== undefined) {
@@ -584,7 +588,7 @@ function suggestGroupedFind(contract, path, root) {
     const consumers = contract.units.filter((other) => other.dependsOn.includes(unit.id) || other.independentOf.includes(unit.id));
     if (consumers.some((other) => !other.validates.includes(unit.id))) continue;
     const key = JSON.stringify([unit.wave, unit.phase, unit.scope, unit.model, unit.tier, unit.roundBudget,
-      unit.dependsOn, unit.qualityCriteria, unit.reportSections, consumers.map((other) => other.id)]);
+      unit.dependsOn, unit.qualityCriteria, unit.reportSections, unit.decision, consumers.map((other) => other.id)]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(unit);
   }

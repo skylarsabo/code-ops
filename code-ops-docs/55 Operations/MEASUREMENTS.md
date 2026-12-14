@@ -1525,3 +1525,32 @@ include lead guidance inline.
 These are file sizes. The trial varied the task instruction while the installed
 contracts stayed fixed. Do not add the file size reductions to the measured
 token savings.
+
+## Worker briefs and lead judgment, 2026-12-14
+
+Two fresh Sol 6.2 readers at high effort assessed the same synthetic restart trace
+under a 120-word cap. Both withheld approval, recognized that two send attempts
+did not prove two deliveries and requested a receiver check. Only the revised
+brief produced Markdown headings that passed the report collector. Neither reader
+gave a confidence label. The final compiler names the three labels explicitly.
+A fresh reader then used the requested headings and labeled the duplicate
+delivery claim speculative. This was a follow-up on the same trace.
+
+Six fresh Sol 6.2 readers at high effort assessed the same twelve
+[lead judgment packets](../../evals/lead-judgment/README.md). Three received
+the existing disconfirmation guidance. Three also received the proposed
+lead guidance on tracing sources and checking disputed claims. Paired launches
+alternated which instruction went first. Each reader could read only its assigned
+input and write its answer under the trial instructions. Answers were graded
+after collection. All six submissions were valid.
+
+| Guidance | Supported decisions per run | False accepts | False rejects | Dropped blockers | Needless deferrals |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Existing | 12, 12, 12 | 0 | 0 | 0 | 0 |
+| With lead guidance | 12, 12, 12 | 0 | 0 | 0 | 0 |
+
+The trial required at least one fewer false acceptance without additional
+errors. The baseline left no room for that improvement. These were twelve
+distinct cases repeated three times per arm. The result does not establish
+a gain in accuracy or measure end-to-end delivery. For a further trial, use
+unseen cases with partial logs and multiple plausible actions.

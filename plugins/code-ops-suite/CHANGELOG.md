@@ -4,6 +4,11 @@ All notable changes to this plugin are documented here. Versions track
 `.claude-plugin/plugin.json` and the matching entry in the marketplace.
 
 
+## 2.104.0
+- Give workers a scoped decision question, blocking priorities and exact report headings. Reopen affected acceptance decisions when the question changes.
+- Guide leads to resolve conflicting reports and check execution claims. Match a recorded command, revision and exit status without replay.
+- Preserve literal hashes in report headings and require distinct sections. Withhold the recorded revision when HEAD changes during a check.
+
 ## 2.85.0
 - Add a per-host workspace layout. Each host keeps worktrees and scratch in one self-ignored folder at the repository top, as the workspace-layout technique lists. Add `scripts/workspace-layout.mjs` and `co workspace`. The dispatch guard gives a once-per-directory advisory for a write outside the repository or a `git worktree add` outside the host folder, and never denies or rewrites. Off switch: `CODE_OPS_WORKSPACE_GUARD`. Session start creates the folders. `conform` runs `ensure` and `check` and reports stray worktrees. The subagent git guard denial now names the host worktrees folder. `check-no-deps` and the citation index skip linked worktrees and untracked host scratch, and still scan tracked files there.
 

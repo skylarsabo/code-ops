@@ -1,5 +1,9 @@
 # Evals and calibration
 
+Lead judgment uses twelve synthetic cases to isolate acceptance from the worker's own accuracy.
+The blind input carries instructions and case packets. The scorer loads the separate key and pairs
+results by case. See `evals/lead-judgment/judge.mjs:22` and `evals/lead-judgment/judge.mjs:127`.
+
 Desktop enabled-model regressions cover default-hidden old dates, show/hide precedence, current-store revocation, configured missing/malformed stores, and bootstrap order: the provider fixture waits for config completion, while config makes zero SDK catalog requests (`evals/opencode-enabled-models/run.mjs:320`, `evals/opencode-enabled-models/run.mjs:402`). Final execution cases exercise both insertion orders of equal-date live models, hidden tie losers, explicit pins and overrides, while startup refuses ambiguous tied defaults (`evals/opencode-enabled-models/run.mjs:405`). Direct policy fixtures check independent provider/family groups, newer dates clearing earlier tie ambiguity, strict calendar boundaries, impossible/missing dates, conservative unsupported ISO forms and minimal routing revision sensitivity (`evals/opencode-enabled-models/run.mjs:448`). Existing dispatch, ladder and execution mutants remain required.
 
 Charter: deterministic regression evals, judgment fixtures, and the calibration graph. Excludes the workflow configuration that schedules them.

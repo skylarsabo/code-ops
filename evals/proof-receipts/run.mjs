@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Proof-receipts regression eval — pins the two anti-cheat guards: run-proof.mjs (fabricated
-// tool output: a receipt row per real run, replayed fail-closed on exit codes, with the
-// ledger itself treated as an injection surface) and check-proof-integrity.mjs (add-only
+// tool output: a receipt row per real run, matched read-only or replayed fail-closed on exit
+// codes, with the ledger treated as an injection surface) and check-proof-integrity.mjs (add-only
 // proof tests: hash pins that only an explicit, loudly-reported PROOF-AMENDED line may move).
 // All fixtures are throwaway dirs under mkdtempSync — nothing in the repo is touched.
 //
@@ -69,9 +69,67 @@ try {
   const v3 = run([runProof, 'verify', ledger, '--only', 'RCPT-001', '--root', dirA]);
   check('verify --only replays just the named receipt', v3.status === 0 && !/RCPT-003/.test(v3.stdout || ''), (v3.stdout || '') + (v3.stderr || ''));
 
+  // A match may inspect historical commands even when replay would have side effects.
+  const matchLedger = join(dirA, 'MATCH_RECEIPTS.md');
+  const claimedHead = 'a'.repeat(40);
+  const zeros = '0'.repeat(64);
+  const matchArgv = ['node', '-e', "require('node:fs').writeFileSync('match-spawned', 'yes')", '--', 'two words', 'quo"te', '', '--exit'];
+  const commandCell = matchArgv.map((arg) => JSON.stringify(arg)).join(' ');
+  const matchRow = `| RCPT-001 | 2026-07-06T00:00:00.000Z | ${claimedHead} | 0 | ${zeros} | ${commandCell} |`;
+  const otherRow = matchRow.replace('RCPT-001', 'RCPT-002');
+  const malformedRow = '| RCPT-001 | incomplete |';
+  const match = ({ id = 'RCPT-001', head = claimedHead, exit = '0', argv = matchArgv } = {}) =>
+    run([runProof, 'match', matchLedger, '--only', id, '--head', head, '--exit', exit, '--', ...argv], dirA);
+
+  const matchText = [matchRow, otherRow, '| RCPT-003 | incomplete |'].join('\r\n');
+  writeFileSync(matchLedger, matchText);
+  const exact = match();
+  check('match accepts the named row and prints only the receipt ID', exact.status === 0 && exact.stdout.trim() === 'ok RCPT-001' && !exact.stderr, `status ${exact.status}`);
+  check('match leaves the ledger unchanged and does not execute the command', readFileSync(matchLedger, 'utf8') === matchText && !existsSync(join(dirA, 'match-spawned')));
+  const wrongCommand = match({ argv: [...matchArgv.slice(0, -1), '--head'] });
+  check('match checks every argv token and keeps commands out of diagnostics', wrongCommand.status === 1 && !`${wrongCommand.stdout}${wrongCommand.stderr}`.includes('match-spawned'));
+  check('match requires an exact HEAD', match({ head: 'b'.repeat(40) }).status === 1);
+  check('match refuses a shortened SHA in the claim', match({ head: claimedHead.slice(0, 12) }).status === 2);
+  check('match checks the recorded exit', match({ exit: '1' }).status === 1);
+
+  const recordedCells = rows[1].split('|');
+  const sha256Head = 'b'.repeat(64);
+  recordedCells[3] = ` ${sha256Head} `; // Exercise the recorded format without requiring a test repository.
+  writeFileSync(matchLedger, recordedCells.join('|'));
+  const recordedMatch = match({ id: 'RCPT-002', head: sha256Head, exit: '1', argv: ['node', '-e', 'process.exit(1)'] });
+  check('match accepts an exact nonzero receipt and a full SHA-256 HEAD', recordedMatch.status === 0, `status ${recordedMatch.status}`);
+
+  // Detached test refs let rev-parse observe movement without creating commits.
+  const moving = join(dirA, 'moving');
+  for (const name of ['objects', 'refs']) mkdirSync(join(moving, '.git', name), { recursive: true });
+  writeFileSync(join(moving, '.git', 'HEAD'), claimedHead);
+  const movedHead = 'b'.repeat(40);
+  const move = ['node', '-e', "require('node:fs').writeFileSync('.git/HEAD','b'.repeat(40))"];
+  const driftFile = join(moving, 'receipts.md');
+  const stable = run([runProof, 'record', '--receipts', driftFile, '--', 'node', '--version'], moving);
+  const drift = run([runProof, 'record', '--receipts', driftFile, '--', ...move], moving);
+  const observed = readFileSync(driftFile, 'utf8').split('\n').filter((line) => line.startsWith('| RCPT-'));
+  check('record retains a stable revision and withholds a moving one', stable.status === 0 && drift.status === 0
+    && observed[0].includes(`| ${claimedHead} |`) && observed[1].includes('| unknown |'));
+  check('match cannot attribute the moving command to its final revision',
+    run([runProof, 'match', driftFile, '--only', 'RCPT-002', '--head', movedHead, '--exit', '0', '--', ...move], moving).status === 1);
+
+  for (const [name, content] of [
+    ['only an unrelated successful row', otherRow],
+    ['duplicate rows', [matchRow, matchRow].join('\n')],
+    ['a valid row plus a malformed duplicate', [matchRow, malformedRow].join('\n')],
+    ['a row with missing fields', malformedRow],
+    ['a malformed output hash', matchRow.replace(zeros, 'bad-hash')],
+    ['a malformed timestamp', matchRow.replace('2026-07-06T00:00:00.000Z', '2026-02-31T00:00:00.000Z')],
+    ['a malformed command cell', matchRow.replace('"node" "-e"', '"node""-e"')],
+  ]) {
+    writeFileSync(matchLedger, content);
+    const rejected = match();
+    check(`match rejects ${name}`, rejected.status === 1, `status ${rejected.status}`);
+  }
+
   // (d) the ledger is an injection surface: refuse traversal and shell metacharacters.
   const badLedger = join(dirA, 'BAD_RECEIPTS.md');
-  const zeros = '0'.repeat(64);
   writeFileSync(badLedger, [
     '# Run receipts', '',
     '| id | recorded (UTC) | head | exit | sha256(output) | command |',
@@ -169,4 +227,4 @@ if (fails.length) {
   for (const f of fails) console.error('  x ' + f);
   process.exit(1);
 }
-console.log(`\nPASS — proof-receipts eval: ${count} checks — record tees + appends + passes exit codes through; verify replays fail-closed and refuses traversal/metacharacters; proof pins fail closed on tamper/deletion and only move via a loud PROOF-AMENDED.`);
+console.log(`\nPASS — proof-receipts eval: ${count} checks — record appends receipts and passes exit codes through, match checks claims without replay, verify fails closed on drift or unsafe rows, and proof pins require a loud PROOF-AMENDED.`);

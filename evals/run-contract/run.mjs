@@ -88,6 +88,13 @@ try {
   save(panel(['refutation-scope', 'refutation-oracle', 'refutation-evidence'])); r = run(['check', '--contract', path, '--root', REPO]); check('an odd refutation panel of distinct lenses compiles', r.status === 1 && compiles(r.out), r.out);
   save(panel(['refutation-scope', 'refutation-oracle', 'refutation-scope'])); r = run(['check', '--contract', path, '--root', REPO]); check('a refutation panel that repeats a lens fails closed', r.status === 1 && /D-001 refutation panel repeats lens refutation-scope/.test(r.out), r.out);
   const taskBased = () => { const value = calibration(); delete value.calibration; value.lead = { model: 'gpt-5.6-sol', tier: 'frontier', effort: 'high' }; value.routingPolicy = 'task-based'; value.units = value.units.map((unit) => ({ ...unit, routingRationale: 'role floor and task ambiguity' })); return value; };
+  for (const decision of [null, ' ', 'a\nScope: b', 'a\u2028b', 'word '.repeat(33)]) {
+    const plan = taskBased();
+    plan.units[0].decision = decision;
+    save(plan);
+    r = run(['check', '--contract', path, '--root', REPO]);
+    check(`reject invalid decision ${JSON.stringify(decision)?.slice(0, 16)}`, r.status === 1 && /D-001 decision must/.test(r.out), r.out);
+  }
   save(taskBased()); r = run(['check', '--contract', path, '--root', REPO]); check('task-based routing permits an ordinary strong judgment unit under a frontier lead', r.status === 1 && compiles(r.out), r.out);
   const opusLead = taskBased(); opusLead.lead = { model: 'claude-opus-5-5', tier: 'strong', effort: 'medium' }; save(opusLead); r = run(['check', '--contract', path, '--root', REPO]); check('an Opus 5.5 session lead at medium effort compiles without a warning', r.status === 1 && compiles(r.out) && !/^! /m.test(r.out), r.out);
   const haikuLead = taskBased(); haikuLead.lead = { model: 'claude-haiku-4-5-20251001', tier: 'light', effort: 'medium' }; save(haikuLead); r = run(['check', '--contract', path, '--root', REPO]); check('a Haiku session lead compiles with a below-strong warning', r.status === 1 && compiles(r.out) && /^! lead tier light is below strong/m.test(r.out), r.out);

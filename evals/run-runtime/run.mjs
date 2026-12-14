@@ -433,6 +433,12 @@ try {
   r = evidenceRuntime('replan', evidenceRefs);
   check('administrative replan preserves both matching decisions', r.status === 0 && unresolvedEvidence().length === 0, r.out);
 
+  evidenceContract.units[2].decision = 'Can we accept the new behavior?';
+  writeEvidenceContract();
+  check('a changed worker decision reopens the affected criterion', onlyQ002('MISSING'));
+  delete evidenceContract.units[2].decision;
+  writeEvidenceContract();
+
   // D-002 is already a dependency of D-003. The evidence set stays the same when
   // D-002 ceases to directly validate Q-002, but its responsibility has changed.
   evidenceContract.units[1].qualityCriteria = ['Q-001'];

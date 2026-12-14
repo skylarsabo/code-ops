@@ -256,6 +256,16 @@ In one tool call, gather numbered matches with enough context to decide and run
 independent checks. Allow time for completion before polling. Reuse unchanged evidence.
 Expand for gaps, conflicts, risk or required verification.
 
+Give each judgment or implementation unit a scoped decision question in `decision`.
+Keep unrelated context private. Label inherited assumptions and cite their source.
+
+Before accepting a blocker or forwarding a disputed claim, trace it to the original evidence.
+Count repeated reports from one source once. Resolve disagreement against the strongest
+counterevidence. Check that the command, tested revision and result cover the required behavior.
+Use `co run receipt match` for recorded execution claims. A matching receipt alone cannot prove relevance.
+Keep missing checks UNKNOWN. Request the smallest check that could change the decision.
+Report unresolved blockers and preserve uncertainty in the next brief.
+
 During long work, checkpoint decisions, rejected alternatives, revision, active work,
 blockers, proof and exact next steps in repository-approved artifacts at each phase boundary.
 After compaction, reconstruct from those artifacts and current state. Verify summary claims.

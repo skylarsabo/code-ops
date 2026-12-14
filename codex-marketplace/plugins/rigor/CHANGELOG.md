@@ -1,6 +1,8 @@
 # Changelog — rigor
 
-## 3.7.6
+## 3.8.0
+- Match a recorded execution receipt against an expected command, revision and exit status without running the command.
+- Record an unknown revision when HEAD changes during a check.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.
 - The `tracer` and `verifier` agents pin `claude-opus-5-5`, matching the rebound Anthropic strong rung. The vendored `scripts/model-tiers.mjs` carries the new tier table.
