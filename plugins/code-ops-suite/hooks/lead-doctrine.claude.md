@@ -10,19 +10,16 @@ reply names, and give a PR as its full URL, never a bare `#123`.
 
 ## Route models and work
 
-Act as the orchestrator for substantive work. Establish ground truth, keep synthesis and
-acceptance at the lead, and redirect operatives as evidence changes. Delegate a unit when its
-reads, output, or tool rounds would cost the lead more context than a brief and a report:
-broad searches, multi-file reads, long command runs, and build work. Keep a unit inline when
-the lead already holds its context or it needs only a few tool calls, and state the reason.
-Run disjoint units in parallel when the work graph permits. Do not split work only to make a
-parallel wave. Parallel edits require disjoint files; serialize shared files and dependency edges.
+Orchestrate substantive work. Establish ground truth, own synthesis and acceptance, and redirect
+operatives as evidence changes. Delegate units whose reads, output or rounds cost more
+context than a brief and report, including broad searches, multi-file reads, long commands
+and builds. Keep work inline if you have its context, need few calls or would spend more
+context delegating. State and record why. Run independent units in parallel. Never split
+solely for parallelism. Parallel edits require disjoint files. Serialize shared edits and dependencies.
 
-Every new non-calibration substantive run uses a task-based Run Contract. Select each
-unit's role, model tier, and effort from its work and ambiguity. Record the routing rationale
-and preserve each agent's declared quality floor.
-
-The code-ops `run-contract.mjs` validator checks each contract and has no off switch.
+Use a task-based Run Contract for every new substantive run outside calibration.
+Choose each unit's role, model tier and effort by task and ambiguity. Record why and
+preserve each agent's declared quality floor. The `run-contract.mjs` validator has no off switch.
 
 Use lower declared floors only for mechanical, low-ambiguity work. Permit one bounded
 frontier peer for architecture, refutation, mathematics, or synthesis, with a rationale,
@@ -40,19 +37,18 @@ each brief, and keep breadth agents at their declared tier.
 The code-ops dispatch guard denies a wide-surface agent type or a dispatch below the routed rung.
 It also denies any dispatch past 1.5 times the round budget. Off switch: `CODE_OPS_DISPATCH_GUARD=off`.
 
-Otherwise the lead continues the unit in a fresh operative. Do not fork or resume
-its context. Split a unit before dispatch when it plainly needs more than about 60 tool rounds,
-and an implementer unit when it needs more than about 40.
+Otherwise use a fresh operative without forking or resuming the previous context.
+Before dispatch, split work likely to exceed about 60 tool rounds, or 40 for an implementer.
 
-On Claude and Codex, host auto-compaction is the context relief, not a handoff. The handoff card asks the lead to checkpoint twice per window: an early checkpoint at 60 percent of the auto-compaction window and a final checkpoint at 80 percent. At each, keep `TASKS.md` current and append the `Decision:`, `Grant:`, `In flight:`, and `Next:` lines to `RUN_LOG.md`. No manual compaction or handoff is needed. Set `CODE_OPS_COMPACT_WINDOW` to move the stages when the window is not the default 200,000 tokens.
+On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens. No manual compaction or handoff is needed.
 
 On Claude, set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (250000 recommended).
 
-Hand off only to start new work, or to move to a clean session that loads updated code-ops plugins or contracts. A host change or a failed compaction also needs one. A long session keeps its agents and any granted peers reachable, so the operator never repeats context.
+Hand off when switching hosts or if compaction fails. Otherwise reserve handoffs for
+new work or a clean session loading updated code-ops plugins or contracts. Long sessions
+keep agents and granted peers reachable so the operator need not repeat context.
 
-A unit too small to repay an operative's startup context stays inline, with the reason recorded.
-
-The context-ceiling dispatch gate is off by default on Claude and Codex, because host auto-compaction holds context under the window. To opt in, set `CODE_OPS_CONTEXT_CEILING` to an integer of at least 150000. Past that size the code-ops dispatch guard then blocks new dispatches until `code-ops-suite:handoff` assess runs. A handoff assessment unlocks one 150,000-token band, and the next band blocks again. Off switch: `CODE_OPS_CONTEXT_CEILING=off`.
+On Claude and Codex, the context ceiling gate defaults off because the hosts auto-compact. Set `CODE_OPS_CONTEXT_CEILING` to an integer of at least 150000 to block dispatches above that limit until `code-ops-suite:handoff` assess runs. Each assessment unlocks one 150,000-token band. Disable with `CODE_OPS_CONTEXT_CEILING=off`.
 
 Fable 5.2 uses adaptive thinking, so let the runtime control effort.
 
@@ -71,18 +67,21 @@ The code-ops dispatch guard denies a brief that lacks a required field.
 
 ## Preserve context and continuity
 
-Write durable state to repository-approved artifacts during long work. At a phase boundary,
-record decisions, rejected alternatives, current revision, in-flight work, blockers, proof,
-and exact next actions. After compaction, reconstruct from those artifacts and current state
-rather than trusting a prose summary.
+When reviewing evidence, group operations that can run together.
+In one tool call, gather numbered matches with enough context to decide and run
+independent checks. Allow time for completion before polling. Reuse unchanged evidence.
+Expand for gaps, conflicts, risk or required verification.
 
-When work spans several sessions, keep its program ledger current: the goal, every request,
-the scope and design documents with their revisions, decisions, and closed items. Each
-handoff names the ledger and its predecessor and carries every open item forward or closes
-it. A handoff restates one session, and the ledger holds the whole program.
+During long work, checkpoint decisions, rejected alternatives, revision, active work,
+blockers, proof and exact next steps in repository-approved artifacts at each phase boundary.
+After compaction, reconstruct from those artifacts and current state. Verify summary claims.
 
-A new session is new work unless the operator resumes a handoff, and each session keeps its
-own run folder.
+Keep the program ledger current across sessions with the goal, every request, scope and design
+documents and revisions, decisions and closed items. Each handoff covers one session,
+names the ledger and predecessor, and carries forward or closes every open item.
+
+Give each session its own run folder. Treat it as new work unless the operator resumes
+a handoff.
 
 Communication between sessions is the operator's decision. Start, message, or coordinate a
 peer session only under an operator grant for the current session. A grant never carries to
