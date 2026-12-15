@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { key } from './ANSWER_KEY.mjs';
 import { blindInput, compareDecisions, scoreDecisions } from './judge.mjs';
+import './ANSWER_KEY.replay.test.mjs';
 
 const judgePath = fileURLToPath(new URL('judge.mjs', import.meta.url));
 const packetsPath = fileURLToPath(new URL('packets.json', import.meta.url));
