@@ -94,11 +94,16 @@ function reportSectionProblems(text, sections) {
  * @param {import('./ledger-grammar.mjs').ReportBinding | undefined} report
  * @param {string[]} sections
  */
-export function verifyDispatchReport(root, artifact, report, sections = []) {
+export function readVerifiedReport(root, artifact, report, sections = []) {
   if (!report) throw new Error('dispatch report has no bound digest; validate the legacy report with dispatch-ledger.mjs bind-report');
   if (report.reportRootSha256 && report.reportRootSha256 !== reportRootDigest(root)) throw new Error(`report root differs from dispatch for ${artifact}`);
   if (report.path !== artifact) throw new Error(`bound report path differs from contract artifact: ${artifact}`);
   const bytes = checkedReportBytes(checkedDispatchReportPath(root, artifact), artifact, sections);
   if (sha256(bytes) !== report.sha256) throw new Error(`report digest mismatch: ${artifact}`);
-  return report;
+  return { report, bytes };
+}
+
+/** @type {(...args: Parameters<typeof readVerifiedReport>) => import('./ledger-grammar.mjs').ReportBinding} */
+export function verifyDispatchReport(...args) {
+  return readVerifiedReport(...args).report;
 }

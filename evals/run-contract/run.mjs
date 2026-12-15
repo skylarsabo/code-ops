@@ -8,6 +8,7 @@ import { PROVIDER_TIERS } from '../../scripts/model-tiers.mjs';
 import { actorError } from '../../scripts/acceptance-lib.mjs';
 import { AGENT_ROUND_BUDGET, CONTRACT_KINDS, CONTRACT_KIND_OF, DEFAULT_ROUND_BUDGET, KINDS as ROUTE_KINDS, SIZE_MEDIAN_ROUNDS, SIZE_ROUND_BUDGET, UNIT_SIZES, budgetAdvisory, defaultRoundBudget } from '../../scripts/route-unit.mjs';
 import { tally, withDetail } from '../harness.mjs';
+import './synthesis.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)); const REPO = resolve(HERE, '..', '..'); const SCRIPT = join(REPO, 'scripts', 'run-contract.mjs'); const HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 const { fails: failures, check } = tally(withDetail);
@@ -88,6 +89,18 @@ try {
   save(panel(['refutation-scope', 'refutation-oracle', 'refutation-evidence'])); r = run(['check', '--contract', path, '--root', REPO]); check('an odd refutation panel of distinct lenses compiles', r.status === 1 && compiles(r.out), r.out);
   save(panel(['refutation-scope', 'refutation-oracle', 'refutation-scope'])); r = run(['check', '--contract', path, '--root', REPO]); check('a refutation panel that repeats a lens fails closed', r.status === 1 && /D-001 refutation panel repeats lens refutation-scope/.test(r.out), r.out);
   const taskBased = () => { const value = calibration(); delete value.calibration; value.lead = { model: 'gpt-5.6-sol', tier: 'frontier', effort: 'high' }; value.routingPolicy = 'task-based'; value.units = value.units.map((unit) => ({ ...unit, routingRationale: 'role floor and task ambiguity' })); return value; };
+  for (const checks of [[], null, 'id', ['retry', 'retry'], ['a b'], ['x'.repeat(49)], [false]]) {
+    const planned = taskBased();
+    planned.quality.criteria[0].checks = checks;
+    save(planned);
+    r = run(['check', '--contract', path, '--root', REPO]);
+    check('reject invalid named checks: ' + JSON.stringify(checks), r.status === 1 && /Q-001 checks require/.test(r.out), r.out);
+  }
+  const orphaned = taskBased();
+  orphaned.quality.criteria.push({ ...orphaned.quality.criteria[0], id: 'Q-003', checks: ['coverage'] });
+  save(orphaned);
+  r = run(['check', '--contract', path, '--root', REPO]);
+  check('a named check needs an assigned unit', r.status === 1 && /has checks but no assigned unit/.test(r.out), r.out);
   for (const decision of [null, ' ', 'a\nScope: b', 'a\u2028b', 'word '.repeat(33)]) {
     const plan = taskBased();
     plan.units[0].decision = decision;

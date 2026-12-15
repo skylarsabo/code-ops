@@ -129,6 +129,45 @@ function checkPreparedBrief() {
   result = run(small);
   check('pin instructions count against the prompt budget', result.status === 1 && /prompt byte budget exceeded/.test(result.out)
     && readFileSync(out).equals(pinnedPrompt), result.out);
+
+  const structured = {
+    ...valid, quality: { ...valid.quality, criteria: valid.quality.criteria.map((item, index) =>
+      ({ ...item, checks: [['focused-test', 'caller-trace'], ['unrelated-check'], ['edge-case']][index] })) },
+    units: [valid.units[0], { ...reviewer, qualityCriteria: ['Q-001', 'Q-003'] },
+      { ...reviewer, id: 'D-003', artifact: 'runs/prep-eval/EDGE.md', qualityCriteria: ['Q-002', 'Q-003'] }],
+  };
+  writeJson(contract, structured);
+  call('context-bundle.mjs', buildBundle);
+  result = run(prepare);
+  const structuredPrompt = readFileSync(out, 'utf8');
+  const rows = structuredPrompt.match(/^CHECK .+$/gm);
+  check('structured briefs list exactly one template per assigned check and explain provenance', result.status === 0
+    && rows?.join('\n') === ['CHECK Q-001 focused-test PASS|FAIL|UNKNOWN source-id',
+      'CHECK Q-001 caller-trace PASS|FAIL|UNKNOWN source-id', 'CHECK Q-003 edge-case PASS|FAIL|UNKNOWN source-id'].join('\n')
+    && /column one outside code fences/.test(structuredPrompt) && /UNKNOWN may use -/.test(structuredPrompt)
+    && /Reuse.*same origin/.test(structuredPrompt) && /cite evidence separately/.test(structuredPrompt)
+    && !/unrelated-check|Q-002|RESOLVE/.test(structuredPrompt), result.out);
+  const structuredReceipt = readFileSync(receiptPath);
+  const tightChecks = prepare.slice();
+  tightChecks[tightChecks.indexOf('--max-bytes') + 1] = String(Buffer.byteLength(structuredPrompt) - 1);
+  result = run(tightChecks);
+  check('structured check rows count against the prompt budget without replacing prior artifacts',
+    result.status === 1 && /prompt byte budget exceeded/.test(result.out) && readFileSync(out, 'utf8') === structuredPrompt
+    && readFileSync(receiptPath).equals(structuredReceipt), result.out);
+  result = run(verify);
+  check('the prepared receipt replays the structured check guidance', result.status === 0
+    && JSON.parse(result.out).promptSha256 === sha256(structuredPrompt), result.out);
+
+  const reviewBundle = join(runDir, 'bundles', 'D-002.json');
+  call('context-bundle.mjs', [...buildBundle.slice(0, -2).map((arg) => arg === unit.id ? reviewer.id : arg), '--out', reviewBundle]);
+  result = run(prepare.map((arg) => arg === unit.id ? reviewer.id : arg === bundle ? reviewBundle : arg));
+  const reviewPrompt = readFileSync(out, 'utf8');
+  check('resolution guidance names only the criterion whose other direct units are all independently validated',
+    result.status === 0 && /^.*Q-001.*RESOLVE.*$/m.test(reviewPrompt) && !/^.*Q-003.*RESOLVE.*$/m.test(reviewPrompt)
+    && /fresh independent review/.test(reviewPrompt) && /new source-id/.test(reviewPrompt), result.out);
+  writeJson(contract, valid);
+  call('context-bundle.mjs', buildBundle);
+
   result = run([...prepare, '--anchor', 'target.mjs:1', '--actor', `lead@${model}`]);
   check('preparation compiles a checked dispatch with an optional actual signer', result.status === 0, result.out);
   if (result.status !== 0) return;
@@ -139,7 +178,7 @@ function checkPreparedBrief() {
   check('the worker gets the collector heading syntax and claim checks',
     /## Evidence\n## Limits/.test(prompt) && /counterevidence/.test(prompt) && /receipt ID/.test(prompt)
     && /CONFIRMED.*PROBABLE.*SPECULATIVE/.test(prompt));
-  check('ordinary briefs carry no query instructions', !/co context query read/.test(prompt));
+  check('ordinary briefs carry no query or structured check instructions', !/co context query read|^CHECK Q-|RESOLVE/m.test(prompt));
   const viewBytes = readFileSync(viewPath);
   const view = JSON.parse(viewBytes);
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));

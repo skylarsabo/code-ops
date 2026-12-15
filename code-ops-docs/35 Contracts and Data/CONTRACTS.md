@@ -708,6 +708,67 @@ judgment. Evidence: `.github/workflows/validate.yml:23-67` and
 
 ## Acceptance and result
 
+### Reconcile worker evidence
+
+For a blocking decision that depends on multiple cases or workers, add `checks` to the
+version 4 criterion. List the cases before dispatch. An example is
+`"checks": ["mode-zero", "mode-one", "expiry"]`. Use distinct lowercase IDs of up to
+48 letters, digits or hyphens. Start each ID with a letter. Every named criterion needs
+a directly assigned unit. Each such unit covers all its checks. Give disjoint scopes
+different criteria. Dependencies still bind the decision but do not supply extra votes.
+
+The prepared brief includes each required row. Start each row in column one outside code
+fences. Use PASS or FAIL only for a decisive observation. Explain the
+observation and cite the underlying evidence in the surrounding text.
+
+```text
+CHECK Q-001 mode-zero PASS replay-1
+CHECK Q-001 mode-one UNKNOWN -
+CHECK Q-001 expiry PASS replay-1
+```
+
+Use a nonsecret source ID of 1 to 80 ASCII letters, digits, dots, underscores, colons
+or hyphens, starting with a letter or digit. Reuse the same ID for copied observations.
+Only UNKNOWN may use a dash for absent evidence. The harness counts exact source IDs once
+per check. Verify the underlying source and its relevance separately.
+
+After collecting reports, inspect the bound observations. For example, set `$run` to
+the run directory and execute the following command in PowerShell.
+
+```powershell
+node scripts/co.mjs run contract synthesize --contract "$run/RUN_CONTRACT.json" --dispatch-ledger "$run/DISPATCH_LEDGER.md"
+```
+
+Use `--criterion Q-001` to narrow the result. JSON lists each named check, its source
+IDs, report line numbers, coverage gaps and next actions. The `manual` array lists
+criteria without named checks. Those retain their existing acceptance path. The command
+requires at least one selected criterion with checks. A blocking FAIL or UNKNOWN exits 1.
+A successful inspection never signs the decision.
+
+| Observation | Result and action |
+| --- | --- |
+| Missing, duplicate or malformed row | UNKNOWN. Correct the evidence through the dispatch lifecycle. Never rewrite a bound report. |
+| Unknown observation | UNKNOWN. Obtain the missing observation or an independent resolution. |
+| Conflicting conclusive observations | UNKNOWN. Inspect the original sources and the suggested high-effort review targets. |
+| Unanimous, complete observations | Keep the verdict. Copied reports add no independent source. |
+
+For a material conflict, replan a fresh high-effort review or refutation. Assign the same
+criterion. Include every other direct unit in `dependsOn`, `validates` and `independentOf`.
+The reviewer must have a distinct actor and provide new evidence with a different source ID.
+Replace CHECK with RESOLVE for the disputed check, for example
+`RESOLVE Q-001 mode-one PASS replay-2`. Report the remaining checks normally. Only one
+resolution per check is allowed. It cannot replace missing rows or reverse unanimous,
+decisive evidence. Escalation is a recommendation. The command does not dispatch anyone.
+
+Any fully established failing requirement fails the criterion. PASS requires every check
+to pass. Otherwise keep UNKNOWN. Pending reports or dependencies prevent a conclusive
+decision. The owner can always record UNKNOWN. Named checks cannot be waived with N/A.
+The ledger appends every check verdict to the proof. Recording, finalization and runtime
+replay use the same verified report bytes and evidence rules. A change to the check list,
+resolution eligibility or evidence binding requires fresh acceptance.
+
+### Acceptance ledger
+
 `ACCEPTANCE_LEDGER.md` records the criterion, attempt number, verdict, proof, actor and reason in an append-only table.
 Version 4 appends an `acceptance-v1` comment to each new row. It binds the decision and owner to the criterion definition,
 the checked snapshot, and the relevant units and their dependencies. Keep this comment when copying a ledger.

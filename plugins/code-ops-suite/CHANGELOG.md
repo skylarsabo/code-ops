@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here. Versions track
 `.claude-plugin/plugin.json` and the matching entry in the marketplace.
 
 
+## 2.105.0
+- Reconcile named checks across worker reports before accepting a criterion. Show missing evidence, shared sources and conflicts. Require independent evidence for a resolution.
+- Preserve every named verdict in the acceptance ledger and recheck it during finalization and replay. Existing criteria without named checks keep their prior behavior.
+
 ## 2.104.0
 - Give workers a scoped decision question, blocking priorities and exact report headings. Reopen affected acceptance decisions when the question changes.
 - Guide leads to resolve conflicting reports and check execution claims. Match a recorded command, revision and exit status without replay.

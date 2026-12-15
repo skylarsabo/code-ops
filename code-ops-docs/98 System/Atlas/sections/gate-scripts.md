@@ -2,6 +2,13 @@
 
 Charter: repository gates, renderers, orchestration compilers, and hook behavior. Excludes workflow scheduling and eval fixtures.
 
+Version 4 criteria can name individual checks. The brief compiler prints the assigned checks
+and restricts resolution guidance to eligible reviewers (`scripts/worker-brief.mjs:152`).
+The synthesis helper reconciles every check against directly assigned reports
+(`scripts/synthesis-lib.mjs:105`). The acceptance path verifies the same observations
+when recording a decision and replaying it (`scripts/acceptance-lib.mjs:109`,
+`scripts/acceptance-lib.mjs:150`).
+
 The default posture is fail closed. Usage errors, malformed configuration, drifted generated output, untrusted documentation records, and invalid receipts fail. Process-risk advisories remain explicit exceptions. Atlas ambiguity is fail-safe: the checker calls a section stale rather than treating uncertain judgment as current. No tracked file stores a stamp: a section's citations are read at check time against the commit that last changed its prose, and a baseline that a shallow clone cannot read fails `--gate` unless the caller passes `--shallow-ok` (`scripts/atlas-check.mjs:33`, `scripts/atlas-check.mjs:51`).
 
 Model judgment no longer depends on repository-hosted review workflows. `local-review-gate.mjs` binds a clean feature branch, base, HEAD, binary diff, changed paths, two independent report identities, and a hash-chained receipt set. Ignored authority outputs cannot portably alias tracked Git paths. Physical identity retains lossless device and inode values on Windows. A shared index guard rejects assume-unchanged, skip-worktree, and submodule ambiguity before either local review or judgment planning reads worktree bytes. Publication verifies live remote base and feature refs and binds the destination repository to that same remote. `judgment-evals.mjs` compiles answer-key-free worker units from one matrix and binds declared model and execution policy to deterministic score receipts.
