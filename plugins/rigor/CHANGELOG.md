@@ -1,5 +1,10 @@
 # Changelog — rigor
 
+## 3.8.1
+- Share import resolution between source parsing and cached edge updates.
+- Stream command output during receipt verification so verbose commands retain their actual exit status.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+
 ## 3.8.0
 - Match a recorded execution receipt against an expected command, revision and exit status without running the command.
 - Record an unknown revision when HEAD changes during a check.

@@ -192,26 +192,17 @@ const names = (clause) => {
   }).filter((n) => n !== null);
 };
 
-// Import edges for one file: [{ spec, target, names: [{ local, imported }], relative, dynamic }].
-// `target` is a repository path when the specifier resolves against `exists`, else null.
-// `relative` marks a specifier that names a place in this tree, so a caller can tell an
-// unresolved relative path from a package name it was never going to resolve. `dynamic` marks a
-// non-literal `import(...)` argument, whose `spec` is the argument text as written: the edge is
-// listed rather than dropped, because a reader has to know the file loads something.
+// Cached specifiers can be resolved against a new tracked set without parsing the source again.
 /**
- * @param {string} text
  * @param {string} ext
  * @param {string} file
  * @param {(path: string) => boolean} exists
+ * @returns {(edge: {spec: string, relative: boolean, dynamic: boolean}) => string | null}
  */
-export function imports(text, ext, file, exists) {
-  /** @type {{ spec: string, target: string | null, names: ImportName[], relative: boolean, dynamic: boolean }[]} */
-  const out = [];
+export function importResolver(ext, file, exists) {
   const dir = posix.dirname(file);
   /** @type {(candidates: string[]) => string | null} */
   const first = (candidates) => candidates.find((c) => exists(c)) ?? null;
-  /** @type {(spec: string, target: string | null, edgeNames: ImportName[], relative: boolean, dynamic?: boolean) => void} */
-  const edge = (spec, target, edgeNames, relative, dynamic = false) => out.push({ spec, target, names: edgeNames, relative, dynamic });
 
   // A relative JavaScript specifier lands on itself when it already carries a resolvable
   // extension, then on the extension appended, then on an index file under it. A bare path is
@@ -252,49 +243,81 @@ export function imports(text, ext, file, exists) {
   /** @type {(name: string) => string | null} */
   const resolveRustMod = (name) => first([posix.join(dir, `${name}.rs`), posix.join(dir, name, 'mod.rs')]);
 
+  return ({ spec, relative, dynamic }) => {
+    if (dynamic) return null;
+    if (JS_FAMILY.includes(ext)) return resolveJs(spec);
+    if (ext === '.py') return resolvePy(spec);
+    if (ext === '.go') return resolveGo(spec);
+    if (ext === '.rs' && relative) return resolveRustMod(spec);
+    return null;
+  };
+}
+
+// Import edges for one file: [{ spec, target, names: [{ local, imported }], relative, dynamic }].
+// `target` is a repository path when the specifier resolves against `exists`, else null.
+// `relative` marks a specifier that names a place in this tree, so a caller can tell an
+// unresolved relative path from a package name it was never going to resolve. `dynamic` marks a
+// non-literal `import(...)` argument, whose `spec` is the argument text as written: the edge is
+// listed rather than dropped, because a reader has to know the file loads something.
+/**
+ * @param {string} text
+ * @param {string} ext
+ * @param {string} file
+ * @param {(path: string) => boolean} exists
+ */
+export function imports(text, ext, file, exists) {
+  /** @type {{ spec: string, target: string | null, names: ImportName[], relative: boolean, dynamic: boolean }[]} */
+  const out = [];
+  const resolveTarget = importResolver(ext, file, exists);
+  /** @type {(spec: string, edgeNames: ImportName[], relative: boolean, dynamic?: boolean) => void} */
+  const edge = (spec, edgeNames, relative, dynamic = false) => {
+    const target = resolveTarget({ spec, relative, dynamic });
+    out.push({ spec, target, names: edgeNames, relative, dynamic });
+  };
+
   if (JS_FAMILY.includes(ext)) {
     for (const m of text.matchAll(JS_STATIC)) {
       // The pattern's two alternatives set group 2 or group 3.
       const spec = m[2] ?? group(m, 3);
-      edge(spec, resolveJs(spec), names(m[1]), spec.startsWith('.'));
+      edge(spec, names(m[1]), spec.startsWith('.'));
     }
     // A re-export binds no local name, so it carries an edge and no names.
     for (const m of text.matchAll(JS_EXPORT_FROM)) {
       const spec = group(m, 1);
-      edge(spec, resolveJs(spec), [], spec.startsWith('.'));
+      edge(spec, [], spec.startsWith('.'));
     }
     for (const m of text.matchAll(JS_REQUIRE)) {
       const spec = group(m, 2);
-      edge(spec, resolveJs(spec), names(m[1]), spec.startsWith('.'));
+      edge(spec, names(m[1]), spec.startsWith('.'));
     }
     for (const m of text.matchAll(JS_DYNAMIC)) {
       const arg = group(m, 1).trim();
       const literal = JS_DYNAMIC_LITERAL.exec(arg);
       if (literal) {
         const spec = group(literal, 1);
-        edge(spec, resolveJs(spec), [], spec.startsWith('.'));
-      } else edge(arg, null, [], false, true);
+        edge(spec, [], spec.startsWith('.'));
+      } else edge(arg, [], false, true);
     }
   } else if (ext === '.py') {
     for (const m of text.matchAll(PY_FROM)) {
       const mod = group(m, 1);
-      edge(mod, resolvePy(mod), names(group(m, 2).replace(/[()]/g, '')), mod.startsWith('.'));
+      edge(mod, names(group(m, 2).replace(/[()]/g, '')), mod.startsWith('.'));
     }
-    for (const m of text.matchAll(PY_IMPORT)) edge(group(m, 1), resolvePy(group(m, 1)), [], false);
+    for (const m of text.matchAll(PY_IMPORT)) edge(group(m, 1), [], false);
   } else if (ext === '.go') {
     for (const m of text.matchAll(GO_BLOCK)) {
       for (const q of group(m, 1).matchAll(GO_QUOTED)) {
         const spec = group(q, 1);
-        edge(spec, resolveGo(spec), [], spec.startsWith('.'));
+        edge(spec, [], spec.startsWith('.'));
       }
     }
     for (const m of text.matchAll(GO_SINGLE)) {
       const spec = group(m, 1);
-      edge(spec, resolveGo(spec), [], spec.startsWith('.'));
+      edge(spec, [], spec.startsWith('.'));
     }
   } else if (ext === '.rs') {
-    for (const m of text.matchAll(RUST_MOD)) edge(group(m, 1), resolveRustMod(group(m, 1)), [], true);
-    for (const m of text.matchAll(RUST_USE)) edge(group(m, 1).replace(/\s+/g, ''), null, [], false);
+    for (const m of text.matchAll(RUST_MOD)) edge(group(m, 1), [], true);
+    for (const m of text.matchAll(RUST_USE)) edge(group(m, 1).replace(/\s+/g, ''), [], false);
   }
   return out;
 }

@@ -1,5 +1,9 @@
 # Changelog — researcher
 
+## 0.18.6
+- Share import resolution between source parsing and cached edge updates.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+
 ## 0.18.1
 - Refresh vendored scripts.
 

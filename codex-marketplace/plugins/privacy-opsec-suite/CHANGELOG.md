@@ -1,6 +1,8 @@
 # Changelog — privacy-opsec-suite
 
-## 2.7.6
+## 2.7.7
+- Share import resolution between source parsing and cached edge updates.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 - The `explorer` agent declares `effort: medium`, the Haiku 5.5 default, so it never inherits a session dial above the operator cap.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.

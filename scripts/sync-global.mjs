@@ -133,31 +133,34 @@ function syncContracts(activeHosts) {
 
   // --capture: a drifted live file becomes the new repo source. Two different live edits for
   // one source cannot both win, so that source fails instead of picking one silently.
+  const refusedSources = new Set();
   if (flags.capture) {
-    const captured = {};
+    const captured = new Map();
     for (const plan of plans) {
       for (const file of plan.files) {
         const c = classify(file, readSource(plan.source), state);
         if (c.kind !== 'drift') continue;
-        if (captured[plan.source] !== undefined && captured[plan.source] !== c.live) {
+        const candidate = captured.get(plan.source);
+        if (candidate && candidate.live !== c.live) {
           fail(plan.host, `${file}: conflicts with another live edit of ${plan.source}; capture one by hand`);
-          plan.refused = true;
+          refusedSources.add(plan.source);
           continue;
         }
-        captured[plan.source] = c.live;
-        line(dryRun ? 'would' : 'ok', plan.host, `capture ${file} -> ${join(SOURCE_DIR, plan.source)}`);
-        line('warn', plan.host, `${plan.source} is a derived render: port this edit into ${join(SOURCE_DIR, 'AGENTS.source.md')}, or render-global-contracts.mjs --check rejects it`);
+        if (!candidate) captured.set(plan.source, { host: plan.host, file, live: c.live });
       }
     }
-    for (const [name, text] of Object.entries(captured)) {
-      if (!dryRun) writeFileSync(join(SOURCE_DIR, name), text);
-      sources[name] = text;
+    for (const [name, { host, file, live }] of captured) {
+      if (refusedSources.has(name)) continue;
+      if (!dryRun) writeFileSync(join(SOURCE_DIR, name), live);
+      sources[name] = live;
+      line(dryRun ? 'would' : 'ok', host, `capture ${file} -> ${join(SOURCE_DIR, name)}`);
+      line('warn', host, `${name} is a derived render: port this edit into ${join(SOURCE_DIR, 'AGENTS.source.md')}, or render-global-contracts.mjs --check rejects it`);
     }
   }
 
   let stateChanged = false;
   for (const plan of plans) {
-    if (plan.refused) continue;
+    if (refusedSources.has(plan.source)) continue;
     const source = readSource(plan.source);
     const checks = plan.files.map((file) => classify(file, source, state));
     const drifted = checks.filter((c) => c.kind === 'drift');

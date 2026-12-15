@@ -69,6 +69,41 @@ try {
   const v3 = run([runProof, 'verify', ledger, '--only', 'RCPT-001', '--root', dirA]);
   check('verify --only replays just the named receipt', v3.status === 0 && !/RCPT-003/.test(v3.stdout || ''), (v3.stdout || '') + (v3.stderr || ''));
 
+  const verboseLedger = join(dirA, 'VERBOSE_RECEIPTS.md');
+  const verboseScript = 'verbose.mjs';
+  const writeVerbose = (exit) => writeFileSync(join(dirA, verboseScript), [
+    'process.stdout.write(Buffer.alloc(2 * 1024 * 1024, "replay-stdout"));',
+    'process.stderr.write(Buffer.alloc(2 * 1024 * 1024, "replay-stderr"));',
+    `process.exitCode = ${exit};`,
+  ].join('\n'));
+  writeVerbose(0);
+  const recordVerbose = spawnSync('node', [runProof, 'record', '--receipts', verboseLedger, '--', 'node', verboseScript],
+    { cwd: dirA, stdio: 'ignore' });
+  check('record succeeds with 2 MiB on each output stream', recordVerbose.status === 0, `status ${recordVerbose.status}`);
+  const verifyVerbose = () => run([runProof, 'verify', verboseLedger, '--root', dirA], dirA);
+  const verboseMatch = verifyVerbose();
+  check('verify accepts verbose output on both streams without exposing it',
+    verboseMatch.status === 0 && /ok RCPT-001\s+exit 0/.test(verboseMatch.stdout || '')
+    && !/replay-stdout|replay-stderr/.test(`${verboseMatch.stdout}${verboseMatch.stderr}`), verboseMatch.stdout?.split('\n').slice(2).join('\n'));
+  writeVerbose(7);
+  const verboseMismatch = verifyVerbose();
+  check('verify reports the real nonzero exit after verbose output',
+    verboseMismatch.status === 1 && /MISMATCH\s+RCPT-001\s+recorded exit 0, replay exited 7/.test(verboseMismatch.stdout || ''),
+    verboseMismatch.stdout?.split('\n').slice(2).join('\n'));
+
+  const changedOutputLedger = join(dirA, 'CHANGED_OUTPUT_RECEIPTS.md');
+  writeFileSync(changedOutputLedger, rows[0].replace(/[0-9a-f]{64}/, '0'.repeat(64)));
+  const changedOutput = run([runProof, 'verify', changedOutputLedger, '--root', dirA], dirA);
+  check('verify reports a single-stream output hash mismatch as advisory',
+    changedOutput.status === 0 && /ok RCPT-001\s+exit 0.*output hash differs/.test(changedOutput.stdout || ''), changedOutput.stdout);
+
+  const missingExecutableLedger = join(dirA, 'MISSING_EXECUTABLE_RECEIPTS.md');
+  writeFileSync(missingExecutableLedger, rows[0].replace(/\| node .* \|$/, '| ./missing-executable |'));
+  const missingExecutable = run([runProof, 'verify', missingExecutableLedger, '--root', dirA], dirA);
+  check('verify reports an executable spawn error as a mismatch',
+    missingExecutable.status === 1 && /MISMATCH\s+RCPT-001.*could not execute.*ENOENT/.test(missingExecutable.stdout || ''),
+    missingExecutable.stdout);
+
   // A match may inspect historical commands even when replay would have side effects.
   const matchLedger = join(dirA, 'MATCH_RECEIPTS.md');
   const claimedHead = 'a'.repeat(40);

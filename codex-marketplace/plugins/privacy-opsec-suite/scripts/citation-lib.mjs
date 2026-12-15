@@ -21,14 +21,13 @@ import { resolve, join, sep, basename } from 'node:path';
 // directory part is matched segment-by-segment so the path quantifiers cannot overlap (no ReDoS).
 // L-045: a segment unit is a path char, a bracketed route param ([id], [...slug], [[...opt]]), or a
 // parenthesized route group ((auth)). Each unit starts on a distinct char and brackets close before
-// the next unit, so the units cannot overlap either. A citation may start on a [ or ( unit only at a
-// token start, optionally after a ../, ./ or / prefix that the SEC-004 restore below puts back; a
-// [ or ( inside a path is never a fresh start, which keeps retries on a long path from multiplying.
-// The [ or ( lookahead runs before the lookbehind, so the lookbehind scans back only at those two
-// chars and a long / or ./ run adds no per-position backward scan.
+// the next unit, so the units cannot overlap either. Keep a leading hyphen even when no word
+// boundary starts the name, as in -(a).js or --.md. The punctuation branch accepts [, ( and -
+// at a token start, optionally after a ../, ./ or / prefix restored below. Check the next
+// character before scanning backward to avoid retrying the lookbehind at every slash.
 // PAR-013: a citation may also start on a . that opens a dot-led segment (.github/x.yml:1), with the
 // same token-start lookbehind. A . before . or / fails the \w lookahead, so traversal is unchanged.
-export const REF_RE = /(?:\b|(?=\.\w)(?<=^|[^\w.\/[\])-])|(?=[[(])(?<=(?:^|[^\w.\/[\])-])(?:\.{0,2}\/)*))((?:(?:[\w.-]|\[\[?[\w.-]+\]\]?|\([\w.-]+\))+\/)*(?:[\w.-]|\[\[?[\w.-]+\]\]?|\([\w.-]+\))+\.(?:mjs|cjs|js|tsx?|jsx|json|md|markdown|txt|ya?ml|toml|sh|py|rb|go|rs|java|cpp|cc|css|html?)):(\d+)\b/gi;
+export const REF_RE = /(?:\b|(?=\.\w)(?<=^|[^\w.\/[\])-])|(?=[[(-])(?<=(?:^|[^\w.\/[\])-])(?:\.{0,2}\/)*))((?:(?:[\w.-]|\[\[?[\w.-]+\]\]?|\([\w.-]+\))+\/)*(?:[\w.-]|\[\[?[\w.-]+\]\]?|\([\w.-]+\))+\.(?:mjs|cjs|js|tsx?|jsx|json|md|markdown|txt|ya?ml|toml|sh|py|rb|go|rs|java|cpp|cc|css|html?)):(\d+)\b/gi;
 
 export const VERIFIED_RE = /Verified-at:\s*([0-9a-f]{7,40}|HEAD)\b/i;
 

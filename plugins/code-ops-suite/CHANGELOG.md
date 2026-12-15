@@ -4,6 +4,11 @@ All notable changes to this plugin are documented here. Versions track
 `.claude-plugin/plugin.json` and the matching entry in the marketplace.
 
 
+## 2.106.1
+- Refresh import edges when tracked files change, including when a new file takes precedence over an existing target.
+- Stream command output during receipt verification so verbose commands retain their actual exit status.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+
 ## 2.106.0
 - Mark expired source IDs in `staleSources` to invalidate all copies on a criterion, including independent resolutions.
 - Bind named execution checks to the tested snapshot and exact command. Recheck receipts before accepting or replaying decisions.
