@@ -26,6 +26,31 @@ function review(text, overrides = {}) {
 const first = unit('D-001', 'CHECK Q-001 coverage PASS receipt:abcd');
 const second = unit('D-002', 'CHECK Q-001 coverage FAIL query.second');
 
+test('an audit invalidates every copy of an expired source and leaves unrelated failures intact', () => {
+  const audited = { ...criterion, checks: ['flush', 'purge'], staleSources: ['expired'] };
+  const copies = ['D-001', 'D-002'].map(id => unit(id, 'CHECK Q-001 flush FAIL expired\nCHECK Q-001 purge FAIL current'));
+  const partial = synthesize(audited, copies);
+  assert.equal(partial.verdict, 'FAIL');
+  assert.deepEqual(partial.checks.map(c => c.verdict), ['UNKNOWN', 'FAIL']);
+  assert.equal(partial.checks[0]?.issue, 'stale-source');
+  assert.equal(synthesize({ ...audited, staleSources: ['expired', 'current'] }, copies).verdict, 'UNKNOWN');
+  const resolver = review('RESOLVE Q-001 coverage PASS expired');
+  assert.equal(synthesize({ ...criterion, staleSources: ['expired'] }, [first, second, resolver]).verdict, 'UNKNOWN');
+});
+
+test('stale originals and resolutions cannot decide a check in either direction', () => {
+  for (const verdict of ['PASS', 'FAIL']) {
+    const stale = 'CHECK Q-001 coverage ' + verdict + ' old';
+    const copies = [unit('D-001', stale), unit('D-002', stale)];
+    const dispute = [first, second, review('RESOLVE Q-001 coverage ' + verdict + ' old')];
+    for (const reports of [copies, dispute]) {
+      const result = synthesize(criterion, reports, (_, row) => row.sourceId !== 'old');
+      assert.equal(result.verdict, 'UNKNOWN');
+      assert.equal(onlyCheck(result).issue, 'unverified-observation');
+    }
+  }
+});
+
 test('escalate only the disputed check after collecting all assigned rows', () => {
   const result = synthesize(criterion, [first, second]);
   assert.deepEqual(onlyCheck(result).escalation, {
@@ -98,7 +123,11 @@ test('a malformed row with an identifiable criterion leaves other criteria indep
 });
 
 test('comments and raw examples never count as checked evidence', () => {
-  for (const [start, end] of [['<!--', '-->'], ['<PRE class="example">', '</pre>'], ['<code>', '</code>']]) {
+  for (const prose of ['A literal `<!--` marker', 'Escape \\<pre> when quoting it.']) {
+    assert.equal(synthesize(criterion, [unit('D-001', prose + '\n' + first.text)]).verdict, 'PASS');
+  }
+  for (const [start, end] of [['<!--', '-->'], ['<PRE class="example">', '</pre>'], ['<code>', '</code>'],
+    ['Analysis prose <!--', '-->'], ['<!--closed--> <!--', '-->'], ['<!--\n--> notes <pre>', '</pre>']]) {
     const example = [start, first.text, end].join('\n');
     assert.equal(synthesize(criterion, [unit('D-001', example)]).verdict, 'UNKNOWN');
     assert.equal(synthesize(criterion, [unit('D-001', example + '\n' + second.text)]).verdict, 'FAIL');

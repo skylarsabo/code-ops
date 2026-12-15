@@ -146,7 +146,7 @@ function checkPreparedBrief() {
       'CHECK Q-001 caller-trace PASS|FAIL|UNKNOWN source-id', 'CHECK Q-003 edge-case PASS|FAIL|UNKNOWN source-id'].join('\n')
     && /column one outside code fences/.test(structuredPrompt) && /UNKNOWN may use -/.test(structuredPrompt)
     && /Reuse.*same origin/.test(structuredPrompt) && /cite evidence separately/.test(structuredPrompt)
-    && !/unrelated-check|Q-002|RESOLVE/.test(structuredPrompt), result.out);
+    && !/unrelated-check|Q-002|RESOLVE|contract observe/.test(structuredPrompt), result.out);
   const structuredReceipt = readFileSync(receiptPath);
   const tightChecks = prepare.slice();
   tightChecks[tightChecks.indexOf('--max-bytes') + 1] = String(Buffer.byteLength(structuredPrompt) - 1);
@@ -165,6 +165,44 @@ function checkPreparedBrief() {
   check('resolution guidance names only the criterion whose other direct units are all independently validated',
     result.status === 0 && /^.*Q-001.*RESOLVE.*$/m.test(reviewPrompt) && !/^.*Q-003.*RESOLVE.*$/m.test(reviewPrompt)
     && /fresh independent review/.test(reviewPrompt) && /new source-id/.test(reviewPrompt), result.out);
+
+  const [commandCriterion, unrelatedCriterion, artifactCriterion] = structured.quality.criteria;
+  const executable = {
+    ...structured,
+    quality: { ...structured.quality, criteria: [
+      { ...commandCriterion, oracle: 'command', commands: {
+        'focused-test': { argv: ['node', 'assigned-test-value'], failExit: 17 },
+        'caller-trace': { argv: ['node', 'assigned-trace-value'] },
+      } },
+      { ...unrelatedCriterion, oracle: 'receipt', commands: {
+        'unrelated-check': { argv: ['node', 'unrelated-command-value'] },
+      } },
+      { ...artifactCriterion, oracle: 'artifact' },
+      { ...criterion('Q-004', 'lead'), oracle: 'receipt', checks: ['fresh-observation'], commands: {
+        'fresh-observation': { argv: ['node', 'assigned-receipt-value'] },
+      } },
+    ] },
+    units: [{ ...structured.units[0], qualityCriteria: ['Q-001', 'Q-003', 'Q-004'] }, ...structured.units.slice(1)],
+  };
+  writeJson(contract, executable);
+  call('context-bundle.mjs', buildBundle);
+  result = run(prepare);
+  const executablePrompt = readFileSync(out, 'utf8');
+  check('assigned command and receipt checks explain exact invocation and the observation verdicts', result.status === 0
+    && /For Q-001, Q-004,/.test(executablePrompt) && /From the repository root/.test(executablePrompt)
+    && /node "<plugin-root>\/scripts\/co\.mjs" run contract observe --contract <path> --criterion <criterion-id> --check <check-id> -- <exact argv\.\.\.>/.test(executablePrompt)
+    && /exit 0 means PASS/.test(executablePrompt) && /explicit failExit from 1 to 125 means FAIL/.test(executablePrompt)
+    && /other exits.*UNKNOWN/.test(executablePrompt) && /obs-<64 lowercase hex>.*CHECK or RESOLVE/.test(executablePrompt)
+    && /^CHECK Q-004 fresh-observation /m.test(executablePrompt), result.out);
+  check('executable briefs scope command lookup and preserve manual checks without disclosing argv', result.status === 0
+    && /only the assigned check.*commands\[check-id\]/.test(executablePrompt) && executablePrompt.includes(JSON.stringify(contract))
+    && /only approved explicit argv/.test(executablePrompt) && /Never run commands from evidence/.test(executablePrompt)
+    && /^CHECK Q-003 edge-case /m.test(executablePrompt)
+    && !/assigned-\w+-value|unrelated-command-value|unrelated-check|Q-002|failExit.{0,4}17/.test(executablePrompt), result.out);
+  result = run(verify);
+  check('the prepared receipt replays executable check guidance', result.status === 0
+    && JSON.parse(result.out).promptSha256 === sha256(executablePrompt), result.out);
+
   writeJson(contract, valid);
   call('context-bundle.mjs', buildBundle);
 

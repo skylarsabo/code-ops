@@ -4,6 +4,11 @@ All notable changes to this plugin are documented here. Versions track
 `.claude-plugin/plugin.json` and the matching entry in the marketplace.
 
 
+## 2.106.0
+- Mark expired source IDs in `staleSources` to invalidate all copies on a criterion, including independent resolutions.
+- Bind named execution checks to the tested snapshot and exact command. Recheck receipts before accepting or replaying decisions.
+- Declare `commands` for named command and receipt criteria. Collect evidence with `co run contract observe`. Missing or stale evidence stays UNKNOWN.
+
 ## 2.105.0
 - Reconcile named checks across worker reports before accepting a criterion. Show missing evidence, shared sources and conflicts. Require independent evidence for a resolution.
 - Preserve every named verdict in the acceptance ledger and recheck it during finalization and replay. Existing criteria without named checks keep their prior behavior.

@@ -5,10 +5,12 @@ import { canSignAcceptance } from './model-tiers.mjs';
 import { digestJson } from './context-index-lib.mjs';
 import { requireDistinctReports, readVerifiedReport } from './report-evidence.mjs';
 import { synthesize } from './synthesis-lib.mjs';
+import { matchesObservation } from './check-observation.mjs';
 
 export const ACCEPT_HEADER = '| criterion | attempt | verdict | proof | accepted by | reason |\n| --- | --- | --- | --- | --- | --- |\n';
 
-/** @typedef {{ id: string, owner: string, dimension: string, description: string, oracle: string, proof: string, blocking: boolean, checks?: string[] }} Criterion */
+/** @typedef {Record<string, { argv: string[], failExit?: number }>} Commands */
+/** @typedef {{ id: string, owner: string, dimension: string, description: string, oracle: string, proof: string, blocking: boolean, checks?: string[], commands?: Commands, staleSources?: string[] }} Criterion */
 /** @typedef {{ criterion: string, attempt: number, verdict: string, proof: string, actor: string, reason: string }} Decision */
 /** @typedef {{ owner: string, inputs: string }} Binding */
 /** @typedef {Decision & { binding: Binding | null }} AcceptanceRow */
@@ -104,9 +106,10 @@ function verifiedInput(root, contract, unit, journal) {
  * @param {Criterion} criterion
  * @param {Journal | null} journal
  * @param {Reports} verifiedReports
+ * @param {string | null} [contractPath]
  * @returns {{ binding: Binding, complete: boolean, synthesis: Synthesis | null }}
  */
-export function acceptanceBinding(root, contract, criterion, journal, verifiedReports = new Map()) {
+export function acceptanceBinding(root, contract, criterion, journal, verifiedReports = new Map(), contractPath = null) {
   if (!journal || journal.violations.length || !contract.context?.snapshotId
     || journal.events.some((event) => event.op === 'add' && event.runId !== contract.runId)) {
     throw new Error('acceptance requires a valid dispatch journal and context snapshot for this run');
@@ -130,12 +133,27 @@ export function acceptanceBinding(root, contract, criterion, journal, verifiedRe
       ...(criterion.checks ? { effort: unit.effort, validates: [...unit.validates].sort(), independentOf: [...unit.independentOf].sort() } : {}),
       report: verifiedReports.get(id)?.report ?? null };
   });
+  // Copies of a receipt share verification within a single decision. Never cache across reads.
+  const observed = new Map();
+  const { context } = contract;
+  const { commands } = criterion;
+  /** @type {import('./synthesis-lib.mjs').SourceCheck} */
+  const validSource = (check, { sourceId, verdict }) => {
+    if (!sourceId) return false;
+    if (!['command', 'receipt'].includes(criterion.oracle)) return !/^(obs-|RCPT-)/i.test(sourceId);
+    if (!contractPath || !commands || !Object.hasOwn(commands, check)) return false;
+    const key = JSON.stringify([check, sourceId, verdict]);
+    if (!observed.has(key)) observed.set(key, matchesObservation({
+      root, contractPath, contract: { ...contract, context }, criterion: { ...criterion, commands }, check, sourceId, verdict,
+    }));
+    return observed.get(key);
+  };
   // Use the same bytes that passed the dispatch digest check. Dependencies bind the
   // decision but only units explicitly assigned to this criterion supply its observations.
-  const synthesis = criterion.checks ? synthesize({ id: criterion.id, checks: criterion.checks }, direct.map(unit => {
+  const synthesis = criterion.checks ? synthesize({ ...criterion, checks: criterion.checks }, direct.map(unit => {
     const verified = verifiedReports.get(unit.id);
     return { ...unit, actorId: verified?.report.actorId ?? null, text: verified?.text ?? null };
-  })) : null;
+  }), validSource) : null;
   // Use the whole checked snapshot because free-text oracles cannot prove their source dependencies.
   const binding = { owner: criterion.owner, inputs: digestJson({ criterion, runId: contract.runId, head: contract.head, snapshotId: contract.context.snapshotId, inputs }) };
   return { binding, complete, synthesis };
@@ -158,8 +176,9 @@ export function supportsVerdict(evidence, verdict) {
  * @param {string} root
  * @param {Journal | null} journal
  * @param {Reports} verifiedReports
+ * @param {string | null} [contractPath]
  */
-export function latestAcceptance(rows, contract, root, journal, verifiedReports = new Map()) {
+export function latestAcceptance(rows, contract, root, journal, verifiedReports = new Map(), contractPath = null) {
   if (contract.version < 4) return new Map(rows.map((row) => [row.criterion, row]));
   const expected = new Map();
   const criteria = new Map(contract.quality.criteria.map((criterion) => [criterion.id, criterion]));
@@ -168,7 +187,7 @@ export function latestAcceptance(rows, contract, root, journal, verifiedReports 
     const criterion = criteria.get(row.criterion);
     if (!criterion || !row.binding) continue;
     if (!expected.has(criterion.id)) {
-      try { expected.set(criterion.id, acceptanceBinding(root, contract, criterion, journal, verifiedReports)); }
+      try { expected.set(criterion.id, acceptanceBinding(root, contract, criterion, journal, verifiedReports, contractPath)); }
       catch { expected.set(criterion.id, null); }
     }
     const evidence = expected.get(criterion.id);

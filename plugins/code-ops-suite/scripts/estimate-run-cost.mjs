@@ -173,7 +173,7 @@ function readRun(ledgerPath) {
         finalized = false;
         if (!references?.result) throw new Error('latest checkpoint dropped an explicit result reference');
         // Historical cost reports validate archived evidence independently of today's checkout.
-        verifyRuntimeResult(resolve(flags['--root']), contract, references, { replay: true });
+        verifyRuntimeResult(resolve(flags['--root']), contract, references, { contractPath, replay: true });
         if (checkedPath(resolve(flags['--root']), references.ledger.path) !== ledgerPath) throw new Error('bound result dispatch ledger differs');
         finalized = true;
       }

@@ -38,6 +38,7 @@
     "check-handoff.mjs": "program",
     "check-model-registry.mjs": "gates",
     "check-no-deps.mjs": "gates",
+    "check-observation.mjs": "dispatch",
     "check-plugin-bump.mjs": "gates",
     "check-proof-integrity.mjs": "gates",
     "check-vault-standard.mjs": "gates",

@@ -436,7 +436,7 @@ export function verifyRuntimeResult(root, contract, references, { contractPath =
       || contract.units.some((unit) => journal.expected.get(unit.id) !== 'reported')) throw new Error('bound result dispatch journal finalization mismatch');
     reports = verifyAcceptanceReports(root, contract, journal);
   }
-  const latest = latestAcceptance(parseAcceptance(checkedPath(root, references.acceptance.path), contract), contract, root, journal, reports);
+  const latest = latestAcceptance(parseAcceptance(checkedPath(root, references.acceptance.path), contract), contract, root, journal, reports, contractPath);
   const byId = new Map(result.criteria.map((item) => [item.id, item]));
   for (const [index, expected] of acceptanceVerdicts(contract, latest).entries()) {
     const stored = byId.get(expected.id);
