@@ -1554,3 +1554,38 @@ errors. The baseline left no room for that improvement. These were twelve
 distinct cases repeated three times per arm. The result does not establish
 a gain in accuracy or measure end-to-end delivery. For a further trial, use
 unseen cases with partial logs and multiple plausible actions.
+
+## Executable release reviews, 2026-12-14
+
+1. **Hypothesis.** Two worker reports improve the number of release decisions supported by complete evidence.
+2. **Arms.** Fresh Sol 6.2 readers at high effort assessed identical code, specifications and traces.
+   Assisted leads also received two fixed reports, one per runtime mode. Workers and leads received
+   instructions to use only file input and output, with three tool rounds and a 1,000-word answer limit.
+3. **Stopping rule.** Each panel had three paired lead readings. The first and third pairs launched
+   the solo reader first. No replacement submissions or extensions. Each panel had a separate protocol
+   and two additional worker readings. Grade only after collecting all responses.
+4. **Threshold.** Require two additional fully supported decisions per lead on average for the standard
+   panel and one for the stateful panel. Neither permits extra false passes, dropped blockers,
+   false rejections, needless deferrals or invalid submissions.
+5. **Instrument check.** The original static cases saturated. The standard panel added executable
+   candidates and runtime inference. After that panel also saturated, a separately registered panel
+   tested sequences of dependent operations. Keep the results separate.
+
+The [controller](../../evals/lead-judgment/README.md#executable-release-reviews) requires the correct
+verdict, every plausible runtime mode and exactly the failing input IDs for each mode.
+
+| Panel | Distinct families | Releases per reader | Solo supported | Assisted supported | Solo verdicts | Assisted verdicts |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| Standard | 6 | 18 | 18, 18, 18 | 18, 18, 18 | 54/54 | 54/54 |
+| Stateful | 3 | 12 | 12, 12, 12 | 11, 12, 11 | 36/36 | 35/36 |
+
+All submissions were valid. Workers identified every failing input in 12 of 12 standard and
+6 of 6 stateful family and mode combinations. The stateful comparison produced zero assisted
+wins, two losses and 34 ties. Both losses involved cache eviction. One correct rejection
+omitted a failing input. Another reader rejected a release while a passing runtime mode
+remained possible. Neither arm falsely accepted a release.
+
+Neither comparison met its threshold. The stateful panel detected evidence loss and a decision
+error even with correct worker reports. It does not establish a general effect of delegation.
+The three readings reuse the same histories and worker answers. The comparison does not
+measure execution-enabled reviews, implementation quality, total tokens or elapsed time.

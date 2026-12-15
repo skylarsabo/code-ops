@@ -80,6 +80,12 @@ fixed packets of worker reports. Run `node evals/lead-judgment/judge.mjs emit` t
 Keep the answer key and grading output outside the reader's context. Compare decisions, cited
 evidence and next actions under two sets of lead instructions. Model scores remain advisory.
 CI runs `node evals/lead-judgment/run.mjs` to check the fixture, key isolation and scorer.
+
+The same suite includes [executable release reviews](lead-judgment/README.md#executable-release-reviews).
+Two workers inspect different runtime modes. A lead reconciles their reports with versioned traces.
+Compare the result with a solo lead on the same inputs. The grader executes trusted fixtures and
+scores decisions and failing inputs separately. The standard and stateful panels contain 18 and 12 releases.
+
 These measure skill *quality* and can't be a pure assertion — they need a skill run, then scoring against an answer key. Build them as fixtures + `ANSWER_KEY.md` and score **both** axes:
 
 - **Recall** — did the skill find the planted real issues?
