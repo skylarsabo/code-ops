@@ -282,6 +282,13 @@ Keep a single writer. An interruption between the journal append and the table w
 leave a mismatch. Run `co run ledger check --ledger $ledger` before resuming.
 Review each result separately before recording an acceptance decision.
 
+For a blocker with several cases or contributors, give each case an ID in the criterion's
+`checks` array. Put workers with disjoint responsibilities on separate criteria. Inspect
+`co run contract synthesize --contract "$run/RUN_CONTRACT.json"` after collection.
+Recover missing evidence before escalating a disagreement. A fresh high-effort reviewer
+can resolve disputed checks with a new source. Follow the
+[evidence reconciliation rules](https://github.com/skylarsabo/code-ops/blob/main/code-ops-docs/35%20Contracts%20and%20Data/CONTRACTS.md#reconcile-worker-evidence).
+
 ### Verify a completed wave
 
 For each blocker, compare the original observation with the criterion. Trace repeated reports to

@@ -114,6 +114,7 @@
     "symbol-lib.mjs": "context",
     "sync-global.mjs": "release",
     "sync-vendored.mjs": "release",
+    "synthesis-lib.mjs": "dispatch",
     "transcript-lib.mjs": "context",
     "transcript-recall.mjs": "context",
     "vendored-manifest.mjs": "release",

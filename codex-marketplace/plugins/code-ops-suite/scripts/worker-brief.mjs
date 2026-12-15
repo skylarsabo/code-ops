@@ -8,6 +8,7 @@ import { actorError } from './acceptance-lib.mjs';
 import { atomicWrite, checkedPath, digestJson, git, parseReadPins, samePathTarget, sha256 } from './context-index-lib.mjs';
 import { exitOnHelp } from './cli-lib.mjs';
 import { defaultRoundBudget, EFFORTS, hostBindings, RUNG_RANK } from './route-unit.mjs';
+import { isResolver } from './synthesis-lib.mjs';
 
 const scriptPath = fileURLToPath(import.meta.url);
 const compilerSha256 = sha256(readFileSync(scriptPath));
@@ -148,6 +149,24 @@ function preparationFacts({ contract, unit, host, availability }, actor) {
   };
 }
 
+function checkInstructions(criteria, unit, units) {
+  const structured = criteria.filter(({ checks }) => checks?.length);
+  if (!structured.length) return [];
+  const resolvable = structured.filter(({ id }) => isResolver(unit,
+    units.filter((other) => other.id !== unit.id && other.qualityCriteria.includes(id)))).map(({ id }) => id);
+  return [
+    'Write one standalone row per required check at column one outside code fences.',
+    ...structured.flatMap(({ id, checks }) => checks.map((check) => `CHECK ${id} ${check} PASS|FAIL|UNKNOWN source-id`)),
+    'Use PASS for a confirmed pass, FAIL for a confirmed failure, and UNKNOWN for missing or inconclusive evidence.',
+    'Use a stable, nonsecret source-id matching [A-Za-z0-9][A-Za-z0-9._:-]{0,79}. Reuse it for evidence from the same origin.',
+    'UNKNOWN may use - in place of a source-id. Explain and cite evidence separately from the rows.',
+    ...(resolvable.length ? [
+      `For ${resolvable.join(', ')}, replace CHECK with RESOLVE only for a decisive PASS or FAIL.`,
+      'Use a fresh independent review of every other directly assigned unit. Provide new evidence and a new source-id.',
+    ] : []),
+  ];
+}
+
 function compilePrepared(root, inputs, view, request, facts) {
   const { contract, unit, bundle, refs } = inputs;
   const { criteria, availability, authorization } = facts;
@@ -200,6 +219,7 @@ function compilePrepared(root, inputs, view, request, facts) {
     'Criterion checks:',
     ...criteria.map(({ id, description, oracle, proof, owner, blocking }) =>
       `- ${id} (${blocking ? 'blocking' : 'advisory'}, ${oracle}, ${owner}): ${oneLine(description)} Proof: ${oneLine(proof)}`),
+    ...checkInstructions(criteria, unit, contract.units),
     `Stop when: ${unit.peerException ? oneLine(unit.peerException.stoppingCriterion) : 'The scoped objective is complete and the criterion evidence is recorded.'} Checkpoint if blocked or at the round budget.`,
     '',
   ].join('\n'));

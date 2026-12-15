@@ -4,10 +4,9 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.104.0
-- Give workers a scoped decision question, blocking priorities and exact report headings. Reopen affected acceptance decisions when the question changes.
-- Guide leads to resolve conflicting reports and check execution claims. Match a recorded command, revision and exit status without replay.
-- Preserve literal hashes in report headings and require distinct sections. Withhold the recorded revision when HEAD changes during a check.
+## 2.105.0
+- Reconcile named checks across worker reports before accepting a criterion. Show missing evidence, shared sources and conflicts. Require independent evidence for a resolution.
+- Preserve every named verdict in the acceptance ledger and recheck it during finalization and replay. Existing criteria without named checks keep their prior behavior.
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
@@ -145,6 +144,11 @@ Transcript recall: `co recall` and the `transcript_recall` MCP tool find and ope
 - `cost-split` counts each message id once across every file it reads. Before, a forked or resumed session counted about 1.3 percent of messages twice. This rule covers usage, Haiku tier pricing and advisor tokens. A line with no message id still counts per line.
 - The cost-split eval adds a nested Workflow tree and a forked pair that shares ids, each with a mutant. The context-audit eval asserts the nested file list.
 - OpenAI routing now uses Sol 6.2 for mid, strong, and the default frontier lead. Astra 6.2 serves premium dispatches and bounded frontier work. Existing Sol 6.1 and Astra records keep their tier eligibility.
+
+## 2.104.0
+- Give workers a scoped decision question, blocking priorities and exact report headings. Reopen affected acceptance decisions when the question changes.
+- Guide leads to resolve conflicting reports and check execution claims. Match a recorded command, revision and exit status without replay.
+- Preserve literal hashes in report headings and require distinct sections. Withhold the recorded revision when HEAD changes during a check.
 
 ## 2.85.0
 - Add a per-host workspace layout. Each host keeps worktrees and scratch in one self-ignored folder at the repository top, as the workspace-layout technique lists. Add `scripts/workspace-layout.mjs` and `co workspace`. The dispatch guard gives a once-per-directory advisory for a write outside the repository or a `git worktree add` outside the host folder, and never denies or rewrites. Off switch: `CODE_OPS_WORKSPACE_GUARD`. Session start creates the folders. `conform` runs `ensure` and `check` and reports stray worktrees. The subagent git guard denial now names the host worktrees folder. `check-no-deps` and the citation index skip linked worktrees and untracked host scratch, and still scan tracked files there.

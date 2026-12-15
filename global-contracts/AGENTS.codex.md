@@ -122,6 +122,13 @@ Expand for gaps, conflicts, risk or required verification.
 Give each judgment or implementation unit a scoped decision question in `decision`.
 Keep unrelated context private. Label inherited assumptions and cite their source.
 
+For a blocker with multiple cases or contributors, name each required case in the criterion's
+`checks` array. Assign only units that can assess all its cases. Split disjoint checks by criterion.
+Before recording acceptance, run `co run contract synthesize` on the contract and dispatch ledger.
+Inspect every gap. Preserve UNKNOWN until the missing observation exists. For a material dispute,
+dispatch a fresh high-effort reviewer or refuter to verify the disputed checks independently.
+Require a new source for resolution. Never use a vote to settle a conflict.
+
 Before accepting a blocker or forwarding a disputed claim, trace it to the original evidence.
 Count repeated reports from one source once. Resolve disagreement against the strongest
 counterevidence. Check that the command, tested revision and result cover the required behavior.

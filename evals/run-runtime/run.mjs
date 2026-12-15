@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileStablePrefix, replayRuntimeReceipts, runtimeMetrics, runtimeUsage } from '../../scripts/runtime-lib.mjs';
-import { ACCEPT_HEADER } from '../../scripts/acceptance-lib.mjs';
+import { ACCEPT_HEADER, parseAcceptance, renderAcceptance } from '../../scripts/acceptance-lib.mjs';
 import { tally, withDetail } from '../harness.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -406,6 +406,83 @@ try {
   check('fresh acceptance appends after a legacy decision', r.status === 0 && /attempt 2/.test(r.out), r.out);
   r = finalizeV4();
   check('version 4 finalization requires recorded overlapping work intervals and artifacts', r.status === 0 && existsSync(v4Result), r.out);
+
+  // Keep the unstructured ledger above intact for legacy replay. These reports
+  // exercise the same contract through the public dispatch and acceptance CLIs.
+  {
+    const plan = structuredClone(orchestrated);
+    const subject = join(runDir, 'NAMED.json');
+    const log = join(runDir, 'NAMED.md');
+    const decisions = join(runDir, 'DECISIONS.md');
+    const reports = [
+      'CHECK Q-001 mode PASS trace-1\nCHECK Q-001 expiry PASS trace-1',
+      'CHECK Q-001 mode UNKNOWN -\nCHECK Q-001 expiry PASS trace-1',
+      'RESOLVE Q-001 mode PASS replay-2\nCHECK Q-001 expiry PASS trace-1',
+    ];
+    const criterion = plan.quality.criteria[0];
+    criterion.checks = ['mode', 'expiry'];
+    for (const unit of plan.units) unit.artifact = `run/${unit.id}-named.md`;
+    const savePlan = () => writeFileSync(subject, JSON.stringify(plan));
+    savePlan();
+    const dispatch = (unit) => run(LEDGER, ['add', '--ledger', log, '--contract', subject, '--unit', unit.id,
+      '--role', unit.role, '--model', unit.model, '--brief', unit.brief, '--artifact', unit.artifact, '--actor-id', unit.id], root);
+    const report = (i) => {
+      const unit = plan.units[i];
+      writeFileSync(join(root, unit.artifact), reports[i]);
+      return run(LEDGER, ['update', '--ledger', log, '--id', unit.id, '--status', 'reported'], root);
+    };
+    const cli = (action, ...args) => run(CONTRACT, [action, '--contract', subject, '--dispatch-ledger', log, '--root', root, ...args], root);
+    const record = verdict => cli('record', '--acceptance', decisions, '--criterion', 'Q-001', '--verdict', verdict,
+      '--proof', 'checked the release', '--actor', 'tool');
+    const finish = name => cli('finalize', '--acceptance', decisions, '--result', join(runDir, name));
+    for (const unit of plan.units.slice(0, 2)) {
+      r = dispatch(unit);
+      check(`dispatch named check ${unit.id}`, r.status === 0, r.out);
+    }
+    report(0); report(1);
+    r = cli('synthesize');
+    check('pending independent report keeps a disputed mode unknown', r.status === 1 && /missing-report/.test(r.stdout)
+      && JSON.parse(r.stdout).criteria[0].verdict === 'UNKNOWN', r.out);
+    check('a pending unit cannot be bypassed with a pass', record('PASS').status === 1 && !existsSync(decisions));
+    dispatch(plan.units[2]); report(2);
+    r = cli('synthesize', '--criterion', 'Q-001');
+    check('independent resolution settles the dispute and counts copied evidence once', r.status === 0
+      && JSON.parse(r.stdout).criteria[0].checks[1].uniqueSourceCount === 1, r.out);
+    check('inconsistent verdicts cannot be recorded', record('FAIL').status === 1 && record('N/A').status === 1);
+    r = record('PASS');
+    check('every check survives into the recorded decision', r.status === 0
+      && readFileSync(decisions, 'utf8').includes('[mode=PASS expiry=PASS]'), r.out);
+    r = finish('named-pass.json');
+    check('a supported decision finalizes', r.status === 0, r.out);
+    const original = readFileSync(decisions, 'utf8');
+    const { binding, ...row } = parseAcceptance(decisions, plan)[0];
+    writeFileSync(decisions, original + renderAcceptance({ ...row, attempt: 2, proof: 'mode only' }, binding));
+    r = finish('omitted-check.json');
+    check('even a digest-bound decision cannot drop a check or fall back to the earlier pass',
+      r.status === 1 && /blocking criteria not PASS/.test(r.out), r.out);
+    writeFileSync(decisions, original);
+    plan.units[2].effort = 'medium';
+    savePlan();
+    r = cli('synthesize');
+    check('changing resolver eligibility reopens the decision', r.status === 1 && /ineligible-resolution/.test(r.stdout)
+      && finish('stale.json').status === 1 && record('PASS').status === 1 && record('FAIL').status === 1, r.out);
+    check('the lead can preserve uncertainty', record('UNKNOWN').status === 0);
+    const { binding: unresolved, ...unknown } = parseAcceptance(decisions, plan)[1];
+    writeFileSync(decisions, original + renderAcceptance({ ...unknown, verdict: 'PASS' }, unresolved));
+    r = finish('unsupported-pass.json');
+    check('finalization recomputes uncertainty even with a matching snapshot and decision digest',
+      r.status === 1 && /blocking criteria not PASS/.test(r.out), r.out);
+    writeFileSync(decisions, original);
+    plan.units[2].effort = 'high';
+    criterion.checks.push('missing-input');
+    savePlan();
+    r = cli('synthesize');
+    check('omitted inputs remain visible and prevent acceptance', r.status === 1 && /missing-row/.test(r.stdout)
+      && record('PASS').status === 1 && finish('missing.json').status === 1, r.out);
+    writeFileSync(join(root, plan.units[0].artifact), reports[0] + '\nCHECK Q-001 missing-input PASS another');
+    r = cli('synthesize');
+    check('synthesis rejects report drift before interpreting the new row', r.status === 1 && /digest mismatch/.test(r.out), r.out);
+  }
 
   const evidenceContract = structuredClone(orchestrated);
   evidenceContract.runtime.receipts = 'run/EVIDENCE_RECEIPTS.jsonl';
