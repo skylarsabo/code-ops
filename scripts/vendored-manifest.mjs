@@ -55,6 +55,7 @@ export const RUNTIME_SCRIPTS = [
   { name: 'runtime-lib.mjs', plugins: ['code-ops-suite'] },
   { name: 'acceptance-lib.mjs', plugins: ['code-ops-suite'] },
   { name: 'synthesis-lib.mjs', plugins: ['code-ops-suite'] },
+  { name: 'check-observation.mjs', plugins: ['code-ops-suite'] },
   { name: 'local-review-gate.mjs', plugins: ['code-ops-suite'] },
   { name: 'judgment-evals.mjs', plugins: ['code-ops-suite'] },
   { name: 'docs-manifest.mjs', plugins: ['code-ops-suite'] },

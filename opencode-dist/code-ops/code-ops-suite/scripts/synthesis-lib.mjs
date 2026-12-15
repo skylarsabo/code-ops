@@ -1,14 +1,14 @@
 // @ts-check
 
 /** @typedef {'PASS' | 'FAIL' | 'UNKNOWN'} Verdict */
-/** @typedef {{id: string, checks: string[]}} Criterion */
+/** @typedef {{id: string, checks: string[], staleSources?: string[]}} Criterion */
 /** @typedef {{kind: string, effort: string, validates: string[], independentOf: string[], dependsOn: string[]}} Resolver */
 /** @typedef {Resolver & {id: string, actorId: string | null, text: string | null}} Unit */
 /** @typedef {{unitId: string, line: number, kind: 'CHECK' | 'RESOLVE', verdict: Verdict, sourceId: string | null}} Evidence */
 /** @typedef {{issue: string, next: string, unitId?: string, line?: number}} Gap */
 
 export const CHECK_ID_RE = /^[a-z][a-z0-9-]{0,47}$/;
-const SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+export const SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const VERDICTS = new Set(['PASS', 'FAIL', 'UNKNOWN']);
 
 /** @param {Resolver} unit @param {{id: string}[]} others */
@@ -16,6 +16,30 @@ export function isResolver(unit, others) {
   return (unit.kind === 'review' || unit.kind === 'refutation') && unit.effort === 'high'
     && others.length > 0 && others.every(({ id }) => unit.validates.includes(id)
       && unit.independentOf.includes(id) && unit.dependsOn.includes(id));
+}
+
+// Follow raw spans across prose and adjacent blocks, even when they start mid-line.
+/** @param {string} line @param {string} end */
+function pendingRawEnd(line, end) {
+  const open = /\\.|\x60+|<!--|<(pre|code|script|style|textarea)(?=[\s>]|$)/gi;
+  const lower = line.toLowerCase();
+  for (;;) {
+    if (end) {
+      const close = lower.indexOf(end, open.lastIndex);
+      if (close < 0) return end;
+      open.lastIndex = close + end.length;
+    }
+    const next = open.exec(line);
+    if (!next) return '';
+    end = '';
+    if (next[0].startsWith('\\')) continue;
+    if (next[0].startsWith('`')) {
+      const close = line.indexOf(next[0], open.lastIndex);
+      if (close >= 0) open.lastIndex = close + next[0].length;
+      continue;
+    }
+    end = next[1] ? '</' + next[1].toLowerCase() + '>' : '-->';
+  }
 }
 
 /** @param {Criterion} criterion @param {Unit} unit */
@@ -29,7 +53,7 @@ function parseReport(criterion, unit) {
   let rawEnd = '';
   for (const [index, line] of lines.entries()) {
     if (rawEnd) {
-      if (line.toLowerCase().includes(rawEnd)) rawEnd = '';
+      rawEnd = pendingRawEnd(line, rawEnd);
       continue;
     }
     // A list item can indent its opening fence farther than its contents.
@@ -40,12 +64,7 @@ function parseReport(criterion, unit) {
     }
     if (marker && (marker[0] === '~' || !tail.includes('`'))) { fence = marker; continue; }
     // Never credit sample rows hidden in comments or raw example blocks.
-    const raw = /^[ \t]*(?:<!--|<(pre|code|script|style|textarea)(?=[\s>]))/i.exec(line);
-    if (raw) {
-      const end = raw[1] ? `</${raw[1].toLowerCase()}>` : '-->';
-      if (!line.slice(raw.index + raw[0].length).toLowerCase().includes(end)) rawEnd = end;
-      continue;
-    }
+    rawEnd = pendingRawEnd(line, '');
     // Require top-level rows. A partially indented claim cannot override a real row.
     if (!/^ {0,3}(?:CHECK|RESOLVE)(?:[ \t]|$)/.test(line)) continue;
     const tokens = line.trim().split(/[ \t]+/);
@@ -101,8 +120,10 @@ function resolutionGap(resolution, originals, units) {
   return null;
 }
 
-/** @param {string} id @param {ReturnType<typeof parseReport>[]} reports @param {Unit[]} units */
-function reconcileCheck(id, reports, units) {
+/** @typedef {(check: string, row: Evidence) => boolean} SourceCheck */
+/** @param {string} id @param {ReturnType<typeof parseReport>[]} reports @param {Unit[]} units
+ * @param {Set<string>} stale @param {SourceCheck | undefined} validSource */
+function reconcileCheck(id, reports, units, stale, validSource) {
   /** @type {Evidence[]} */
   const evidence = [];
   /** @type {Gap[]} */
@@ -120,6 +141,15 @@ function reconcileCheck(id, reports, units) {
     }
   }
   if (!units.length) gaps.push({ issue: 'no-assigned-units', next: `Assign a unit to report ${id}.` });
+  for (const row of evidence) {
+    if (row.sourceId && stale.has(row.sourceId)) {
+      gaps.push({ issue: 'stale-source', unitId: row.unitId, line: row.line,
+        next: 'Replace the expired source with fresh evidence through the dispatch lifecycle.' });
+    } else if (row.verdict !== 'UNKNOWN' && validSource && !validSource(id, row)) {
+      gaps.push({ issue: 'unverified-observation', unitId: row.unitId, line: row.line,
+        next: 'Record a current observation for this exact check and replace the stale report through the dispatch lifecycle.' });
+    }
+  }
   const originals = evidence.filter(({ kind }) => kind === 'CHECK');
   const resolutions = evidence.filter(({ kind }) => kind === 'RESOLVE');
   if (!originals.length && resolutions.length) gaps.push({ issue: 'no-original-evidence', next: `Obtain original CHECK evidence for ${id}.` });
@@ -155,10 +185,11 @@ function reconcileCheck(id, reports, units) {
   };
 }
 
-/** @param {Criterion} criterion @param {Unit[]} units */
-export function synthesize(criterion, units) {
+/** @param {Criterion} criterion @param {Unit[]} units @param {SourceCheck} [validSource] */
+export function synthesize(criterion, units, validSource) {
   const reports = units.map((unit) => parseReport(criterion, unit));
-  const checks = criterion.checks.map((id) => reconcileCheck(id, reports, units));
+  const stale = new Set(criterion.staleSources);
+  const checks = criterion.checks.map((id) => reconcileCheck(id, reports, units, stale, validSource));
   /** @type {Verdict} */
   const verdict = checks.some((check) => check.verdict === 'FAIL') ? 'FAIL'
     : checks.length && checks.every((check) => check.verdict === 'PASS') ? 'PASS' : 'UNKNOWN';

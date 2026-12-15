@@ -9,6 +9,7 @@ import { actorError } from '../../scripts/acceptance-lib.mjs';
 import { AGENT_ROUND_BUDGET, CONTRACT_KINDS, CONTRACT_KIND_OF, DEFAULT_ROUND_BUDGET, KINDS as ROUTE_KINDS, SIZE_MEDIAN_ROUNDS, SIZE_ROUND_BUDGET, UNIT_SIZES, budgetAdvisory, defaultRoundBudget } from '../../scripts/route-unit.mjs';
 import { tally, withDetail } from '../harness.mjs';
 import './synthesis.mjs';
+import './observation.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)); const REPO = resolve(HERE, '..', '..'); const SCRIPT = join(REPO, 'scripts', 'run-contract.mjs'); const HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
 const { fails: failures, check } = tally(withDetail);
@@ -95,6 +96,23 @@ try {
     save(planned);
     r = run(['check', '--contract', path, '--root', REPO]);
     check('reject invalid named checks: ' + JSON.stringify(checks), r.status === 1 && /Q-001 checks require/.test(r.out), r.out);
+  }
+  for (const commands of [undefined, {}, { mode: { argv: [] } }, { mode: { argv: ['node'], failExit: 0 } },
+    { mode: { argv: ['node'], failExit: 126 } }, { mode: { argv: ['node', 'a|b'] } },
+    { other: { argv: ['node'] } }, { mode: { argv: ['node'], extra: true } }]) {
+    const planned = taskBased();
+    Object.assign(planned.quality.criteria[0], { oracle: 'receipt', checks: ['mode'], commands });
+    save(planned);
+    r = run(['check', '--contract', path, '--root', REPO]);
+    check('require a valid command for each execution check ' + JSON.stringify(commands),
+      r.status === 1 && /Q-001 .*command/.test(r.out), r.out);
+  }
+  for (const staleSources of [null, [], ['id', 'id'], ['-'], ['bad id'], [42]]) {
+    const planned = taskBased();
+    Object.assign(planned.quality.criteria[0], { checks: ['mode'], staleSources });
+    save(planned);
+    r = run(['check', '--contract', path, '--root', REPO]);
+    check('reject invalid stale sources ' + JSON.stringify(staleSources), r.status === 1 && /Q-001 staleSources/.test(r.out), r.out);
   }
   const orphaned = taskBased();
   orphaned.quality.criteria.push({ ...orphaned.quality.criteria[0], id: 'Q-003', checks: ['coverage'] });

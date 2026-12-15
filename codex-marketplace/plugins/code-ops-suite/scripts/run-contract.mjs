@@ -11,7 +11,8 @@ import { validateRuntimeConfig, verifyRuntimeConfig } from './runtime-lib.mjs';
 import { requireDistinctReports } from './report-evidence.mjs';
 import { ACCEPT_HEADER, acceptanceBinding, acceptanceVerdicts, actorError, checkSummary, latestAcceptance,
   parseAcceptance as readAcceptance, renderAcceptance, supportsVerdict, verifyAcceptanceReports } from './acceptance-lib.mjs';
-import { CHECK_ID_RE } from './synthesis-lib.mjs';
+import { CHECK_ID_RE, SOURCE_ID_RE } from './synthesis-lib.mjs';
+import { observe, validCommand } from './check-observation.mjs';
 import { CONTRACT_KINDS, CONTRACT_KIND_OF, UNIT_SIZES, budgetAdvisory, surfaceOfScope } from './route-unit.mjs';
 import { isCodeExt } from './symbol-lib.mjs';
 
@@ -27,7 +28,8 @@ const OPTIONAL_CONTEXT = new Set(['maxScopeShare', 'requiredViewSections']);
 const LEAD = new Set(['model', 'tier', 'effort']);
 const QUALITY = new Set(['dimensions', 'criteria']);
 const CRITERION = new Set(['id', 'dimension', 'description', 'oracle', 'proof', 'blocking', 'owner']);
-const CRITERION_V4 = new Set([...CRITERION, 'checks']);
+const OPTIONAL_CRITERION = new Set(['checks', 'commands', 'staleSources']);
+const CRITERION_V4 = new Set([...CRITERION, ...OPTIONAL_CRITERION]);
 const BUDGET = new Set(['maxDispatches', 'maxParallel', 'maxRetriesPerUnit']);
 const UNIT = new Set(['id', 'phase', 'wave', 'lens', 'mode', 'role', 'kind', 'model', 'tier', 'effort', 'brief', 'scope', 'artifact', 'dependsOn', 'qualityCriteria', 'tokenBudget']);
 const UNIT_V4 = new Set([...UNIT, 'validates', 'independentOf', 'routingRationale', 'peerException', 'size', 'roundBudget', 'reportSections', 'decision']);
@@ -50,7 +52,7 @@ const REPLAN_V2 = [...REPLAN, 'context-drift'];
 const REPLAN_V3 = [...REPLAN_V2, 'runtime-drift'];
 
 function die(message, code = 1) { console.error(`x ${message}`); process.exit(code); }
-function usage() { die('usage: run-contract.mjs init --run <ignored run dir> --lead-model <id> [--lead-tier <tier>] [--lead-effort <effort>] [--host <name>] [--session <id>] [--host-session <id>] [--untracked metadata|exclude] [--atlas <dir>] [--stable-prefix <path>]... [--root <dir>] [--force]\n       run-contract.mjs check --contract <path> [--root <dir>]\n       run-contract.mjs reconcile --contract <path> --ledger <path> [--strict | --in-flight] [--root <dir>]\n       run-contract.mjs synthesize --contract <path> [--criterion Q-NNN] [--dispatch-ledger <path>] [--root <dir>]\n       run-contract.mjs record --contract <path> --acceptance <path> --criterion Q-NNN --verdict PASS|FAIL|UNKNOWN|N/A --proof <text> --actor <role@model|tool|user> [--reason <text>] [--dispatch-ledger <path>] [--root <dir>]\n       run-contract.mjs finalize --contract <path> --acceptance <path> --dispatch-ledger <path> --result <path> [--root <dir>]', 2); }
+function usage() { die('usage: run-contract.mjs init --run <ignored run dir> --lead-model <id> [--lead-tier <tier>] [--lead-effort <effort>] [--host <name>] [--session <id>] [--host-session <id>] [--untracked metadata|exclude] [--atlas <dir>] [--stable-prefix <path>]... [--root <dir>] [--force]\n       run-contract.mjs check --contract <path> [--root <dir>]\n       run-contract.mjs reconcile --contract <path> --ledger <path> [--strict | --in-flight] [--root <dir>]\n       run-contract.mjs observe --contract <path> --criterion Q-NNN --check <id> -- <command ...>\n       run-contract.mjs synthesize --contract <path> [--criterion Q-NNN] [--dispatch-ledger <path>] [--root <dir>]\n       run-contract.mjs record --contract <path> --acceptance <path> --criterion Q-NNN --verdict PASS|FAIL|UNKNOWN|N/A --proof <text> --actor <role@model|tool|user> [--reason <text>] [--dispatch-ledger <path>] [--root <dir>]\n       run-contract.mjs finalize --contract <path> --acceptance <path> --dispatch-ledger <path> --result <path> [--root <dir>]', 2); }
 function flags(args, known, booleans = new Set(), repeated = new Set()) {
   const out = {};
   for (let i = 0; i < args.length; i++) {
@@ -68,6 +70,22 @@ function exact(value, keys, label, errors, optional = new Set()) {
   if (!value || Array.isArray(value) || typeof value !== 'object') { errors.push(`${label} must be an object`); return; }
   for (const key of Object.keys(value)) if (!keys.has(key)) errors.push(`${label} has unknown key ${key}`);
   for (const key of keys) if (!optional.has(key) && !(key in value)) errors.push(`${label} is missing ${key}`);
+}
+// Executed evidence is a contract decision. A report cannot choose its own test or failure code.
+function validateCommands(item, label, errors) {
+  const { checks, commands } = item;
+  if (!Array.isArray(checks) || !['command', 'receipt'].includes(item.oracle)) {
+    if ('commands' in item) errors.push(label + ' commands require named command or receipt checks');
+    return;
+  }
+  if (!commands || typeof commands !== 'object' || Array.isArray(commands)
+    || Object.keys(commands).length !== checks.length || !checks.every(id => Object.hasOwn(commands, id))) {
+    errors.push(label + ' requires commands for exactly the named checks');
+    return;
+  }
+  for (const [id, spec] of Object.entries(commands)) {
+    if (!validCommand(spec)) errors.push(label + ' command ' + id + ' needs a recordable argv and optional failExit from 1 to 125');
+  }
 }
 function safePath(value) {
   return typeof value === 'string' && value.length > 0 && value !== '.' && !isAbsolute(value) && !value.includes('\\') && !value.split('/').includes('..') && !value.startsWith('./') && !value.endsWith('/') && !value.includes('//') && value.split('/').every((part) => part === part.trim() && !part.endsWith('.'));
@@ -170,12 +188,20 @@ function validate(c, root, warnings = []) {
   const criterionIds = new Set();
   if (!Array.isArray(c.quality?.criteria) || !c.quality.criteria.length) errors.push('quality criteria must be nonempty');
   (c.quality?.criteria || []).forEach((item, index) => {
-    exact(item, c.version === 4 ? CRITERION_V4 : CRITERION, `criterion ${index + 1}`, errors, new Set(['checks']));
+    exact(item, c.version === 4 ? CRITERION_V4 : CRITERION, `criterion ${index + 1}`, errors, OPTIONAL_CRITERION);
     const expected = `Q-${String(index + 1).padStart(3, '0')}`;
     if (item.id !== expected || criterionIds.has(item.id)) errors.push(`criterion ${index + 1} must be ${expected}`); criterionIds.add(item.id);
     if (!c.quality?.dimensions?.includes(item.dimension)) errors.push(`${item.id || expected} has undeclared dimension`);
     if (typeof item.description !== 'string' || !item.description.trim() || typeof item.proof !== 'string' || !item.proof.trim()) errors.push(`${item.id || expected} needs description and proof`);
     if (!ORACLES.has(item.oracle) || typeof item.blocking !== 'boolean' || !OWNERS.has(item.owner)) errors.push(`${item.id || expected} has invalid oracle, blocking, or owner`);
+    if (c.version === 4) validateCommands(item, expected, errors);
+    if (c.version === 4 && 'staleSources' in item) {
+      const ids = item.staleSources;
+      if (!item.checks || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length
+        || ids.some(id => typeof id !== 'string' || !SOURCE_ID_RE.test(id))) {
+        errors.push(expected + ' staleSources requires named checks and distinct source IDs');
+      }
+    }
     if (c.version === 4 && 'checks' in item) {
       const ids = item.checks;
       if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length
@@ -636,6 +662,33 @@ if (command === 'init') {
   const f = flags(process.argv.slice(3), new Set(['--contract', '--ledger', '--root', '--strict', '--in-flight']), new Set(['--strict', '--in-flight'])); if (!f['--contract'] || !f['--ledger']) usage();
   if (f['--strict'] && f['--in-flight']) usage();
   const root = resolve(f['--root'] || process.cwd()); printReconciliation(reconcile(loadContract(resolve(f['--contract']), root), resolve(f['--ledger']), f['--strict'] ? 'final' : f['--in-flight'] ? 'in-flight' : 'plan'));
+} else if (command === 'observe') {
+  const separator = process.argv.indexOf('--', 3);
+  if (separator < 0 || separator === process.argv.length - 1) usage();
+  const f = flags(process.argv.slice(3, separator), new Set(['--contract', '--criterion', '--check']));
+  if (!f['--contract'] || !f['--criterion'] || !f['--check']) usage();
+  const root = process.cwd();
+  const contractPath = resolve(f['--contract']);
+  const contract = loadContract(contractPath, root, console.error);
+  const criterion = contract.quality.criteria.find(item => item.id === f['--criterion']);
+  const check = f['--check'];
+  if (!criterion?.commands || !Object.hasOwn(criterion.commands, check)) die('expected a named execution check');
+  const argv = process.argv.slice(separator + 1);
+  if (JSON.stringify(argv) !== JSON.stringify(criterion.commands[check].argv)) die('command differs from the declared check');
+  try {
+    // Throw through the observation writer so a drift failure still cleans up its staging files.
+    const verify = () => {
+      const snapshot = JSON.parse(readFileSync(resolve(dirname(contractPath), contract.context.snapshot), 'utf8'));
+      if (snapshot.snapshotId !== contract.context.snapshotId
+        || JSON.stringify(JSON.parse(readFileSync(contractPath, 'utf8'))) !== JSON.stringify(contract)) {
+        throw new Error('observation subject changed');
+      }
+      verifySnapshotReceipt(root, snapshot);
+    };
+    const result = observe({ root, contractPath, contract, criterion, check, argv, verify });
+    console.log(['CHECK', criterion.id, check, result.verdict, result.sourceId ?? '-'].join(' '));
+    process.exitCode = result.exit;
+  } catch (error) { die(error.message); }
 } else if (command === 'synthesize') {
   const f = flags(process.argv.slice(3), new Set(['--contract', '--dispatch-ledger', '--criterion', '--root']));
   if (!f['--contract']) usage();
@@ -650,7 +703,7 @@ if (command === 'init') {
     if (errors.length) throw new Error(errors.join('\n'));
     const reports = new Map();
     const criteria = selected.filter(item => item.checks).map(item => {
-      const { complete, synthesis } = acceptanceBinding(root, contract, item, journal, reports);
+      const { complete, synthesis } = acceptanceBinding(root, contract, item, journal, reports, path);
       const verdict = complete ? synthesis.verdict : 'UNKNOWN';
       return { id: item.id, blocking: item.blocking, complete, verdict, checks: synthesis.checks };
     });
@@ -680,7 +733,7 @@ if (command === 'init') {
       const ledger = f['--dispatch-ledger'] ? resolve(f['--dispatch-ledger']) : resolve(dirname(contractPath), 'DISPATCH_LEDGER.md');
       const reconciled = reconcile(contract, ledger, 'in-flight');
       if (reconciled.errors.length) throw new Error(`cannot record acceptance:\n${reconciled.errors.map((error) => `  - ${error}`).join('\n')}`);
-      const evidence = acceptanceBinding(root, contract, criterion, reconciled.journal);
+      const evidence = acceptanceBinding(root, contract, criterion, reconciled.journal, undefined, contractPath);
       if (!supportsVerdict(evidence, verdict)) {
         if (!evidence.complete) throw new Error(`${criterion.id} requires reports from its planned evidence units`);
         throw new Error(`${criterion.id} cannot record ${verdict}. Run synthesize to review ${checkSummary(evidence.synthesis)}`);
@@ -698,7 +751,7 @@ if (command === 'init') {
   try {
     if (contract.version >= 4) reports = verifyAcceptanceReports(root, contract, reconciled.journal);
   } catch (error) { die(`cannot finalize; ${error.message}`); }
-  const latest = latestAcceptance(parseAcceptance(resolve(f['--acceptance']), contract), contract, root, reconciled.journal, reports);
+  const latest = latestAcceptance(parseAcceptance(resolve(f['--acceptance']), contract), contract, root, reconciled.journal, reports, resolve(f['--contract']));
   const failed = contract.quality.criteria.filter((x) => x.blocking && latest.get(x.id)?.verdict !== 'PASS'); if (failed.length) die(`cannot finalize; blocking criteria not PASS: ${failed.map((x) => x.id).join(', ')}`);
   const result = { version: 1, runId: contract.runId, revision: contract.revision, head: contract.head, status: 'PASS', criteria: acceptanceVerdicts(contract, latest), dispatch: { planned: contract.units.length, reported: reconciled.rows.length }, completedAt: new Date().toISOString() };
   atomicWrite(resultPath, `${JSON.stringify(result, null, 2)}\n`); console.log(`ok finalized ${contract.runId}`);

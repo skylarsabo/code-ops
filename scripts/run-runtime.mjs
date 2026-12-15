@@ -339,7 +339,7 @@ function runtimeStatus(root, contractArgument, limit, previous = null) {
     probe('acceptance-changed', references.acceptance.path, () => verifyFileReference(root, references.acceptance, 'acceptance ledger'));
     const rows = parseAcceptance(checkedPath(root, references.acceptance.path), contract);
     if (contract.version >= 4 && !current) throw new Error('acceptance subject could not be verified');
-    latest = latestAcceptance(rows, contract, root, journal);
+    latest = latestAcceptance(rows, contract, root, journal, undefined, contractPath.absolute);
   });
   const unresolved = contract.quality.criteria.filter((criterion) => !acceptanceValid
     || !(criterion.blocking ? ['PASS'] : ['PASS', 'N/A']).includes(latest.get(criterion.id)?.verdict))

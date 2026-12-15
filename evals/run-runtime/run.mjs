@@ -414,16 +414,31 @@ try {
     const subject = join(runDir, 'NAMED.json');
     const log = join(runDir, 'NAMED.md');
     const decisions = join(runDir, 'DECISIONS.md');
-    const reports = [
-      'CHECK Q-001 mode PASS trace-1\nCHECK Q-001 expiry PASS trace-1',
-      'CHECK Q-001 mode UNKNOWN -\nCHECK Q-001 expiry PASS trace-1',
-      'RESOLVE Q-001 mode PASS replay-2\nCHECK Q-001 expiry PASS trace-1',
-    ];
     const criterion = plan.quality.criteria[0];
     criterion.checks = ['mode', 'expiry'];
+    const argv = ['node', '--version'];
+    criterion.commands = { mode: { argv }, expiry: { argv } };
     for (const unit of plan.units) unit.artifact = `run/${unit.id}-named.md`;
     const savePlan = () => writeFileSync(subject, JSON.stringify(plan));
     savePlan();
+    const observe = (id, cmd = argv) => run(CONTRACT, ['observe', '--contract', subject,
+      '--criterion', 'Q-001', '--check', id, '--', ...cmd], root);
+    r = observe('mode', ['node', '-v']);
+    check('cannot substitute an undeclared command', r.status !== 0 && /differs from the declared/.test(r.out), r.out);
+    const observation = id => {
+      const result = observe(id);
+      const source = result.stdout.match(/^CHECK Q-001 \S+ PASS (obs-[a-f0-9]{64})$/m)?.[1];
+      check('record current execution for ' + id, result.status === 0 && !!source, result.out);
+      return source;
+    };
+    const mode = observation('mode');
+    const expiry = observation('expiry');
+    const replay = observation('mode');
+    const reports = [
+      `CHECK Q-001 mode PASS ${mode}\nCHECK Q-001 expiry PASS ${expiry}`,
+      `CHECK Q-001 mode UNKNOWN -\nCHECK Q-001 expiry PASS ${expiry}`,
+      `RESOLVE Q-001 mode PASS ${replay}\nCHECK Q-001 expiry PASS ${expiry}`,
+    ];
     const dispatch = (unit) => run(LEDGER, ['add', '--ledger', log, '--contract', subject, '--unit', unit.id,
       '--role', unit.role, '--model', unit.model, '--brief', unit.brief, '--artifact', unit.artifact, '--actor-id', unit.id], root);
     const report = (i) => {
@@ -454,6 +469,14 @@ try {
       && readFileSync(decisions, 'utf8').includes('[mode=PASS expiry=PASS]'), r.out);
     r = finish('named-pass.json');
     check('a supported decision finalizes', r.status === 0, r.out);
+    const proofPath = join(runDir, 'observations', replay + '.md');
+    const savedProof = readFileSync(proofPath);
+    writeFileSync(proofPath, readFileSync(join(runDir, 'observations', expiry + '.md')));
+    r = cli('synthesize');
+    check('copying a receipt across checks invalidates resolution and finalization',
+      r.status === 1 && /unverified-observation/.test(r.stdout) && record('PASS').status === 1
+      && finish('stale-proof.json').status === 1, r.out);
+    writeFileSync(proofPath, savedProof);
     const original = readFileSync(decisions, 'utf8');
     const { binding, ...row } = parseAcceptance(decisions, plan)[0];
     writeFileSync(decisions, original + renderAcceptance({ ...row, attempt: 2, proof: 'mode only' }, binding));
@@ -475,6 +498,7 @@ try {
     writeFileSync(decisions, original);
     plan.units[2].effort = 'high';
     criterion.checks.push('missing-input');
+    criterion.commands['missing-input'] = { argv };
     savePlan();
     r = cli('synthesize');
     check('omitted inputs remain visible and prevent acceptance', r.status === 1 && /missing-row/.test(r.stdout)

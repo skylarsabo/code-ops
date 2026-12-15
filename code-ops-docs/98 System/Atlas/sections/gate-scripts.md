@@ -2,12 +2,14 @@
 
 Charter: repository gates, renderers, orchestration compilers, and hook behavior. Excludes workflow scheduling and eval fixtures.
 
-Version 4 criteria can name individual checks. The brief compiler prints the assigned checks
-and restricts resolution guidance to eligible reviewers (`scripts/worker-brief.mjs:152`).
-The synthesis helper reconciles every check against directly assigned reports
-(`scripts/synthesis-lib.mjs:105`). The acceptance path verifies the same observations
-when recording a decision and replaying it (`scripts/acceptance-lib.mjs:109`,
-`scripts/acceptance-lib.mjs:150`).
+Version 4 criteria can name individual checks. The brief compiler explains execution
+checks and limits resolution guidance to eligible reviewers (`scripts/worker-brief.mjs:152`).
+The contract validates command policies (`scripts/run-contract.mjs:75`).
+The observer binds a receipt to the requirement and tested snapshot, then verifies it
+without replaying the command (`scripts/check-observation.mjs:102`, `scripts/check-observation.mjs:170`).
+Expired sources and unverified observations keep a check unresolved
+(`scripts/synthesis-lib.mjs:126`). Acceptance verifies the same observations when recording
+and replaying a decision (`scripts/acceptance-lib.mjs:112`, `scripts/acceptance-lib.mjs:181`).
 
 The default posture is fail closed. Usage errors, malformed configuration, drifted generated output, untrusted documentation records, and invalid receipts fail. Process-risk advisories remain explicit exceptions. Atlas ambiguity is fail-safe: the checker calls a section stale rather than treating uncertain judgment as current. No tracked file stores a stamp: a section's citations are read at check time against the commit that last changed its prose, and a baseline that a shallow clone cannot read fails `--gate` unless the caller passes `--shallow-ok` (`scripts/atlas-check.mjs:33`, `scripts/atlas-check.mjs:51`).
 
@@ -93,7 +95,7 @@ Atlas freshness reads its evidence from git history at check time, and no tracke
 The symbol primitives have one owner. `symbol-lib.mjs` holds the definition rules at `scripts/symbol-lib.mjs:67` and the import extraction, and `repo-map.mjs`, `import-graph.mjs`, `skim.mjs`, and `context-query.mjs` all read from it at `scripts/context-query.mjs:62`, so the map, the graph, the outline, and the index cannot disagree. An import edge carries `relative` and `dynamic` beside its specifier and target, which is how the graph keeps separating an unresolved path in the tree from a package name and keeps noting a non-literal `import(...)` rather than dropping it.
 A bound dispatch checks the checkout, assigned report and declared headings before the row becomes terminal. The journal records an attempt, actor and content digest (`scripts/dispatch-ledger.mjs:576`). Collection checks each selected report and replays the proposed entries together before appending them (`scripts/dispatch-ledger.mjs:714`, `scripts/dispatch-ledger.mjs:271`). Registration checks the prepared prompt against the contract. Only captured submission bytes establish observed delivery (`scripts/dispatch-ledger.mjs:333`).
 
-Version 4 decisions bind each criterion, direct responsibilities, dependencies and checked snapshot to the relevant reports (`scripts/acceptance-lib.mjs:98`). Finalization verifies every report, including optional work (`scripts/acceptance-lib.mjs:156`). Distinct units require separate physical reports (`scripts/report-evidence.mjs:10`). A signer must clear the shared model floor (`scripts/model-tiers.mjs:471`).
+Version 4 decisions bind each criterion, direct responsibilities, dependencies and checked snapshot to the relevant reports (`scripts/acceptance-lib.mjs:112`). Finalization verifies every report, including optional work (`scripts/acceptance-lib.mjs:211`). Distinct units require separate physical reports (`scripts/report-evidence.mjs:10`). A signer must clear the shared model floor (`scripts/model-tiers.mjs:471`).
 
 The receipt reader deduplicates usage snapshots and flags conflicting records (`scripts/context-audit.mjs:228`). The estimator groups linked attempts (`scripts/estimate-run-cost.mjs:274`). It checks the checkpoint and session (`scripts/worker-usage.mjs:42`) before reading direct workers (`scripts/codex-usage.mjs:237`) and the lead window (`scripts/codex-usage.mjs:408`). Paged index status rejects a cursor after snapshot drift (`scripts/context-query.mjs:419`).
 

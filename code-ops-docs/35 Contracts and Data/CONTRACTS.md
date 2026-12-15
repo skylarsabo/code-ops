@@ -719,7 +719,7 @@ different criteria. Dependencies still bind the decision but do not supply extra
 
 The prepared brief includes each required row. Start each row in column one outside code
 fences. Use PASS or FAIL only for a decisive observation. Explain the
-observation and cite the underlying evidence in the surrounding text.
+observation and cite the underlying evidence in the surrounding text. This example uses a review oracle.
 
 ```text
 CHECK Q-001 mode-zero PASS replay-1
@@ -731,6 +731,44 @@ Use a nonsecret source ID of 1 to 80 ASCII letters, digits, dots, underscores, c
 or hyphens, starting with a letter or digit. Reuse the same ID for copied observations.
 Only UNKNOWN may use a dash for absent evidence. The harness counts exact source IDs once
 per check. Verify the underlying source and its relevance separately.
+
+When a source audit finds expired evidence, add its exact ID to each affected criterion,
+for example `"staleSources": ["replay-1"]`. Replan and collect new evidence.
+Every copy of the expired source makes its check UNKNOWN, including a RESOLVE row.
+Other checks retain their own results. This list also covers evidence collected outside the harness.
+
+Use the `command` or `receipt` oracle for execution claims. For each named check, declare
+the exact argument list in `commands`. Migrate existing named execution criteria before reuse.
+Criteria without checks retain manual acceptance. Review and artifact checks still rely on
+the owner's inspection. They cannot use reserved `obs-` or `RCPT-` identifiers for decisive claims.
+
+```json
+{
+  "oracle": "command",
+  "checks": ["expiry"],
+  "commands": { "expiry": { "argv": ["node", "--test", "expiry.test.mjs"], "failExit": 1 } }
+}
+```
+
+Run approved commands from the repository root against the snapshot being assessed.
+Keep the contract in an ignored run directory. Keep secrets out of arguments and receipts.
+
+```powershell
+node scripts/co.mjs run contract observe --contract "$run/RUN_CONTRACT.json" --criterion Q-001 --check expiry -- node --test expiry.test.mjs
+```
+
+Copy the returned CHECK row. Exit zero means PASS. Declare a specific `failExit` from 1 to 125
+only when that exit establishes a failed requirement. Inspect the cause before accepting a failure.
+All other outcomes stay UNKNOWN. Preserve UNKNOWN if an observation cannot be recorded.
+Prefer a dedicated failure code. On Windows, termination can look like a normal exit of 1.
+The observer checks the snapshot before and after execution. It binds a receipt in
+`observations/` to the run, snapshot, Git revision, full criterion, check, command and exit policy.
+An unrelated replan can retain the observation if the criterion and snapshot stay unchanged.
+Synthesis and acceptance verify the receipt without rerunning the command. Missing, replaced,
+or mismatched receipts leave the check UNKNOWN, including independent resolutions.
+Collect a fresh observation and report through the dispatch lifecycle after a change.
+These local receipts are unsigned. They cannot establish the freshness of ignored inputs,
+external services or facts outside the snapshot. Check those separately.
 
 After collecting reports, inspect the bound observations. For example, set `$run` to
 the run directory and execute the following command in PowerShell.
