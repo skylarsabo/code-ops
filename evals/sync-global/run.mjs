@@ -213,6 +213,47 @@ try {
   writeFileSync(srcClaude, SRC_CLAUDE);
   sync(home, ['--only', 'contracts']);
 
+  // Conflicting edits refuse only the shared source, including during a dry run.
+  const captureHome = makeHome('capture-conflict', ['claude', 'grok']);
+  const cp = paths(captureHome);
+  sync(captureHome, ['--only', 'contracts']);
+  const originalClaude = SRC_CLAUDE.replace(/\n/g, '\r\n');
+  const firstEdit = 'First local edit.\r\n';
+  const secondEdit = 'Second local edit.\n';
+  const grokEdit = 'Independent local edit.\n';
+  const captureArgs = ['--only', 'contracts', '--capture'];
+  const beforeCapture = read(cp.state);
+  const conflictIntact = () => read(srcClaude) === originalClaude && read(cp.claudeMd) === firstEdit
+    && read(cp.claudeAgents) === secondEdit && backups(cp.claudeMd).length === 0 && backups(cp.claudeAgents).length === 0;
+  writeFileSync(srcClaude, originalClaude);
+  writeFileSync(cp.claudeMd, firstEdit);
+  writeFileSync(cp.claudeAgents, secondEdit);
+  writeFileSync(cp.grok, grokEdit);
+  r = sync(captureHome, [...captureArgs, '--dry-run']);
+  check('dry capture refuses the conflict and previews only the independent capture', r.code === 1
+    && /FAIL\s+claude\s+.*conflicts/.test(r.out) && !/(?:ok|would)\s+claude\s+capture/.test(r.out)
+    && /would\s+grok\s+capture/.test(r.out), r.out);
+  check('dry capture preserves source, targets and state', conflictIntact() && read(srcGrok) === SRC_GROK
+    && read(cp.grok) === grokEdit && read(cp.state) === beforeCapture);
+  r = sync(captureHome, [...captureArgs, '--hosts', 'claude']);
+  check('conflicting capture exits 1 without reporting a capture', r.code === 1
+    && /FAIL\s+claude\s+.*conflicts/.test(r.out) && !/ok\s+claude\s+capture/.test(r.out), r.out);
+  check('refused capture preserves source, targets, backups and state', conflictIntact() && read(cp.state) === beforeCapture);
+  r = sync(captureHome, captureArgs);
+  check('independent capture still succeeds alongside a conflict', r.code === 1 && conflictIntact()
+    && read(srcGrok) === grokEdit && read(cp.grok) === grokEdit && sync(captureHome, ['--check', '--hosts', 'grok']).code === 0, r.out);
+  const mixedState = JSON.parse(read(cp.state)).targets;
+  const originalState = JSON.parse(beforeCapture).targets;
+  check('mixed capture preserves refused targets in state', mixedState[cp.claudeMd] === originalState[cp.claudeMd]
+    && mixedState[cp.claudeAgents] === originalState[cp.claudeAgents] && mixedState[cp.grok] !== originalState[cp.grok]);
+  writeFileSync(cp.claudeAgents, firstEdit.replace(/\r\n/g, '\n'));
+  r = sync(captureHome, captureArgs);
+  check('equal live edits capture and sync to LF', r.code === 0 && read(srcClaude) === read(cp.claudeMd)
+    && read(srcClaude) === read(cp.claudeAgents) && read(srcClaude) === firstEdit.replace(/\r\n/g, '\n')
+    && sync(captureHome, ['--check']).code === 0, r.out);
+  writeFileSync(srcClaude, SRC_CLAUDE);
+  writeFileSync(srcGrok, SRC_GROK);
+
   // A CRLF checkout of the source is not drift.
   writeFileSync(srcClaude, SRC_CLAUDE.replace(/\n/g, '\r\n'));
   check('CRLF source reads as current', sync(home, ['--check']).code === 0);

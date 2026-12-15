@@ -59,7 +59,7 @@ import { homedir } from 'node:os';
 import { extname, join, relative, resolve } from 'node:path';
 import { sha256 } from './cli-lib.mjs';
 import { assertNoSymlinkComponents, assertTrackedStage0RegularFiles, checkedPath, parseReadPins, safeRelative } from './context-index-lib.mjs';
-import { calls, definitions, imports, isCodeExt } from './symbol-lib.mjs';
+import { calls, definitions, importResolver, imports, isCodeExt } from './symbol-lib.mjs';
 
 const USAGE = 'usage: context-query.mjs <refresh|status|find|read|ranges|callers|callees|blast|explore> [args] [--root <dir>] [--exclude <prefix>]... [--provider <ctags|codegraph|none>] [--json] [--fuzzy] [--depth <n>] [--budget <bytes>] [--with-source] [--no-stale-check]\n'
   + '       ranges: <file:start-end>... (1-8 ordered ranges of tracked code) [--budget <bytes>] [--json]\n'
@@ -256,9 +256,22 @@ function refresh(only = null) {
   const trackedSet = new Set(tracked);
   const exists = (p) => trackedSet.has(p);
   const files = { ...previous.files };
+  const trackedHash = sha256(tracked.join('\0'));
+  // Resolution depends on the tracked set, including previously absent candidates. A targeted
+  // refresh still updates cached edges, without reading other files or rerunning their providers.
+  if (previous.trackedHash !== trackedHash) {
+    for (const [file, entry] of Object.entries(files)) {
+      if (!entry.imports.length) continue;
+      const resolveTarget = importResolver(extname(file), file, exists);
+      for (const edge of entry.imports) edge.target = resolveTarget(edge);
+    }
+  }
   let reused = 0; let parsed = 0; let dropped = 0;
-  const targets = only ? only.map((p) => toPosix(relative(root, real(resolve(root, p))))).filter((p) => trackedSet.has(p)) : tracked;
-  if (!only) for (const f of Object.keys(files)) if (!trackedSet.has(f)) { delete files[f]; dropped++; }
+  const named = only?.map((p) => toPosix(relative(root, real(resolve(root, p)))));
+  const targets = named ? named.filter(exists) : tracked;
+  for (const f of named ?? Object.keys(files)) {
+    if (!exists(f) && Object.hasOwn(files, f)) { delete files[f]; dropped++; }
+  }
   const pending = [];
   for (const file of targets) {
     let buf;
@@ -272,7 +285,7 @@ function refresh(only = null) {
     const entry = indexFile(file, exists, provided?.get(file) ?? null);
     if (entry) { files[file] = entry; parsed++; }
   }
-  const idx = { version: INDEX_VERSION, root, excludes, builtAt: new Date().toISOString(), head: git(root, ['rev-parse', 'HEAD']).trim(), providers: providersIn(files), files };
+  const idx = { version: INDEX_VERSION, root, excludes, trackedHash, builtAt: new Date().toISOString(), head: git(root, ['rev-parse', 'HEAD']).trim(), providers: providersIn(files), files };
   saveIndex(idx);
   return { idx, reused, parsed, dropped };
 }

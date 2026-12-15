@@ -373,6 +373,77 @@ try {
   expect(twice?.definitions?.length === 2, `a diverged copy is indexed beside the canonical file, got ${JSON.stringify(twice)}`);
   console.log('ok   a byte-identical vendored copy is indexed once');
 
+  // Import resolution follows the tracked paths even if the importer never changes on disk.
+  const importer = 'src/path-user.js';
+  const preferred = 'src/path-target.js';
+  const fallback = 'src/path-target/index.js';
+  const targetContents = 'export const pathValue = 42;\n';
+  const cleanStore = join(store, 'clean');
+  const importGraph = (dir) => {
+    const { files } = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+    return Object.keys(files).sort().map((path) => [path, files[path].imports]);
+  };
+  const resolvedTarget = () => importGraph(store).find(([path]) => path === importer)?.[1][0]?.target;
+  const expectImportGraph = (target, reason) => {
+    const refreshed = qj('refresh');
+    rmSync(join(cleanStore, 'index.json'), { force: true });
+    const rebuilt = spawnSync('node', [query, 'refresh'], {
+      cwd: work, encoding: 'utf8', env: { ...env, CODE_OPS_INDEX_DIR: cleanStore },
+    });
+    expect(refreshed.r.status === 0 && rebuilt.status === 0 && resolvedTarget() === target
+      && JSON.stringify(importGraph(store)) === JSON.stringify(importGraph(cleanStore)),
+    `${reason}: incremental and clean imports should agree on ${target}, got ${resolvedTarget()}`);
+    return refreshed.j;
+  };
+  writeFileSync(join(work, importer), "import { pathValue } from './path-target';\n");
+  git('add', importer);
+  expectImportGraph(null, 'initially unresolved');
+  mkdirSync(join(work, 'src/path-target'));
+  writeFileSync(join(work, fallback), targetContents);
+  git('add', fallback);
+  expectImportGraph(fallback, 'new tracked target');
+  writeFileSync(join(work, preferred), targetContents);
+  git('add', preferred);
+  const partialTarget = qj('refresh', preferred);
+  expect(partialTarget.j?.parsed === 1, 'a targeted refresh indexes the newly tracked preferred target');
+  expect(qj('blast', preferred).j?.importers.some(({ file }) => file === importer),
+    'target-only refresh should resolve a cached importer before the next full refresh');
+  expectImportGraph(preferred, 'higher-priority addition after a targeted refresh');
+  const preferredBlast = qj('blast', preferred);
+  expect(preferredBlast.j?.importers.some(({ file, depth }) => file === importer && depth === 1),
+    'blast shows the unchanged importer of the preferred target');
+
+  // Start removal checks from a resolved edge even if the addition checks fail.
+  cpSync(join(cleanStore, 'index.json'), join(store, 'index.json'));
+  git('rm', '-q', '--cached', preferred);
+  expect(qj('refresh', preferred).j?.dropped === 1, 'target-only refresh drops the untracked target');
+  expect(resolvedTarget() === fallback, 'target-only removal should restore the cached fallback edge');
+  expectImportGraph(fallback, 'preferred target untracked with bytes still present');
+
+  git('add', preferred);
+  qj('refresh', importer);
+  expect(resolvedTarget() === preferred, 'a targeted importer refresh resolves against the current tracked paths');
+  git('rm', '-q', '--cached', preferred);
+  expectImportGraph(fallback, 'tracked paths reverted after a targeted importer refresh');
+
+  // Simulate an old index with stale imports and a provider definition.
+  const legacyPath = join(store, 'index.json');
+  const legacy = JSON.parse(readFileSync(legacyPath, 'utf8'));
+  const legacyImporter = legacy.files[importer];
+  delete legacy.trackedHash;
+  legacyImporter.imports[0].target = null;
+  legacyImporter.defs.push({ name: 'providerOnly', kind: 'const', line: 1, end: 1, sig: '', source: 'ctags' });
+  writeFileSync(legacyPath, JSON.stringify(legacy));
+  expect(expectImportGraph(fallback, 'older index without lookup inputs')?.providers.includes('ctags'),
+    'refreshing only the imports preserves provider definitions');
+
+  git('rm', '-q', '--cached', fallback);
+  const removedTarget = expectImportGraph(null, 'final target untracked');
+  const reusedGraph = qj('refresh');
+  expect(reusedGraph.j?.parsed === 0 && reusedGraph.j.reused === removedTarget?.files,
+    'an unchanged tracked set and unchanged bytes reuse the whole index');
+  console.log('ok   tracked additions and removals converge on clean imports after targeted refreshes');
+
   // Non-ASCII paths distinguish bytes from characters even in the text renderer.
   const file = 'src/café.py';
   const names = Array.from({ length: 8 }, (_, i) => `func${i}`);

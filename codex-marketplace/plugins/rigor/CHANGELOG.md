@@ -1,8 +1,9 @@
 # Changelog — rigor
 
-## 3.8.0
-- Match a recorded execution receipt against an expected command, revision and exit status without running the command.
-- Record an unknown revision when HEAD changes during a check.
+## 3.8.1
+- Share import resolution between source parsing and cached edge updates.
+- Stream command output during receipt verification so verbose commands retain their actual exit status.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.
 - The `tracer` and `verifier` agents pin `claude-opus-5-5`, matching the rebound Anthropic strong rung. The vendored `scripts/model-tiers.mjs` carries the new tier table.
@@ -23,6 +24,10 @@ The vendored `co.mjs` gains the `recall` command.
 - The `verifier` agent body now carries the run-proof receipt rule for every repro, mutation, or benchmark.
 - Use Astra 6.3 for premium OpenAI work and support it as an explicit frontier signer. Keep Sol 6.2 as the default lead and preserve historical model records.
 - OpenAI routing now uses Sol 6.2 for mid, strong, and the default frontier lead. Astra 6.2 serves premium dispatches and bounded frontier work. Existing Sol 6.1 and Astra records keep their tier eligibility.
+
+## 3.8.0
+- Match a recorded execution receipt against an expected command, revision and exit status without running the command.
+- Record an unknown revision when HEAD changes during a check.
 
 ## 3.7.1
 - Point verifier scratch at the host folder's `.tmp`; refresh vendored scripts.

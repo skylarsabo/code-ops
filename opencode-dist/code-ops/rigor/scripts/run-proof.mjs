@@ -17,8 +17,9 @@
 // a failing test still fails the wrapper, and the row is the receipt a reviewer can replay.
 //
 // `verify` re-executes every row's command from the repo root and compares EXIT CODES — the
-// exit code is the contract. Output-hash differences are advisory only (timestamps, tmp paths
-// and stream interleaving make output legitimately vary). Each command is printed BEFORE it
+// exit code is the contract. Both paths hash output chunks as they arrive. Replay does not
+// print child output. Hash differences are advisory (timestamps, tmp paths and stream
+// interleaving make output legitimately vary). Each command is printed BEFORE it
 // runs, so a hung or hostile replay is attributable. Replaying a model-authored ledger is an
 // injection surface: verify REFUSES (fail closed; skip+warn under --report-only) any row whose
 // command tokens contain `..` traversal, an absolute path outside --root, or a shell
@@ -38,9 +39,11 @@
 // It checks recorded fields without replay or repository inspection.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { resolve, isAbsolute, sep } from 'node:path';
-import { parseFlags, sha256, spawnSpec, UsageError } from './cli-lib.mjs';
+import { parseFlags, spawnSpec, UsageError } from './cli-lib.mjs';
 
 const META_RE = /[;|&$`<>]/; // shell metacharacters — refused on replay (see header)
 const UNRECORDABLE_RE = /[|\r\n]/;
@@ -102,6 +105,17 @@ function parseCommandCell(cell, strict = false) {
   return tokens.length ? tokens : null;
 }
 
+function hashChildOutput(child, { tee = false } = {}) {
+  const hash = createHash('sha256');
+  for (const stream of ['stdout', 'stderr']) {
+    child[stream].on('data', (chunk) => {
+      hash.update(chunk);
+      if (tee) process[stream].write(chunk);
+    });
+  }
+  return hash;
+}
+
 // ---------------------------------------------------------------- record
 
 function cmdRecord(args) {
@@ -122,7 +136,6 @@ function cmdRecord(args) {
 
   const receiptsPath = resolve(receipts);
   const startHead = headSha(process.cwd());
-  const chunks = [];
   const [exe, ...rest] = cmd;
   // No-hang invariant exception, deliberate: this IS the proof command (arbitrary, caller-chosen —
   // a test suite or build can legitimately run minutes). Bounding it here would fabricate a false
@@ -139,8 +152,7 @@ function cmdRecord(args) {
     console.error(`x could not execute ${exe}: ${e.message}`);
     process.exit(127);
   });
-  child.stdout.on('data', (d) => { chunks.push(d); process.stdout.write(d); });
-  child.stderr.on('data', (d) => { chunks.push(d); process.stderr.write(d); });
+  const output = hashChildOutput(child, { tee: true });
   child.on('close', (code, signal) => {
     const exit = code ?? 1; // killed by a signal → record a failure, never a fabricated success
     let text;
@@ -158,7 +170,7 @@ function cmdRecord(args) {
     const id = `RCPT-${String(max + 1).padStart(3, '0')}`;
     // A command spanning revisions cannot attest to either checkout.
     const head = startHead === headSha(process.cwd()) ? startHead : 'unknown';
-    const row = `| ${id} | ${new Date().toISOString()} | ${head} | ${exit} | ${sha256(Buffer.concat(chunks))} | ${encoded} |\n`;
+    const row = `| ${id} | ${new Date().toISOString()} | ${head} | ${exit} | ${output.digest('hex')} | ${encoded} |\n`;
     if (!text.endsWith('\n')) text += '\n';
     writeFileSync(receiptsPath, text + row);
     if (signal) console.error(`(run-proof) command killed by ${signal} — recorded exit ${exit}`);
@@ -209,7 +221,7 @@ function parseReceipt(cells, strict = false) {
   return { id, when, head, exit: Number(exit), hash: hash.toLowerCase(), tokens, cmdText: cmdCell };
 }
 
-function cmdVerify(args) {
+async function cmdVerify(args) {
   let file = null, only = null, root = '.', reportOnly = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -263,20 +275,30 @@ function cmdVerify(args) {
     // The printed row is what the ledger says; when the rewrite changes what actually runs,
     // print that too, so a hung replay is attributable to the real spawn target.
     if (spec.file !== r.tokens[0]) console.log(`    (shim rewrite: ${spec.file} ${spec.args.join(' ')})`);
-    const res = spawnSync(spec.file, spec.args, { cwd: root, ...spec.options });
-    if (res.error || res.status === null) {
+    let output, status, signal;
+    try {
+      const child = spawn(spec.file, spec.args, { cwd: root, ...spec.options });
+      output = hashChildOutput(child);
+      child.stdin.end(); // Replay has no input to send.
+      [status, signal] = await once(child, 'close');
+    } catch (err) {
       bad++;
-      console.log(`  !! MISMATCH  ${r.id}  recorded exit ${r.exit}, replay ${res.error ? `could not execute (${res.error.message})` : `killed by ${res.signal}`}`);
+      console.log(`  !! MISMATCH  ${r.id}  recorded exit ${r.exit}, replay could not execute (${err.message})`);
       continue;
     }
-    if (res.status !== r.exit) {
+    if (status === null) {
       bad++;
-      console.log(`  !! MISMATCH  ${r.id}  recorded exit ${r.exit}, replay exited ${res.status}`);
+      console.log(`  !! MISMATCH  ${r.id}  recorded exit ${r.exit}, replay killed by ${signal}`);
+      continue;
+    }
+    if (status !== r.exit) {
+      bad++;
+      console.log(`  !! MISMATCH  ${r.id}  recorded exit ${r.exit}, replay exited ${status}`);
       continue;
     }
     ok++;
-    const h = sha256(Buffer.concat([res.stdout ?? Buffer.alloc(0), res.stderr ?? Buffer.alloc(0)]));
-    console.log(`  ok ${r.id}  exit ${res.status}${h === r.hash ? '' : '  (output hash differs — advisory only, output legitimately varies)'}`);
+    const hashMatches = output.digest('hex') === r.hash;
+    console.log(`  ok ${r.id}  exit ${status}${hashMatches ? '' : '  (output hash differs — advisory only, output legitimately varies)'}`);
   }
 
   console.log(`\n${receipts.length} receipt(s): ${ok} verified, ${bad} failing${skipped ? `, ${skipped} refused+skipped` : ''}.`);
@@ -337,6 +359,6 @@ function cmdMatch(args) {
 
 const argv = process.argv.slice(2);
 if (argv[0] === 'record') cmdRecord(argv.slice(1));
-else if (argv[0] === 'verify') cmdVerify(argv.slice(1));
+else if (argv[0] === 'verify') await cmdVerify(argv.slice(1));
 else if (argv[0] === 'match') cmdMatch(argv.slice(1));
 else usage();

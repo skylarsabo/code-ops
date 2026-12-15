@@ -210,7 +210,8 @@ function inTreeFile(p) {
 // A field value cites an in-tree file through a file:line citation, a backtick or quoted span,
 // or a bare path-shaped word.
 function citesInTreeFile(value) {
-  for (const m of value.matchAll(REF_RE)) if (inTreeFile(m[1])) return true;
+  // A raw match can omit a leading path prefix and credit an unrelated in-tree namesake.
+  for (const ref of extractRefs(value, root)) if (!ref.escaping && inTreeFile(ref.path)) return true;
   for (const m of value.matchAll(/`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'|(?<![\w./-])([\w./-]+\.\w+)(?![\w/-])/g)) {
     const tok = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
     if (tok && inTreeFile(tok)) return true;

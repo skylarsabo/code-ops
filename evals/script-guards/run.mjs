@@ -279,17 +279,28 @@ try {
     mkdirSync(dirname(join(r13, p)), { recursive: true });
     writeFileSync(join(r13, p), 'l\n'.repeat(5));
   }
+  mkdirSync(join(r13, '-[id]'));
+  for (const p of ['-(a).js', '--.md', '-[id]/page.tsx']) writeFileSync(join(r13, p), 'l\n');
+  // A shorter match against either suffix would incorrectly turn a stale citation FRESH.
+  writeFileSync(join(r13, '(a).js'), 'l\n'.repeat(2));
+  writeFileSync(join(r13, 'missing.md'), 'l\n');
   const cases13 = [
     ['BUG-131', '.github/workflows/validate.yml:1', 'FRESH', 'PAR-013 accept dot-led .github citation'],
     ['BUG-132', 'see .hidden/x.ts:3', 'FRESH', 'PAR-013 accept dot-led hidden directory'],
     ['BUG-133', 'config.github/x.yml:1', 'FRESH', 'PAR-013 dot after a word char keeps its path'],
+    ['BUG-134', '-(a).js:1', 'FRESH', 'PAR-013 accept a dash-led group filename'],
+    ['BUG-135', '--.md:1', 'FRESH', 'PAR-013 accept a filename with a dash-only stem'],
+    ['BUG-136', '-[id]/page.tsx:1', 'FRESH', 'PAR-013 accept a dash-led route segment'],
+    ['BUG-137', 'see ./-(a).js:1', 'FRESH', 'PAR-013 accept a relative dash-led citation in prose'],
+    ['BUG-138', '-(a).js:2', 'MOVED', 'PAR-013 a group suffix cannot hide an out-of-range line', '-(a).js:2 > 1 lines'],
+    ['BUG-139', '--missing.md:1', 'GONE', 'PAR-013 a suffix cannot hide a missing dash-led file', '--missing.md missing'],
   ];
   const reg13 = join(work, 'reg13.md');
   writeFileSync(reg13, cases13.map(([id, loc]) => `## ${id}\nLocation: ${loc}\n`).join('\n'));
   const out13 = runNode([join(REPO, 'scripts', 'revalidate-register.mjs'), reg13, '--root', r13, '--report-only']).out;
-  for (const [id, , want, name] of cases13) {
+  for (const [id, , want, name, note] of cases13) {
     const line = out13.split('\n').find((l) => new RegExp(`\\b${id}\\b`).test(l)) || '';
-    check(name, new RegExp(`\\b${want}\\s+${id}\\b`).test(line));
+    check(name, new RegExp(`\\b${want}\\s+${id}\\b`).test(line) && (!note || line.includes(note)));
   }
 
   // L-045 — the widened grammar keeps its non-overlapping structure: long bracket, group, slash, and
@@ -304,6 +315,7 @@ try {
   writeFileSync(reg45p, ['## BUG-470', `Location: ${'[[a]/'.repeat(20000)}x.ts`, `Location: ${'(a)/'.repeat(20000)}x`,
     `Location: ${'[a'.repeat(20000)}.ts:1`, `Location: \`${'a /'.repeat(20000)}.ts:1`, `Location: ${'a/'.repeat(5000)}x`,
     `Location: ${'/'.repeat(80000)}`, `Location: ${'./'.repeat(40000)}`, `Location: ${'.a'.repeat(5000)}`, `Location: ${' .a'.repeat(40000)}`,
+    `Location: ${'-'.repeat(80000)}`,
     // PAR-003: a long run just ahead of a real citation, once with the escaping char (backslash)
     // first so the backward scan exits on its first step, once with none so it runs its full
     // PATH_SCAN_MAX-bounded walk without ever finding one — bounded either way, not O(block length).

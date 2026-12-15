@@ -123,6 +123,15 @@ const consRun = (name) => {
 };
 const cOk = consRun('cons-ok.md');
 expect(cOk.status === 0, `a complete anchored consistency item should pass, got ${cOk.status}: ${cOk.out}`);
+// The existence check must use the same path as the freshness check, including its prefix.
+writeFileSync(join(pdir, '--.md'), 'rule\n');
+writeFileSync(join(pdir, 'cons-dash.md'), cons('CONS-004', '--.md:1').join('\n'));
+writeFileSync(join(pdir, 'cons-parent.md'), cons('CONS-005', '../--.md:1').join('\n'));
+const localDash = consRun('cons-dash.md');
+expect(localDash.status === 0, `a local dash-led enforcement must resolve: ${localDash.out}`);
+const parentDash = consRun('cons-parent.md');
+expect(parentDash.status === 1 && parentDash.out.includes('AMBIGUOUS')
+  && parentDash.out.includes('Enforcement cites no existing file'), `a local namesake cannot prove a parent reference: ${parentDash.out}`);
 const cBad = consRun('cons-bad.md');
 expect(cBad.status === 1 && cBad.out.includes('Enforcement cites no existing file'), `an enforcement naming no file must fail, got ${cBad.status}`);
 const cBare = consRun('cons-bare.md');

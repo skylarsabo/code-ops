@@ -1,6 +1,8 @@
 # Changelog — researcher
 
-## 0.18.5
+## 0.18.6
+- Share import resolution between source parsing and cached edge updates.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 - The `gatherer` agent declares `effort: medium`, the Haiku 5.5 default, so it never inherits a session dial above the operator cap.
 - The vendored `scripts/model-tiers.mjs` carries the rebound Anthropic tier table. No agent changes.
 - The `gatherer` and `claim-checker` bodies tell the agent to return the report as the final message, which the suite `subagent-report` hook saves to the brief's `Report path:`.
