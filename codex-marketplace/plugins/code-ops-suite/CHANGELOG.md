@@ -4,10 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.106.1
-- Refresh import edges when tracked files change, including when a new file takes precedence over an existing target.
-- Stream command output during receipt verification so verbose commands retain their actual exit status.
-- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+## 2.107.0
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
@@ -26,6 +23,8 @@ the source plugin manifest and matching marketplace entries.
 - The handoff card on Claude and Codex now fires at two checkpoints measured against the auto-compaction window W: an early checkpoint at 60 percent of W and a final checkpoint before auto-compaction at 80 percent of W. W is `CODE_OPS_COMPACT_WINDOW` on any non-Grok host, else `CLAUDE_CODE_AUTO_COMPACT_WINDOW` on Claude, else 200,000. Each stage fires once per arm and re-arms below 60 percent. The card asks for a checkpoint only and never asks for `/compact` or a handoff. The fixed 150,000-token bands now apply to Grok only, and Grok behavior is unchanged.
 - The context-ceiling dispatch gate is now off by default on Claude, Codex, and OpenCode, where host auto-compaction holds context. `CODE_OPS_CONTEXT_CEILING` set to an integer of at least 150000 opts in, and its denial asks only for `code-ops-suite:handoff assess`. Grok keeps its 200,000-token default and its `/compact` flow.
 - The global contract, the handoff skill, the README files, the contracts, infrastructure, and measurements documents, and the generated host distributions state the new checkpoint and ceiling rules.
+- Rebind the Claude ladder by operator decision DEC-83: `strong` is `claude-opus-5-6` and `mid` is `claude-sonnet-5-6`. The `implementer` and `reviewer` agents pin `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The 5.5 ids stay accepted at their rungs, and `claude-opus-5-5` stays a valid agent pin.
+- `cost-split.mjs` prices both 5.6 models and corrects the Sonnet 5.5 cache read rate from $0.20 to $0.10 per million tokens, the current list price.
 - The Claude user-wide contract now holds only the core rules. The lead-only orchestration text moved to `hooks/lead-doctrine.claude.md`, so every Claude subagent starts with about 6 KB less contract text.
 - New `SessionStart` hook `hooks/lead-doctrine.mjs` prints that text to the Claude session lead at startup and after each compaction, so the lead keeps the same rules. A missing file prints one visible line. The hook has no off switch.
 - The Codex build excludes the hook and its file, because the Codex contract keeps the full text. It now drops an excluded command from its group instead of the whole group, so the routing card stays.
@@ -145,6 +144,11 @@ Transcript recall: `co recall` and the `transcript_recall` MCP tool find and ope
 - `cost-split` counts each message id once across every file it reads. Before, a forked or resumed session counted about 1.3 percent of messages twice. This rule covers usage, Haiku tier pricing and advisor tokens. A line with no message id still counts per line.
 - The cost-split eval adds a nested Workflow tree and a forked pair that shares ids, each with a mutant. The context-audit eval asserts the nested file list.
 - OpenAI routing now uses Sol 6.2 for mid, strong, and the default frontier lead. Astra 6.2 serves premium dispatches and bounded frontier work. Existing Sol 6.1 and Astra records keep their tier eligibility.
+
+## 2.106.1
+- Refresh import edges when tracked files change, including when a new file takes precedence over an existing target.
+- Stream command output during receipt verification so verbose commands retain their actual exit status.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 
 ## 2.106.0
 - Mark expired source IDs in `staleSources` to invalidate all copies on a criterion, including independent resolutions.

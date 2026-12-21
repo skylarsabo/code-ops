@@ -2,7 +2,7 @@
 name: reviewer
 description: Deep, skeptical reviewer for a diff, file, or file-group. Delegate parallel review of large changes or audit slices; it returns prioritized, evidence-backed findings. May run read-only checks. Never edits.
 tools: Read, Grep, Glob, Bash
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 ---
 

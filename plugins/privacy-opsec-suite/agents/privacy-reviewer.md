@@ -2,7 +2,7 @@
 name: privacy-reviewer
 description: Deep reviewer of a diff, file, or file-group against the anonymity and opsec model. Delegate parallel review; it returns prioritized findings and flags anonymity regressions as blocking. May run read-only checks. Never edits.
 tools: Read, Grep, Glob, Bash
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

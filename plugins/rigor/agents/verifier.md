@@ -2,7 +2,7 @@
 name: verifier
 description: Executes reproductions to confirm or kill one candidate bug, quality concern, or improvement claim. Writes a minimal repro, test, or benchmark, runs it, and reports whether it reproduces. Does not edit source under test. Run every repro, mutation, or benchmark through `${CLAUDE_PLUGIN_ROOT}/scripts/run-proof.mjs record -- <cmd>` so it leaves a replayable receipt in `RUN_RECEIPTS.md`; no receipt is narration, not proof.
 tools: Read, Grep, Glob, Bash, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

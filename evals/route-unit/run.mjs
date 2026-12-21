@@ -219,7 +219,7 @@ for (const group of GROUPS) check(`route-unit ${group}`, seen.has(group) && fail
 
 // ---- the data the router reads ----------------------------------------------------------
 check('TIER_ORDER keeps the four canonical rungs', TIER_ORDER.join() === 'light,mid,strong,frontier', TIER_ORDER.join());
-check('the Claude alias map still has no premium alias', Object.keys(CLAUDE_ALIAS_TIER).join() === 'haiku,sonnet,opus,claude-opus-5-5,claude-haiku-5-5');
+check('the Claude alias map still has no premium alias', Object.keys(CLAUDE_ALIAS_TIER).join() === 'haiku,sonnet,opus,claude-opus-5-6,claude-opus-5-5,claude-haiku-5-5');
 const derivedCollapse = (provider) => (provider.models.premium === provider.models.strong ? 'strong' : provider.models.premium === provider.models.frontier ? 'frontier' : null);
 check('every provider pins a premium model and states its collapse', Object.values(PROVIDER_TIERS).every((p) => typeof p.models.premium === 'string' && p.premiumCollapse === derivedCollapse(p)),
   Object.values(PROVIDER_TIERS).filter((p) => p.premiumCollapse !== derivedCollapse(p)).map((p) => p.id).join(','));
@@ -227,13 +227,15 @@ check('every premium id clears the strong rung', Object.values(PROVIDER_TIERS).e
 for (const model of ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.3-astra']) {
   check(`${model} validates at strong without changing its frontier class`, modelSupportsTier(model, 'strong') && modelSupportsTier(model, 'frontier') && modelClassOf(model) === 'frontier' && modelRankOf(model) === 3);
 }
-check('Anthropic strong is Opus 5.5 behind its frontmatter pin; premium and frontier are Fable 5.2 behind the fable alias', PROVIDER_TIERS.anthropic.models.strong === 'claude-opus-5-5' && PROVIDER_TIERS.anthropic.dispatchAlias.strong === null
+check('Anthropic strong is Opus 5.6 behind its frontmatter pin; premium and frontier are Fable 5.2 behind the fable alias', PROVIDER_TIERS.anthropic.models.strong === 'claude-opus-5-6' && PROVIDER_TIERS.anthropic.models.mid === 'claude-sonnet-5-6' && PROVIDER_TIERS.anthropic.dispatchAlias.strong === null
   && PROVIDER_TIERS.anthropic.models.premium === 'claude-fable-5-2' && PROVIDER_TIERS.anthropic.models.frontier === 'claude-fable-5-2' && PROVIDER_TIERS.anthropic.dispatchAlias.premium === 'fable' && PROVIDER_TIERS.anthropic.dispatchAlias.frontier === 'fable' && PROVIDER_TIERS.anthropic.premiumCollapse === 'frontier');
 check('OpenAI pins Luna light, Sol 6.2 mid/strong/frontier, Astra 6.3 premium', PROVIDER_TIERS.openai.models.light === 'gpt-6-luna' && PROVIDER_TIERS.openai.models.mid === 'gpt-6.2-sol' && PROVIDER_TIERS.openai.models.strong === 'gpt-6.2-sol' && PROVIDER_TIERS.openai.models.premium === 'gpt-6.3-astra' && PROVIDER_TIERS.openai.models.frontier === 'gpt-6.2-sol' && PROVIDER_TIERS.openai.premiumCollapse === null);
 check('Copilot premium is Opus 5.5', PROVIDER_TIERS['github-copilot'].models.premium === 'claude-opus-5.5' && PROVIDER_TIERS['github-copilot'].premiumCollapse === null);
 check('the retired Mistral light id is gone', PROVIDER_TIERS.mistral.models.light === 'mistral-small-2603');
 check('Opus 5.5 ranks strong and Sonnet 5.5 mid; Sonnet stays mid, not ambiguous, and Fable keeps its frontier class', modelRankOf('claude-opus-5-5') === 2 && modelRankOf('claude-sonnet-5-5') === 1
   && modelClassOf('claude-sonnet-5-5') === 'mid' && modelClassOf('claude-opus-5-5') === 'strong' && modelClassOf('claude-fable-5-2') === 'frontier' && modelClassOf('claude-fable-5-1') === 'frontier' && modelClassOf('claude-fable-5.1') === 'frontier');
+check('the 5.6 pins and the previous 5.5 pins hold the same single rung', ['claude-opus-5-6', 'claude-opus-5-5'].every((m) => modelClassOf(m) === 'strong' && modelSupportsTier(m, 'strong'))
+  && ['claude-sonnet-5-6', 'claude-sonnet-5-5'].every((m) => modelClassOf(m) === 'mid' && modelSupportsTier(m, 'mid') && !modelSupportsTier(m, 'strong')));
 check('Fable 5.2 as premium still clears a strong floor; Sonnet 5.5 does not', modelSupportsTier('claude-fable-5-2', 'strong') && modelSupportsTier('claude-opus-5-5', 'strong') && !modelSupportsTier('claude-sonnet-5-5', 'strong'));
 check('the previous Sol id keeps its frontier class', modelClassOf('gpt-6-sol') === 'frontier');
 for (const model of ['gpt-6.1-sol', 'gpt-6.2-sol']) {
