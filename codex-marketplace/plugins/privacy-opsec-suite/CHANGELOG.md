@@ -1,8 +1,7 @@
 # Changelog — privacy-opsec-suite
 
-## 2.7.7
-- Share import resolution between source parsing and cached edge updates.
-- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+## 2.8.0
+- The `privacy-reviewer` agent pins `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.
 - The `explorer` agent declares `effort: medium`, the Haiku 5.5 default, so it never inherits a session dial above the operator cap.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.
@@ -22,6 +21,10 @@ The vendored `co.mjs` gains the `recall` command.
 - Vendored `co.mjs` adds the `gh`, `fetch`, `until`, `each`, and `show` commands.
 - Use Astra 6.3 for premium OpenAI work and support it as an explicit frontier signer. Keep Sol 6.2 as the default lead and preserve historical model records.
 - OpenAI routing now uses Sol 6.2 for mid, strong, and the default frontier lead. Astra 6.2 serves premium dispatches and bounded frontier work. Existing Sol 6.1 and Astra records keep their tier eligibility.
+
+## 2.7.7
+- Share import resolution between source parsing and cached edge updates.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 
 ## 2.7.1
 - Refresh vendored scripts.

@@ -2004,8 +2004,8 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   }
 
   // (f) The strong floor ranks by the full id: a full Sonnet id is mid and fails it, the full Opus id passes.
-  denied(send(IMP, { tier: 'mid' }, { model: 'claude-sonnet-5-5' }), /"claude-sonnet-5-5" runs code-ops-suite:implementer at mid, below its strong floor/, '(f) a full Sonnet id fails a strong floor');
-  quiet(send(IMP, {}, { model: 'claude-opus-5-5' }), '(f) a full Opus id passes a strong floor');
+  denied(send(IMP, { tier: 'mid' }, { model: 'claude-sonnet-5-6' }), /"claude-sonnet-5-6" runs code-ops-suite:implementer at mid, below its strong floor/, '(f) a full Sonnet id fails a strong floor');
+  quiet(send(IMP, {}, { model: 'claude-opus-5-6' }), '(f) a full Opus id passes a strong floor');
   seed([]);
 
   // Mutants for the premium rules: each removal must change the outcome of the case that guards it.

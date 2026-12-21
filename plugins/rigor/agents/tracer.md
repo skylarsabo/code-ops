@@ -2,7 +2,7 @@
 name: tracer
 description: Read-only bug-hunt investigator. Delegate tracing a control- or data-flow path end-to-end, deriving the invariants a piece of code must uphold, or locating every site of a concept. Returns a tight, evidence-cited report. Never edits or executes.
 tools: Read, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

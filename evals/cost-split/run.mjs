@@ -52,7 +52,7 @@ const SCRIPTS = join(REPO, 'scripts');
 const { fails, check } = tally();
 const tmp = mkdtempSync(join(tmpdir(), 'cost-split-'));
 
-const OPUS = 'claude-opus-5-5', SONNET = 'claude-sonnet-5-5', HAIKU4 = 'claude-haiku-4-5-20251001';
+const OPUS = 'claude-opus-5-6', SONNET = 'claude-sonnet-5-6', HAIKU4 = 'claude-haiku-4-5-20251001';
 const FABLE52 = 'claude-fable-5-2', FABLE51 = 'claude-fable-5-1';
 const UNPINNED = 'claude-fable-6-0', HAIKU5 = 'claude-haiku-5-5';
 
@@ -159,18 +159,18 @@ check('fixture runs and reports JSON', Boolean(rep), full.stderr);
 
 // a. Hand-computed per million-token list prices.
 //    Lead Opus: (1500*4 + 150000*0.2 + 20000*5 + 3000*20) / 1e6 = 0.196
-//    Implementer Sonnet: (300*2 + 12000*0.2 + 5000*2.5 + 1100*10) / 1e6 = 0.0265
+//    Implementer Sonnet: (300*2 + 12000*0.1 + 5000*2.5 + 1100*10) / 1e6 = 0.0253
 //    Unknown-type Haiku 4.5: (1000*1 + 0 + 1000*1.25 + 1000*5) / 1e6 = 0.00725
 const lead = row(rep, 'lead', OPUS);
 check('a. lead Opus tokens and USD', lead?.input === 1500 && lead.cacheRead === 150000 && lead.cacheWrite === 20000 && near(lead.usd, 0.196), JSON.stringify(lead));
 const impl = row(rep, 'agent:code-ops-suite:implementer', SONNET);
-check('a. implementer Sonnet USD', impl?.input === 300 && impl.cacheRead === 12000 && impl.cacheWrite === 5000 && impl.output === 1100 && near(impl.usd, 0.0265), JSON.stringify(impl));
+check('a. implementer Sonnet USD', impl?.input === 300 && impl.cacheRead === 12000 && impl.cacheWrite === 5000 && impl.output === 1100 && near(impl.usd, 0.0253), JSON.stringify(impl));
 const haiku = row(rep, 'agent:unknown', HAIKU4);
 check('a. Haiku 4.5 thread with no meta file prices under agent:unknown', near(haiku?.usd, 0.00725), JSON.stringify(haiku));
 //    Implementer Haiku 5.5, one low-tier message: (1000*0.1 + 100*0.5) / 1e6 = 0.00015
-check('a. priced subtotal sums the priced rows only', near(rep.totals.pricedUsd, 0.2299), String(rep.totals.pricedUsd));
+check('a. priced subtotal sums the priced rows only', near(rep.totals.pricedUsd, 0.2287), String(rep.totals.pricedUsd));
 check('a. kind split keeps lead and subagent apart', rep.byKind.some((k) => k.kind === 'lead' && k.model === OPUS && near(k.usd, 0.196))
-  && rep.byKind.some((k) => k.kind === 'subagent' && k.model === SONNET && near(k.usd, 0.0265)), JSON.stringify(rep.byKind));
+  && rep.byKind.some((k) => k.kind === 'subagent' && k.model === SONNET && near(k.usd, 0.0253)), JSON.stringify(rep.byKind));
 
 // b. The repeated message id counts once at its per-field maximum: output 2000 + 1000, not 500 + 1000 or 3500.
 check('b. repeated message id takes the per-field max', lead?.output === 3000 && lead.messages === 2, JSON.stringify(lead));
@@ -284,10 +284,10 @@ mkdirSync(mutantDir);
 for (const name of ['cost-split.mjs', 'cli-lib.mjs', 'transcript-lib.mjs']) copyFileSync(join(SCRIPTS, name), join(mutantDir, name));
 const alias = "const price = Object.hasOwn(PRICES, row.model) ? PRICES[row.model] : null;";
 check('mutation target exists in the script', source.includes(alias));
-writeFileSync(join(mutantDir, 'cost-split.mjs'), source.replace(alias, "const price = PRICES[row.model] ?? PRICES['claude-opus-5-5'];"));
+writeFileSync(join(mutantDir, 'cost-split.mjs'), source.replace(alias, "const price = PRICES[row.model] ?? PRICES['claude-opus-5-6'];"));
 const mutant = json(join(mutantDir, 'cost-split.mjs'), mixed);
 check('mutation: aliasing an unknown id empties the unpriced list', mutant.rep?.unpriced.length === 0, JSON.stringify(mutant.rep?.unpriced));
-check('mutation: aliasing changes the subtotal', !near(mutant.rep?.totals.pricedUsd, 0.2299));
+check('mutation: aliasing changes the subtotal', !near(mutant.rep?.totals.pricedUsd, 0.2287));
 check('mutation: --check no longer fails', run(join(mutantDir, 'cost-split.mjs'), ['--transcripts', mixed, '--check']).status === 0);
 const mutantAdv = json(join(mutantDir, 'cost-split.mjs'), advX);
 check('mutation: aliasing empties the unpriced advisor list', mutantAdv.rep?.unpriced.length === 0 && run(join(mutantDir, 'cost-split.mjs'), ['--transcripts', advX, '--check']).status === 0, JSON.stringify(mutantAdv.rep?.unpriced));

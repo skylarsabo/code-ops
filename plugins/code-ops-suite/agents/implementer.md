@@ -2,7 +2,7 @@
 name: implementer
 description: Implementation operative for one bounded unit. Delegate a briefed change with a disjoint file scope; it edits, tests, verifies, and returns a short evidence report. Use it instead of a general-purpose agent for every build, fix, or refactor unit. No commit, push, or publish unless the brief says so.
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 ---
 
