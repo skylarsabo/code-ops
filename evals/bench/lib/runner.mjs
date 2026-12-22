@@ -22,6 +22,7 @@ const BENCH_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(BENCH_DIR, '..', '..');
 export const PLAN_VERSION = 1;
 export const ARMS = ['skill', 'control'];
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const HOME = homedir();
 if (!HOME) throw new Error('bench runner: os.homedir() is empty, so the key file location is unknown');
 const KEY_FILE = join(HOME, '.bench-key');
@@ -59,11 +60,11 @@ export function contractSection(text, name) {
 export const pluginOf = (skill) => skill.split(':')[0];
 
 /** Fixed alternating order: arms swap first place on each task and each rep. */
-export function unitOrder(taskIds, reps) {
+export function unitOrder(taskIds, reps, planArms = ARMS) {
   const units = [];
   for (let rep = 1; rep <= reps; rep++) {
     taskIds.forEach((task, i) => {
-      const arms = (rep + i) % 2 ? ARMS : [...ARMS].reverse();
+      const arms = (rep + i) % 2 ? planArms : [...planArms].reverse();
       for (const arm of arms) units.push({ id: `${task}.${arm}.r${rep}`, task, arm, rep });
     });
   }
@@ -143,7 +144,9 @@ export function assertRunDirIgnored(runDir, repoRoot = REPO_ROOT) {
 }
 
 /** Write plan.json, the derived keys, and the canary into runDir. */
-export function planBench({ runDir, model, reps, pilot, target, taskIds, capUsd, timeoutMs, isolation, permissionMode, benchDir = BENCH_DIR }) {
+export function planBench({ runDir, model, reps, pilot, target, taskIds, capUsd, timeoutMs, isolation, permissionMode, effort = null, arm = null, benchDir = BENCH_DIR }) {
+  if (effort !== null && !EFFORTS.includes(effort)) throw new Error(`--effort must be one of ${EFFORTS.join(', ')}, got ${effort}`);
+  if (arm !== null && !ARMS.includes(arm)) throw new Error(`--arm must be one of ${ARMS.join(', ')}, got ${arm}`);
   if (existsSync(join(runDir, 'plan.json'))) throw new Error(`${runDir} already holds a plan; use a new run folder`);
   assertRunDirIgnored(runDir);
   const { matrix, targets, answerKey } = loadBench(benchDir);
@@ -167,9 +170,12 @@ export function planBench({ runDir, model, reps, pilot, target, taskIds, capUsd,
     timeoutMs,
     isolation,
     permissionMode,
+    // null leaves the host's default effort; arm null plans both arms.
+    effort,
+    arm,
     mcp: 'none (--strict-mcp-config with an empty server list in both arms)',
     bound: { ...bindings({ benchDir, matrix, targets, model, host }), canaryDigest: `sha256:${sha256(canary)}`, keysDigest: keysDigest(runDir) },
-    units: unitOrder(tasks.map((t) => t.id), reps),
+    units: unitOrder(tasks.map((t) => t.id), reps, arm ? [arm] : ARMS),
   };
   writeFileSync(join(runDir, 'plan.json'), stableJson(plan));
   return plan;
@@ -287,6 +293,7 @@ export function claudeArgs({ plan, aux, pluginCopy }) {
   const args = ['-p', '--settings', join(aux, 'settings.json'), '--model', plan.bound.model, '--output-format', 'stream-json', '--verbose',
     '--max-budget-usd', String(plan.capUsd), '--permission-mode', plan.permissionMode, '--strict-mcp-config', '--mcp-config', join(aux, 'mcp.json'),
     '--disallowedTools', ...DENIED_TOOLS];
+  if (plan.effort) args.unshift('--effort', plan.effort);
   if (plan.isolation === 'bare') args.unshift('--bare');
   if (pluginCopy) args.push('--plugin-dir', pluginCopy);
   return args;

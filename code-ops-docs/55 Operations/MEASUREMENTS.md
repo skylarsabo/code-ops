@@ -1589,3 +1589,25 @@ Neither comparison met its threshold. The stateful panel detected evidence loss 
 error even with correct worker reports. It does not establish a general effect of delegation.
 The three readings reuse the same histories and worker answers. The comparison does not
 measure execution-enabled reviews, implementation quality, total tokens or elapsed time.
+
+## Opus 5.6 and Sonnet 5.6 on bounded implementation, 2026-12-22
+
+The rule was written before the first result. Each model did 18 units from `evals/bench`: 6 bug fixes once and 4 features three times. Hidden tests decided a pass. Both arms ran the `mech` agent at `medium` effort with the same brief, because the dispatch guard keeps `implementer` at the strong floor. Cost is each agent's transcript usage at list prices.
+
+| Measure | Opus 5.6 | Sonnet 5.6 |
+|---|---|---|
+| Hidden tests passed | 18 of 18 | 18 of 18 |
+| Mean cost per unit | $0.526 | $0.242 |
+| Mean time per unit | 108 s | 81 s |
+| Bug fixes that added a test | 6 of 6 | 6 of 6 |
+| Features that added a test | 12 of 12 | 5 of 12 |
+
+Sonnet met the three pre-registered conditions: a pass rate within 10 points, no feature task it mostly failed, and a cost per pass of at most 0.75 of Opus (observed 0.46).
+
+The test-writing gap was found after the results, so it is an observation and not a tested claim. No brief asked for tests.
+
+Limits:
+
+- Both arms passed everything, so the tasks cannot rank the models. With 18 of 18, a true failure rate of up to about 15% stays possible for either model.
+- The tasks are fully specified and sit in two JavaScript libraries. The result says nothing about ambiguous, large, or cross-module units.
+- The `mech` body is not the `implementer` body, and nobody reviewed code quality beyond the counts above.
