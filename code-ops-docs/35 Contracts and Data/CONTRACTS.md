@@ -561,7 +561,8 @@ host compatibility files.
 One bundled hook carries no environment switch at all, `enforce-traceless.mjs`. On Claude and
 Codex, the `SessionStart` hook
 `routing-card.mjs` prints a fixed card naming the standard routing table, tier and effort
-rules, and context-economy defaults. It parses the start source so a compact resume receives
+rules, and context-economy defaults. On a live Claude start it omits the three delegation
+lines, because `hooks/lead-doctrine.mjs` prints those rules at the same event. It parses the start source so a compact resume receives
 the restore instruction above. On Grok it emits nothing because passive hook stdout is ignored;
 the paired instruction files carry the routing doctrine. `CODE_OPS_ROUTING_CARD` of `off`, `0`, or
 `false` silences the whole card on every source, compact restore included. Any error exits `0` silently.
@@ -951,8 +952,9 @@ Every pass-through prints nothing at all. Evidence:
 `plugins/code-ops-suite/hooks/digest-rewrite.mjs:172-176`.
 
 The hook states no permission decision. It returns `updatedInput` carrying the rewritten command
-beside the rest of the tool input, plus one line of `additionalContext` naming where the raw
-output lives. The installed host reassigns the tool input to the hook's `updatedInput` and only
+beside the rest of the tool input, plus, once per session and subagent, one line of `additionalContext` naming where the raw
+output lives. With the store off, a line saying that elided regions are not recoverable comes with
+every rewrite. The installed host reassigns the tool input to the hook's `updatedInput` and only
 then runs its permission evaluation, so the operator's own rules judge the rewritten command as
 they judge any other `node` call. That moves the permission key: a rule written for `git`, `gh`,
 or `sed` no longer matches the wrapped form, and a broad `node` allow rule admits it. The host
@@ -1239,7 +1241,7 @@ fires once per prompt, before Claude processes it, with no matcher support, carr
 `session_id` and `transcript_path` on stdin alongside every other common hook field. Output
 carries `systemMessage` (shown to the operator, a top-level field common to most events) and
 `hookSpecificOutput.additionalContext` (added to the model's context), which the hook sets to
-the same text. The hook never returns `permissionDecision` and never exits 2, because that exit
+the same text after one line naming the plugin as the source. The hook never returns `permissionDecision` and never exits 2, because that exit
 code blocks and erases the prompt on this event; a nudge is advisory only. Evidence:
 `plugins/code-ops-suite/hooks/handoff-card.mjs:1-38` and
 `plugins/code-ops-suite/hooks/hooks.json`.
@@ -1857,20 +1859,21 @@ notifications, compact summaries, system reminders, and command output are not o
 A tail with no such entry keeps the stored uuid. On Grok only a dispatch resets the streak,
 because the payload carries no `transcript_path` the hook reads and Grok writes prompts as
 `prompt_index` (Grok payload unverified). Every other tool neither counts nor resets. At the streak
-`CODE_OPS_LEAD_STREAK` (a positive integer, default 8) and at each further multiple, the hook adds
+`CODE_OPS_LEAD_STREAK` (a positive integer, default 8), once per session, the hook adds
 one line: `Lead inline streak: <n> hands-on calls since the last dispatch or prompt`, with the
 batch, `probe`, `mech`, or `implementer` alternatives. It joins the call's other output, or a
 denial already on the call. The measured cause is the 2026-10-15 to 2026-10-19 lead thread, where
 streaks of 5 or more single-`Bash` turns held 52% of lead turns at about 159K context per turn
 (source: usage audit, run folder 2026-10-19-lead-inline-guard). `CODE_OPS_LEAD_GUARD`
-set to `deny` denies at those points instead, `off`, `0`, or `false` disables only this
+set to `deny` denies at that count and at each further multiple instead, `off`, `0`, or `false` disables only this
 behavior, and `CODE_OPS_DISPATCH_GUARD=off` silences it while `warn` downgrades `deny` to
 advisory. The gate id is `lead-streak`; its decision rows carry counts only, so they measure how
 often it fires before anyone considers `deny`. Any error fails open. Evidence:
 `plugins/code-ops-suite/hooks/dispatch-guard.mjs` (`leadStreakText`, `latestPromptUuid`) and
 `evals/dispatch-guard/run.mjs`.
 
-Every output that denies or advises appends one decision row to `guard-decisions.jsonl`. The file
+Every context the hook adds opens with one line that names the code-ops plugin as its source. A
+denial carries no such line. Every output that denies or advises appends one decision row to `guard-decisions.jsonl`. The file
 sits beside the session-receipt ledger: in the directory of `CODE_OPS_RECEIPTS` when it names a
 path, else in `~/.claude/code-ops/`. A row is one JSON line holding ids and counts only, never
 brief text, script text, or paths: `v` (1), `ts`, `sessionId` (null when the host id is not a

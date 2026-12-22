@@ -182,7 +182,14 @@ function parseOut(r) {
   try { return JSON.parse(r.stdout); } catch { return 'unparsable'; }
 }
 
-const contextOf = (out) => (out && out !== 'unparsable' ? out.hookSpecificOutput?.additionalContext : undefined);
+// Every added context opens with this sentence; contextOf strips it, and leaves a context without it
+// marked so the comparisons below fail.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
+const contextOf = (out) => {
+  const text = out && out !== 'unparsable' ? out.hookSpecificOutput?.additionalContext : undefined;
+  if (typeof text !== 'string') return text;
+  return text.startsWith(INTRO) ? text.slice(INTRO.length) : `MISSING INTRO: ${text}`;
+};
 const reasonOf = (out) => (out && out !== 'unparsable' ? out.hookSpecificOutput?.permissionDecisionReason : undefined);
 
 // ---------------------------------------------------------------- main thread, ordinary tool call
@@ -2656,7 +2663,7 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
     hook_event_name: 'PreToolUse', session_id: 'sess-lead', cwd: 'C:/fixture-project', transcript_path: transcript,
     tool_name: tool, tool_input: { command: 'SECRET-LEAD-COMMAND' }, tool_use_id: 'tu-l', ...extra,
   });
-  const streakOf = (r) => /Lead inline streak: (\d+) hands-on/.exec(contextOf(parseOut(r)) ?? '')?.[1];
+  const streakOf = (r) => /Lead inline streak: (\d+) hands-on/.exec(contextOf(parseOut(r)) ?? parseOut(r)?.hookSpecificOutput?.permissionDecisionReason ?? '')?.[1];
   // Runs `n` calls and returns the streak number each reported, or '-' for a silent call.
   const run = (n, call = lead(), opts = {}) => Array.from({ length: n }, () => streakOf(runHook(call, { home, ...opts })) ?? '-');
   writeFileSync(transcript, `${userLine('u-1', 'first prompt')}\n`);
@@ -2667,12 +2674,16 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   expect(ninth.stdout === '' && !/SECRET-LEAD-COMMAND/.test(readFileSync(rowsFile, 'utf8')), 'call 9 is silent and no row carries command text');
   console.log('ok   the lead warns at the eighth hands-on call and logs no command text');
 
-  const opts = { env: { CODE_OPS_LEAD_STREAK: '3' } };
+  expect(run(24, lead(), { env: { CODE_OPS_LEAD_STREAK: '' } }).every((v) => v === '-'), 'the advisory must be sent once per session');
+  console.log('ok   the advisory is sent once per session');
+
+  // Deny mode speaks at every multiple, so it exposes the streak count for the cases below.
+  const opts = { env: { CODE_OPS_LEAD_STREAK: '3', CODE_OPS_LEAD_GUARD: 'deny' } };
   seen = run(3, lead('Grep', { session_id: 'sess-rep' }), opts);
   expect(seen.join() === '-,-,3', `CODE_OPS_LEAD_STREAK=3 must warn at call 3, got ${seen}`);
   seen = run(3, lead('Read', { session_id: 'sess-rep' }), opts);
-  expect(seen.join() === '-,-,6', `the warning must repeat at 6, got ${seen}`);
-  console.log('ok   the threshold is configurable and the warning repeats every multiple');
+  expect(seen.join() === '-,-,6', `the denial must repeat at 6, got ${seen}`);
+  console.log('ok   the threshold is configurable and the denial repeats every multiple');
 
   const sub = run(6, { ...lead('Bash', { session_id: 'sess-agent' }), agent_id: 'agent-L', agent_type: 'implementer' }, { ...opts, budget: 99 });
   expect(sub.every((v) => v === '-'), `a subagent must never see the lead guard, got ${sub}`);

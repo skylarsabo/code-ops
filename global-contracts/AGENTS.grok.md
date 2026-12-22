@@ -204,9 +204,8 @@ repository top: `.claude`, `.codex-work`, `.grok`, `.opencode`, `.copilot`, else
 Leave no file elsewhere on the machine unless the user names the place. A scratchpad the host
 requires stays allowed. If `.tmp` is missing, run `co workspace ensure`.
 
-At safe phase boundaries or observed context pressure, assess whether to continue, compact, or
-hand off. Checkpoint durable state first. A pending host command is not execution, and existing
-same-task authority does not grant broader authority.
+A pending host command is not execution, and existing same-task authority does not grant
+broader authority.
 
 Repository `CLAUDE.md` and `AGENTS.md` files own repository facts, commands, gates, and
 local exceptions. Do not copy this user-wide doctrine into them.

@@ -85,7 +85,12 @@ function runHook(script, payload, { env = {}, grok = false } = {}) {
 const bash = (sid, command, cwd, extra = {}) => ({ hook_event_name: 'PostToolUse', session_id: sid, cwd, tool_name: 'Bash', tool_input: { command }, tool_response: { stdout: 'ok', stderr: '' }, ...extra });
 const prompt = (sid, cwd, extra = {}) => ({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd, prompt: 'continue', ...extra });
 const board = (cwd, sid, name, edits = []) => updateBoard(cwd, sid, (rec, ident) => { rec.name = name; boardEdits(edits)(rec, ident); }, home);
-const ctx = (r) => r.out?.hookSpecificOutput?.additionalContext ?? '';
+// Every added context opens with this line; ctx strips it, and marks a context that lacks it.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
+const ctx = (r) => {
+  const text = r.out?.hookSpecificOutput?.additionalContext;
+  return typeof text !== 'string' ? '' : text.startsWith(INTRO) ? text.slice(INTRO.length) : `MISSING INTRO: ${text}`;
+};
 
 board(repo, 'sid-alpha', 'Alpha');
 board(repo, 'sid-beta', 'Beta', ['src/a.txt']);
@@ -184,7 +189,7 @@ const baseline = runHook(cardHook, prompt('sid-card', repo, { transcript_path: t
 await feed.postEvent(repo, { kind: 'push', sid: 'sid-alpha', commit: head, paths: ['src/a.txt'] }, home);
 const merged = runHook(cardHook, prompt('sid-card2', repo, { transcript_path: transcript }));
 check('the feed line joins the card without changing its systemMessage', baseline.out?.systemMessage && merged.out?.systemMessage === baseline.out.systemMessage
-  && merged.out.hookSpecificOutput.additionalContext === `${baseline.out.systemMessage}\ncode-ops change feed: main moved to ${head.slice(0, 7)} by Alpha; it touched files you edited: src/a.txt.`, merged.stdout);
+  && ctx(merged) === `${baseline.out.systemMessage}\ncode-ops change feed: main moved to ${head.slice(0, 7)} by Alpha; it touched files you edited: src/a.txt.`, merged.stdout);
 
 const off = runHook(cardHook, prompt('sid-card2', repo, { transcript_path: transcript }), { env: { CODE_OPS_HANDOFF_CARD: 'off' } });
 check('CODE_OPS_HANDOFF_CARD=off silences the card and leaves the feed on', off.status === 0, off.stdout);

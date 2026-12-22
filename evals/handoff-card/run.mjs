@@ -135,6 +135,7 @@ const STAGE2_CLAUDE = STAGE2_HEAD + SNAPSHOT_CLAUDE;
 const STAGE2_CODEX = STAGE2_HEAD + SNAPSHOT_CODEX;
 const SETTING_LINE = ' CLAUDE_CODE_AUTO_COMPACT_WINDOW is unset, so this card assumes a 200,000-token window; set it (250000 recommended) in the env block of your Claude Code settings so the host compacts near that size.';
 const GATED = ' New dispatches are now gated until you run /code-ops-suite:handoff assess or the host compacts.';
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
 const CLAUDE_WINDOW_SET = { CLAUDECODE: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '250000' };
 // No Claude or Codex card may ask anyone to run /compact.
 const noCompactAsk = (text) => !text.includes('/compact');
@@ -166,7 +167,7 @@ const OLD_ASSESS = /run \/code-ops-suite:handoff assess to choose/;
     expect(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(out.systemMessage), 'the message must carry no emoji');
     const hso = out.hookSpecificOutput || {};
     expect(hso.hookEventName === 'UserPromptSubmit', `hookEventName must be UserPromptSubmit, got ${hso.hookEventName}`);
-    expect(hso.additionalContext === out.systemMessage, 'additionalContext must match systemMessage');
+    expect(hso.additionalContext === `${INTRO}${out.systemMessage}`, 'additionalContext must be the source line, then the systemMessage');
     expect(!Object.hasOwn(hso, 'permissionDecision'), 'a UserPromptSubmit nudge must never carry a permissionDecision');
   }
 
@@ -1261,7 +1262,10 @@ function noticeRepo({ state } = {}) {
     hook_event_name: 'PostToolUse', session_id: 'sess-notice', cwd: fixture.repo, tool_name: toolName, tool_input: toolInput,
     tool_response: { type: 'text' }, ...extra,
   });
-  const contextOf = (r) => parseOut(r)?.hookSpecificOutput?.additionalContext ?? null;
+  const contextOf = (r) => {
+    const text = parseOut(r)?.hookSpecificOutput?.additionalContext ?? null;
+    return text?.startsWith(INTRO) ? text.slice(INTRO.length) : text;
+  };
   const OLD = 'hub/20 Decisions/Records/old.md';
 
   const read = runHook(post('Read', { file_path: OLD }), { home });

@@ -1,0 +1,5 @@
+- The lead inline-streak advisory is sent once per session instead of at every multiple, and says it is advice. `CODE_OPS_LEAD_GUARD=deny` still denies at every multiple.
+- The digest notice is sent once per session and subagent, because each digest prints its own recovery hints. With `CODE_OPS_DIGEST_STORE=off` it is still sent every time.
+- Context added by the dispatch guard, the digest rewrite, and the handoff card opens with a line naming the code-ops plugin as its source.
+- The routing card omits its three delegation lines on Claude, where the lead doctrine prints the same rules at the same event, and says its routes are suggestions.
+- The global contract drops a compact-or-hand-off instruction that contradicted the auto-compaction rule, and shortens the text on the context ceiling gate that is off by default.

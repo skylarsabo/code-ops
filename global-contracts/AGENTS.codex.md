@@ -53,15 +53,15 @@ At the round budget, an operative checkpoints to the report path and finishes if
 the hard stop. Otherwise use a fresh operative without forking or resuming the previous context.
 Before dispatch, split work likely to exceed about 60 tool rounds, or 40 for an implementer.
 
-On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens. No manual compaction or handoff is needed.
+On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. No manual compaction or handoff is needed.
 
-Codex auto-compacts near 215,000 tokens of its 258,000-token window.
+Codex auto-compacts near 215,000 tokens of its 258,000-token window. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens.
 
 Hand off when switching hosts or if compaction fails. Otherwise reserve handoffs for
 new work or a clean session loading updated code-ops plugins or contracts. Long sessions
 keep agents and granted peers reachable so the operator need not repeat context.
 
-On Claude and Codex, the context ceiling gate defaults off because the hosts auto-compact. Set `CODE_OPS_CONTEXT_CEILING` to an integer of at least 150000 to block dispatches above that limit until `code-ops-suite:handoff` assess runs. Each assessment unlocks one 150,000-token band. Disable with `CODE_OPS_CONTEXT_CEILING=off`.
+The context ceiling gate is off by default on Claude and Codex because the hosts auto-compact. `CODE_OPS_CONTEXT_CEILING` turns it on.
 
 An explicit budget constrains scope, never the quality floor. When it would force a lower tier
 or effort, return a checkpointed smaller unit or request a scope decision.
@@ -178,9 +178,8 @@ repository top: `.claude`, `.codex-work`, `.grok`, `.opencode`, `.copilot`, else
 Leave no file elsewhere on the machine unless the user names the place. A scratchpad the host
 requires stays allowed. If `.tmp` is missing, run `co workspace ensure`.
 
-At safe phase boundaries or observed context pressure, assess whether to continue, compact, or
-hand off. Checkpoint durable state first. A pending host command is not execution, and existing
-same-task authority does not grant broader authority.
+A pending host command is not execution, and existing same-task authority does not grant
+broader authority.
 
 Repository `AGENTS.md` files own repository facts, commands, gates, and local exceptions.
 Do not copy this user-wide doctrine into them. Higher-priority platform instructions always

@@ -113,19 +113,19 @@ At 150,000 tokens of context the lead checkpoints: keep `TASKS.md` current and a
 
 <!-- host: claude,codex -->
 
-On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens. No manual compaction or handoff is needed.
+On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. No manual compaction or handoff is needed.
 
 <!-- /host -->
 
 <!-- host: claude -->
 
-On Claude, set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (250000 recommended).
+On Claude, set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (250000 recommended). The card reads it.
 
 <!-- /host -->
 
 <!-- host: codex -->
 
-Codex auto-compacts near 215,000 tokens of its 258,000-token window.
+Codex auto-compacts near 215,000 tokens of its 258,000-token window. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens.
 
 <!-- /host -->
 
@@ -144,7 +144,7 @@ Past 200,000 tokens the code-ops dispatch guard blocks new dispatches until `cod
 
 <!-- host: claude,codex -->
 
-On Claude and Codex, the context ceiling gate defaults off because the hosts auto-compact. Set `CODE_OPS_CONTEXT_CEILING` to an integer of at least 150000 to block dispatches above that limit until `code-ops-suite:handoff` assess runs. Each assessment unlocks one 150,000-token band. Disable with `CODE_OPS_CONTEXT_CEILING=off`.
+The context ceiling gate is off by default on Claude and Codex because the hosts auto-compact. `CODE_OPS_CONTEXT_CEILING` turns it on.
 <!-- backstop: plugins/code-ops-suite/hooks/dispatch-guard.mjs switch=CODE_OPS_CONTEXT_CEILING -->
 
 <!-- /host -->
@@ -350,9 +350,8 @@ requires stays allowed. If `.tmp` is missing, run `co workspace ensure`.
 
 <!-- audience: lead -->
 
-At safe phase boundaries or observed context pressure, assess whether to continue, compact, or
-hand off. Checkpoint durable state first. A pending host command is not execution, and existing
-same-task authority does not grant broader authority.
+A pending host command is not execution, and existing same-task authority does not grant
+broader authority.
 
 <!-- host: claude,grok -->
 

@@ -208,6 +208,8 @@ function continueBound(cwd, sessionId, sessionRecordPath) {
   } catch { return null; } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* fail open */ } }
 }
 
+// Opens every added context, as in dispatch-guard.mjs. The operator-facing `systemMessage` omits it.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.';
 const off = (name) => /^(off|0|false)$/i.test(process.env[name] ?? '');
 const scriptsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 const commandOf = (payload) => {
@@ -318,7 +320,7 @@ async function main() {
   const notice = noticeOn && event === 'PostToolUse' ? await noticeLines(payload, cwd) : [];
   const lines = [...notice, ...feed];
   if (!message && !lines.length) return;
-  const context = [message, ...lines].filter(Boolean).join('\n');
+  const context = [INTRO, message, ...lines].filter(Boolean).join('\n');
   const body = grok || event === 'PostToolUse'
     ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: context } }
     : {

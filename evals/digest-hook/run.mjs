@@ -43,8 +43,8 @@ const cli = join(root, 'scripts', 'digest.mjs');
 
 const { fails, expect } = tally();
 
+// No session id, so every rewrite carries the notice; the once-per-thread block below adds ids.
 const payloadFor = (command, extra = {}) => JSON.stringify({
-  session_id: 'sess-digest-hook',
   hook_event_name: 'PreToolUse',
   tool_name: 'Bash',
   tool_use_id: 'toolu_1',
@@ -71,7 +71,8 @@ const codexPayloadFor = (command) => JSON.stringify({
   input: { cmd: command, description: 'fixture' },
 });
 
-const CONTEXT = 'Output runs through the code-ops digest: a short output arrives raw, and a long one '
+const CONTEXT = 'This session received the following from the code-ops plugin while you were working. '
+  + 'Output runs through the code-ops digest: a short output arrives raw, and a long one '
   + 'arrives compressed, with a sed hint per elided region into the raw file named in the trailer. '
   + 'Run the original command only if you need the whole output.';
 
@@ -115,6 +116,30 @@ const PASSED_THROUGH = [
   'sed -n --in-p 1p x',
   `git diff ${'a'.repeat(2500)}`,
 ];
+
+// ---------------------------------------------------------------- one notice per thread
+{
+  const home = mkdtempSync(join(tmpdir(), 'digest-notice-'));
+  const call = (ids, env = {}) => {
+    const r = spawnSync('node', [hook], { input: JSON.stringify({ ...JSON.parse(payloadFor('git diff --stat')), ...ids }), encoding: 'utf8', cwd: root,
+      env: { ...process.env, CODE_OPS_DIGEST: 'on', CODE_OPS_DIGEST_STORE: '', HOME: home, USERPROFILE: home, ...env } });
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+    expect(out.updatedInput.command.includes('digest.mjs'), 'the rewrite itself never depends on the notice');
+    return out.additionalContext;
+  };
+  const noticeDir = join(home, '.claude', 'code-ops', 'digest', 'notice');
+  expect(/not recoverable/.test(call({ session_id: 's1' }, { CODE_OPS_DIGEST_STORE: 'off' })) && !existsSync(noticeDir), 'the store-off notice writes nothing');
+  expect(/not recoverable/.test(call({ session_id: 's1' }, { CODE_OPS_DIGEST_STORE: 'off' })), 'the store-off notice is sent every time');
+  expect(call({ session_id: 's1' }) === CONTEXT, 'a session gets the notice on its first rewrite');
+  expect(call({ session_id: 's1' }) === undefined, 'a session gets the notice once');
+  expect(call({ session_id: 's1', agent_id: 'a1' }) === CONTEXT && call({ session_id: 's1', agent_id: 'a1' }) === undefined, 'a subagent gets its own notice, once');
+  expect(call({ session_id: 's2' }) === CONTEXT, 'another session gets its own notice');
+  expect(call({ session_id: '../x' }) === CONTEXT && call({ session_id: '../x' }) === CONTEXT, 'an unsafe session id is never used as a file name and keeps the notice');
+  rmSync(noticeDir, { recursive: true, force: true });
+  writeFileSync(noticeDir, 'a file blocks the directory');
+  expect(call({ session_id: 's3' }) === CONTEXT && call({ session_id: 's3' }) === CONTEXT, 'a failed write keeps the notice');
+  rmSync(home, { recursive: true, force: true });
+}
 
 // ---------------------------------------------------------------- the store switch
 
