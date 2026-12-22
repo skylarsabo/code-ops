@@ -38,9 +38,9 @@
 //      .github/workflows/validate.yml and the shard jobs its `needs:` lists - applicable meaning its `run:` text names a changed path,
 //      or it runs an eval under evals/<dir>/ where either a changed file lives under that dir or
 //      a file in that dir references a changed scripts/<name>.mjs basename. --full runs every
-//      runnable step regardless of the changed set. A step naming an ALWAYS_SELECT path (the doc
-//      line-citation gate) is selected on every change and receives --base; a gate's `! ` advisory
-//      lines print even when it passes. A step guarded by `if:`, one that needs
+//      runnable step regardless of the changed set. A step naming an ALWAYS_SELECT entry (the doc
+//      line-citation, vault, and link gates) is selected on every change, and the citation gate
+//      receives --base; a gate's `! ` advisory lines print even when it passes. A step guarded by `if:`, one that needs
 //      env/secrets, or one whose `run:` is not a plain sequence of `node ...` invocations is
 //      skipped and named, because this runner never shells out - every command is spawned via
 //      execFile or execFileSync on process.execPath, so quoting is argv-exact and identical on Windows and
@@ -493,8 +493,8 @@ export function classifyStep(step) {
   return { runnable: true, reason: null };
 }
 
-// Gates selected on every change: a code or doc change anywhere can break a citation, and the check is cheap.
-export const ALWAYS_SELECT = ['scripts/check-doc-citations.mjs'];
+// Gates selected on every change: any change can break a citation, a hub note, or a link, and each check is cheap.
+export const ALWAYS_SELECT = ['scripts/check-doc-citations.mjs', 'scripts/check-vault-standard.mjs code-ops-docs', 'scripts/check-doc-links.mjs'];
 
 // Pure selection over already-parsed steps and an already-computed changed set. `evalDirRefersToScript(dir, basename)`
 // is injected so the eval can test the reference rule with fabricated content, and the real CLI

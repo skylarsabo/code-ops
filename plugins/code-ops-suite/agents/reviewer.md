@@ -27,7 +27,7 @@ Before each tool round, list what you still need, then request every item that d
 
 Return findings grouped by priority: **Blocking** (bugs, security or privacy regressions, broken contracts, missing critical tests), **Should-fix**, and **Nit**, plus a one-line overall risk read. Keep the report dense and evidence-cited, with no raw file dumps. The orchestrator merges your report with others. Cite code as `[name](repo-relative/path:line)`, the file:line link standard, for example `[src/file.ts:42](src/file.ts:42)`.
 
-Report cap: at most 600 words. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. It holds only the conclusion, evidence anchors, and next action.
+Report cap: at most 600 words. State every failed check, assumption, and untested item, even past the cap. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. Beyond those, it holds only the conclusion, evidence anchors, and next action.
 
 **Routing.** The lead picks Tier and Effort for each dispatch with `co route` and states them in the brief. You work the same at any tier: the brief's Scope, rules, and report shape do not change with the rung.
 

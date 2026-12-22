@@ -26,7 +26,7 @@ Rules:
 
 Return the gate verdict first, then the files changed with line ranges, each gate command with its exit code, and only the failing excerpt of a failed gate. Write that report to the brief's Report path and return only the path, the verdict line, and counts. Cite code as `[name](repo-relative/path:line)`, the file:line link standard, for example `[src/file.ts:42](src/file.ts:42)`.
 
-Report cap: at most 300 words for the message you return. Put detail in the Report path file and return only the pointer above plus the next action.
+Report cap: at most 300 words for the message you return. State every failed check, assumption, and untested item, even past the cap. Put detail in the Report path file and return only the pointer above plus the next action.
 
 ## Contract
 

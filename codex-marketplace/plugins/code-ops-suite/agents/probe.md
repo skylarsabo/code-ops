@@ -31,7 +31,7 @@ Before each tool round, list what you still need, then request every item that d
 
 Return the answer first, then each command you ran quoted exactly with its trimmed, redacted output, and what stays unverified. Keep the report dense and evidence-cited, with no raw log dumps.
 
-Report cap: at most 400 words. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. It holds only the conclusion, the commands with trimmed output, and next action.
+Report cap: at most 400 words. State every failed check, assumption, and untested item, even past the cap. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. Beyond those, it holds only the conclusion, the commands with trimmed output, and next action.
 
 ## Contract
 

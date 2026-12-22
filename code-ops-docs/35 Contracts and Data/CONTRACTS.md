@@ -1889,7 +1889,8 @@ Evidence: `plugins/code-ops-suite/hooks/dispatch-guard.mjs` (`GATES`, `decisionR
 
 The guard's wide-type deny, brief-contract deny, context-ceiling gate, and round stop are the enforcement layer.
 The routing card, the dispatch ledger, and the narration scan are advisories only. Lint
-separately requires every bundled agent body to carry a `Report cap: at most N words` line.
+separately requires every bundled agent body to carry a `Report cap: at most N words` line. A
+failed check, an assumption, or an untested item is stated even past that cap.
 Evidence: `scripts/lint-plugins.mjs` and `scripts/scan-narration.mjs`.
 
 On OpenCode, operative selection uses exact, case-sensitive provider/model identities, including nested model IDs. The generated root config leaves operative models unset for automatic selection; provider examples and operator model pins remain explicit. Automatic binding uses the operator's launch catalog, profile and provider policy. A missing rung may use a higher qualified rung, never a model below the role floor. Profile measurements may lower a verified qualification, but cannot raise it.
