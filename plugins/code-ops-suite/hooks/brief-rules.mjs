@@ -163,6 +163,20 @@ export function anchorsDenial(prompt) {
     + 'its orientation reads, or add "Anchors: none (<reason>)"; a bare "Anchors: none" with no reason does not count.';
 }
 
+// A bounded implementer unit may run on Sonnet, below the agent's strong floor (route rule 3a). The brief
+// must say `Size: S` and give a `Tests:` value that names the tests to add. routeUnit then checks the
+// ambiguity, reversibility, surface, and attempt. Only an Agent call reaches this rule. A Workflow
+// script and every other agent keep the strong floor.
+const SONNET = /^(?:sonnet|claude-sonnet-[\w.-]+)$/i;
+const NO_TESTS = /^(?:none|no|n\/a|skip(?:ped)?|not (?:needed|required))\b/i;
+export function boundedBrief(prompt, type, model) {
+  if (type !== 'code-ops-suite:implementer' || !SONNET.test(String(model ?? '').trim())) return false;
+  const tests = readField(prompt, 'Tests').value;
+  return /^S\b/i.test(readField(prompt, 'Size').value ?? '') && tests !== null && !NO_TESTS.test(tests);
+}
+const BOUNDED_HINT = ' Sonnet is allowed on an Agent call for a first-attempt execution unit whose brief has "Size: S", a "Tests:" line naming the '
+  + 'tests to add, "Tier: mid", and a Route basis with surface=none; ambiguity=low; reversible=yes.';
+
 // ---------------------------------------------------------------------------- required fields
 
 // The Contract fields a brief lacks. `absent` has no label; `noValue` has a label and no readable
@@ -195,7 +209,7 @@ export function missingDenial(type, { noValue, all }, brief) {
 // ---------------------------------------------------------------------------- routing
 
 // Behaviour 4, routing half, for a dispatch of an agent whose Contract requires `Tier`. Pure given
-// `ctx`: { libs, type, prompt, fm, call: { model, effort, grok }, attemptOf(unit) }. `libs` carries the
+// `ctx`: { libs, type, prompt, fm, agentTool, call: { model, effort, grok }, attemptOf(unit) }. `libs` carries the
 // route-unit and agent-ledger functions this reads: rungRank, floorRank, efforts, surfaces,
 // surfaceOfScope, scopeText, applyMinKind, routeUnit, rungOf. Every denial here tightens the guard; a
 // `Route override:` line clears only the shortfalls from the ambiguity and attempt triggers (7b, 7c)
@@ -222,11 +236,19 @@ export function routeChecks(ctx, denials, advisories) {
     denials.push(`Effort: ${effort} is above high; effort is at most high, and no Route override allows more.`);
   } else if (effort !== null && !effortOk) denials.push(`Effort: "${effort}" is not an effort; use low, medium, or high.`);
 
+  const basisLine = readField(prompt, 'Route basis').value;
+  // The ledger's scopeText ends a Scope at any `Label:` line, while readField reads a Scope block through an unknown
+  // one, so a path under `Scope:` then `Note: x` would derive no surface. Both readings count, so the surface never falls to none that way.
+  const derived = libs.surfaceOfScope(scopePaths(`${libs.scopeText(prompt)} ${readField(prompt, 'Scope').value ?? ''}`));
+  const unit = (readField(prompt, 'Unit').value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+  const bounded = basisLine !== null && ctx.agentTool === true && effective === 'mid' && boundedBrief(prompt, type, override)
+    && boundedRoute(libs, parseRouteBasis(basisLine), derived, unit ? ctx.attemptOf(unit) : 1);
+
   // Rung of the dispatch: the override against the agent floor, then against the brief Tier.
   const belowFloor = override && libs.rungOf(override) && floorRung && libs.floorRank[libs.rungOf(override)] < libs.floorRank[floorRung];
-  if (belowFloor) {
+  if (belowFloor && !bounded) {
     denials.push(`The model override "${override}" runs ${type} at ${libs.rungOf(override)}, below its ${floorRung} floor; `
-      + `omit the override so the frontmatter model (${fm.model}) applies.`);
+      + `omit the override so the frontmatter model (${fm.model}) applies.${type === 'code-ops-suite:implementer' && SONNET.test(override.trim()) ? BOUNDED_HINT : ''}`);
   } else if (tierOk && effective && tier !== effective && !(tier === 'premium' && effective === 'frontier')) {
     // Premium runs the frontier model (model "fable"); only the brief Tier tells the two apart.
     const fix = tier === 'premium' || tier === 'frontier' ? 'pass model "fable"'
@@ -255,12 +277,8 @@ export function routeChecks(ctx, denials, advisories) {
 
   // Surface, then the routed floor for Tier and Effort. A Route basis with no value cannot be routed:
   // the field denial names it, and the caller still settles the frontier cap with a null route.
-  const basisLine = readField(prompt, 'Route basis').value;
   if (basisLine === null) return { tier, effective, route: null };
   const basis = parseRouteBasis(basisLine);
-  // The ledger's scopeText ends a Scope at any `Label:` line, while readField reads a Scope block through an unknown
-  // one, so a path under `Scope:` then `Note: x` would derive no surface. Both readings count, so the surface never falls to none that way.
-  const derived = libs.surfaceOfScope(scopePaths(`${libs.scopeText(prompt)} ${readField(prompt, 'Scope').value ?? ''}`));
   if (basis.surface === undefined) {
     denials.push('Route basis names no surface=<s>; add it (none, security, egress, migration, public-contract, or gate-script).');
   } else if (!libs.surfaces.includes(basis.surface)) {
@@ -272,10 +290,9 @@ export function routeChecks(ctx, denials, advisories) {
     // No Scope path derives a surface (a directory-level Scope, say), so a declared surface routes up; it is never a contradiction.
     advisories.push(`Route basis says surface=${basis.surface} but the Scope paths derive no surface; routing up is allowed, and it costs more.`);
   }
-  const unit = (readField(prompt, 'Unit').value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
   const { kind, raisedFrom } = libs.applyMinKind(basis.kind, type);
   if (raisedFrom) advisories.push(`Route basis kind=${raisedFrom} is below the minimum for ${type}; routing it as ${kind}.`);
-  const base = { kind, ambiguity: basis.ambiguity, reversible: basis.reversible, surface: derived };
+  const base = { kind, ambiguity: basis.ambiguity, reversible: basis.reversible, surface: derived, bounded };
   const floorTier = ['light', 'mid', 'strong', 'frontier'][libs.floorRank[floorRung]];
   if (floorTier) base.floor = floorTier;
   let full;
@@ -308,6 +325,17 @@ export function routeChecks(ctx, denials, advisories) {
     advisories.push(`Tier: ${tier} is above the routed ${full.rung} (rule ${full.rule}); it costs more and is never denied.`);
   }
   return { tier, effective, route: full };
+}
+
+// Whether routeUnit gives this basis rule 3a. An invalid basis is false here, and the main check denies it.
+function boundedRoute(libs, basis, derived, attempt) {
+  if (basis.surface !== 'none' || derived !== 'none') return false;
+  try {
+    return libs.routeUnit({ kind: basis.kind, ambiguity: basis.ambiguity, reversible: basis.reversible, surface: 'none', attempt, bounded: true }).rule === '3a';
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return false;
+  }
 }
 
 const SURFACE_TRIGGERS = new Set(['7a', '7d']);

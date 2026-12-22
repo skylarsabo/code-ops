@@ -248,6 +248,14 @@ expect(noAnchors.status === 1 && denies(noAnchors).some((l) => /^deny: Anchors r
   `an execution brief without Anchors must be denied, got ${JSON.stringify(noAnchors.stdout)}`);
 expect(checked(`${swap('Route basis', EXECUTION)}\nAnchors:\n> scripts/brief-template.mjs:150-270`).status === 0, 'the same brief with Anchors must pass');
 const sonnet = checked(BRIEF, ['--effort', 'high', '--model', 'sonnet']);
+const SMALL = BRIEF.replace(/^Tier: .*$/m, 'Tier: mid').replace(/^Effort: .*$/m, 'Effort: medium').replace(/^Scope: .*$/m, 'Scope: src/app.js')
+  .replace(/^Route basis: .*$/m, 'Route basis: execution; surface=none; ambiguity=low; reversible=yes') + '\nSize: S\nAnchors: src/app.js:1';
+const onSonnet = ['--effort', 'medium', '--model', 'sonnet'];
+const bounded = checked(`${SMALL}\nTests: add cases to test/app.test.js`, onSonnet);
+expect(bounded.status === 0, `a bounded brief on sonnet must pass, got ${bounded.status}/${JSON.stringify(bounded.stdout)}`);
+const untested = checked(SMALL, onSonnet);
+expect(untested.status === 1 && denies(untested).some((l) => /below its strong floor.*a "Tests:" line naming the tests to add/.test(l)),
+  `a bounded brief with no Tests line must be denied and name the condition, got ${JSON.stringify(untested.stdout)}`);
 expect(sonnet.status === 1 && denies(sonnet).some((l) => /"sonnet" runs code-ops-suite:implementer at mid, below its strong floor/.test(l)),
   `--model sonnet on a strong-floor agent must be denied, got ${JSON.stringify(sonnet.stdout)}`);
 const overHigh = checked(swap('Effort', 'Effort: xhigh'), ['--effort', 'high']);

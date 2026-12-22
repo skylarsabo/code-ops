@@ -159,12 +159,13 @@ function validate(basis) {
   if (!['yes', 'no'].includes(basis.reversible)) throw new TypeError('reversible must be yes or no');
   if (basis.surface !== undefined && !SURFACES.includes(basis.surface)) throw new TypeError(`surface must be one of ${SURFACES.join(', ')}`);
   if (basis.attempt !== undefined && !(Number.isInteger(basis.attempt) && basis.attempt >= 1)) throw new TypeError('attempt must be an integer of 1 or more');
+  if (basis.bounded !== undefined && typeof basis.bounded !== 'boolean') throw new TypeError('bounded must be true or false');
   if (basis.floor !== undefined && basis.floor !== null && !TIER_ORDER.includes(basis.floor)) throw new TypeError(`floor must be one of ${TIER_ORDER.join(', ')}`);
 }
 
 // The unit's rung and effort before any floor applies.
 function route(basis, attempt) {
-  const { kind, ambiguity, reversible, surface = 'none', synthesis = false, peerException = false } = basis;
+  const { kind, ambiguity, reversible, surface = 'none', synthesis = false, peerException = false, bounded = false } = basis;
   // Row 8. A peer takes the frontier rung only with the Run Contract exception, and it outranks
   // every premium trigger because frontier is the higher rung. Without the exception a peer
   // routes as judgment, so the flag is the only way to reach frontier.
@@ -183,7 +184,7 @@ function route(basis, attempt) {
     }
     // A strong attempt that failed earns one premium attempt. The prior rung is what this basis
     // routes to at attempt 1, so a unit that was already premium or lower never re-triggers.
-    if (attempt >= 2 && route(basis, 1).rung === 'strong') {
+    if (attempt >= 2 && route({ ...basis, bounded: false }, 1).rung === 'strong') {
       return result('premium', 'high', '7c', `attempt ${attempt} after a failed strong attempt`, notes);
     }
     if (effective === 'judgment' && ambiguity === 'high' && surface === 'public-contract') {
@@ -195,6 +196,11 @@ function route(basis, attempt) {
     return result('light', synthesis ? 'medium' : 'low', '1', 'breadth or mechanical read', notes);
   }
   if (effective === 'mechanical-edit' || effective === 'gate-run') return result('mid', 'low', '2', 'mechanical edit or gate run', notes);
+  // Row 3a. A bounded unit runs one rung lower: small, unambiguous, reversible, off every surface, on its
+  // first attempt, with tests required by its brief. The caller sets `bounded` from the brief.
+  if (effective === 'execution' && bounded && ambiguity === 'low' && reversible === 'yes' && surface === 'none' && attempt === 1) {
+    return result('mid', 'medium', '3a', 'small, fully specified execution with required tests', notes);
+  }
   if (effective === 'execution') return result('strong', 'medium', '3', 'execution to a fixed spec', notes);
   if (effective === 'judgment') {
     return ambiguity === 'high'
@@ -209,7 +215,7 @@ function route(basis, attempt) {
   return result('strong', 'high', '6', 'refutation', notes);
 }
 
-// Basis: { kind, ambiguity, reversible, surface?, attempt?, floor?, peerException?, synthesis? }.
+// Basis: { kind, ambiguity, reversible, surface?, attempt?, floor?, peerException?, synthesis?, bounded? }.
 // Returns { rung, effort, rule, why, notes, basisLine }. Pure: no file, env, or clock reads.
 export function routeUnit(basis) {
   validate(basis);
@@ -221,7 +227,8 @@ export function routeUnit(basis) {
   const notes = [...routed.notes];
   let { rung } = routed;
   if (basis.floor) {
-    const floor = basis.floor === 'frontier' ? 'strong' : basis.floor;
+    // Row 3a is the one route that a strong agent floor does not raise.
+    const floor = basis.floor === 'frontier' ? 'strong' : routed.rule === '3a' && basis.floor === 'strong' ? 'mid' : basis.floor;
     if (basis.floor === 'frontier') notes.push('a frontier floor is capped at strong; frontier needs a peerException');
     if (FLOOR_RANK[rung] < FLOOR_RANK[floor]) {
       notes.push(`raised from ${rung} to the ${floor} floor`);

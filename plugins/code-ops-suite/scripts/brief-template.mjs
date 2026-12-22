@@ -352,6 +352,7 @@ if (fields.includes('Tier') && routeUnit) {
   const { SIZE_ROUND_BUDGET, UNIT_SIZES } = routeUnit;
   lines.push(
     `Size takes ${UNIT_SIZES.join('|')} and is optional; add a \`Size:\` line only to record the unit's size. Default Round budget by size: ${UNIT_SIZES.map((size) => `${size}=${SIZE_ROUND_BUDGET[size]}`).join(', ')}.`,
+    ...(type === 'code-ops-suite:implementer' ? ['For a small, fully specified, reversible first attempt off every surface, pass model "sonnet" on the Agent call with `Tier: mid`, `Size: S`, and a `Tests:` line that names the tests to add.'] : []),
     'Tier takes light|mid|strong|premium|frontier; Effort takes low|medium|high; Route basis takes `<kind>; surface=<s>; ambiguity=<a>; reversible=<yes|no>`; add `Route override: <reason>` only to depart from the route.',
     'Print them with: co route --kind <k> --ambiguity <l|m|h> --reversible <yes|no> --scope <path>',
   );

@@ -59,6 +59,13 @@ const FIXTURES = [
   ['a strong floor raises breadth', { kind: 'breadth', ambiguity: 'low', reversible: 'yes', floor: 'strong' }, 'strong', 'low', '1'],
   ['a mid floor leaves a mid unit', { kind: 'mechanical-edit', ambiguity: 'low', reversible: 'yes', floor: 'mid' }, 'mid', 'low', '2'],
   ['a floor never lowers premium', { kind: 'review', ambiguity: 'low', reversible: 'yes', surface: 'egress', floor: 'light' }, 'premium', 'high', '7a'],
+  ['3a a bounded unit runs at mid', { kind: 'execution', ambiguity: 'low', reversible: 'yes', bounded: true }, 'mid', 'medium', '3a'],
+  ['3a passes a strong agent floor', { kind: 'execution', ambiguity: 'low', reversible: 'yes', bounded: true, floor: 'strong' }, 'mid', 'medium', '3a'],
+  ['3a needs low ambiguity', { kind: 'execution', ambiguity: 'medium', reversible: 'yes', bounded: true, floor: 'strong' }, 'strong', 'medium', '3'],
+  ['3a needs a reversible unit', { kind: 'execution', ambiguity: 'low', reversible: 'no', bounded: true }, 'strong', 'medium', '3'],
+  ['3a needs no surface', { kind: 'execution', ambiguity: 'low', reversible: 'yes', surface: 'security', bounded: true }, 'strong', 'medium', '3'],
+  ['3a needs a first attempt', { kind: 'execution', ambiguity: 'low', reversible: 'yes', attempt: 2, bounded: true }, 'premium', 'high', '7c'],
+  ['3a never lowers judgment', { kind: 'judgment', ambiguity: 'low', reversible: 'yes', bounded: true }, 'strong', 'medium', '4'],
   ['a frontier floor is capped at strong', { kind: 'mechanical-read', ambiguity: 'low', reversible: 'yes', floor: 'frontier' }, 'strong', 'low', '1'],
 ];
 
