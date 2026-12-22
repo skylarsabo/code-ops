@@ -29,7 +29,7 @@ Rules:
 
 Return the verdict first. For FAIL, list each gap as `file:line` with the missing or extra change named. Keep the report dense and evidence-cited, with no raw diff dumps.
 
-Report cap: at most 300 words. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. It holds only the verdict, the gaps with `file:line`, and next action.
+Report cap: at most 300 words. State every failed check, assumption, and untested item, even past the cap. Return the full report as your final message: the SubagentStop hook saves it to the brief's Report path when that path is in the run folder, so do not attempt to write it. Beyond those, it holds only the verdict, the gaps with `file:line`, and next action.
 
 ## Contract
 

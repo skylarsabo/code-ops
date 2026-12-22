@@ -1,6 +1,6 @@
 # Changelog — rigor
 
-## 3.9.0
+## 3.9.1
 - The `tracer` and `verifier` agents pin `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.
@@ -10,6 +10,7 @@
 - The verifier agent body adds shell guidance: scripts from a file under the host .tmp, an explicit timeout for long commands, no background process left running. Vendored scripts refreshed.
 - The `tracer` agent checks four false-positive classes before it keeps a finding, and cites the line that shows the one that applies: a defect that predates the change under review, a security finding that crosses no privilege or trust boundary, throwaway code, and a case handled elsewhere or intentional. The `verifier` agent is unchanged, because an executed repro outranks a class.
 - `deep-review` refutes each concern with three refuters, one per lens (reachability, impact, defenses). The vendored `scripts/refutation-tally.mjs` counts their votes. A concern below PROBABLE is not Blocking, and each drop or downgrade cites the refuting guard.
+- Agent report caps no longer allow a report to drop a failed check, an assumption, or an untested item. Each is stated even past the cap.
 - The vendored `route-unit.mjs` now routes a review unit to medium effort below high ambiguity. A refutation unit still routes to high effort.
 - Vendored `route-unit.mjs` adds `AGENT_ROUND_BUDGET` and `defaultRoundBudget`, the per-agent default Round budgets that `co brief` prefills.
 The vendored `co.mjs` routes `co run retention` and `co run retention-check`.

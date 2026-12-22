@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.108.0
+## 2.108.1
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
@@ -102,6 +102,8 @@ The handoff draft now lists the open rows of PLAN.md, or warns when it cannot re
 - The `reviewer` agent checks four false-positive classes before it keeps a finding, and cites the line that shows the one that applies: a defect that predates the change under review, a security finding that crosses no privilege or trust boundary, throwaway code, and a case handled elsewhere or intentional.
 - `codebase-audit` refutes each critical, high-severity, or fix-driving finding with three sub-agents, one per lens (reachability, impact, defenses). The vendored `scripts/refutation-tally.mjs` counts their votes and decides whether the finding stays, downgrades, or drops. A missing or malformed vote counts as REFUTED, and the tally never raises a tier or a severity or grants CONFIRMED.
 - `current-docs` declares `disallowed-tools: Edit, Write, NotebookEdit`, and `feature-discovery` and `local-review-gate` declare `disallowed-tools: Edit, NotebookEdit`, so on a host that honors the key these skills cannot edit an existing file while active. Bash stays, because the skills run read-only probes, so a shell command can still write; the skill prose still forbids it. The derived host builds strip the key.
+- Agent report caps no longer allow a report to drop a failed check, an assumption, or an untested item. Each is stated even past the cap.
+- Worker briefs built from a run contract carry the same exception on their `Report cap:` line.
 - A review unit now routes to the strong tier at medium effort, and at high effort only when ambiguity is high (`co route` rules 6a and 6b). The run contract accepts a review unit at medium or high effort, and the `reviewer` agent defaults to medium.
 - Refutation units keep the high-effort floor (rule 6), because only whole-repository review was measured: two pre-registered runs found no gain from high over medium effort, at 7 to 10 percent more tokens and about 40 percent more wall time.
 - `co brief` prefills the `Round budget:` line with the agent's measured default from `AGENT_ROUND_BUDGET` in `route-unit.mjs`: implementer 60, explorer, reviewer, and tracer 40, verifier 35, mech and web-researcher 30, probe 25, mech-review 15. An unlisted agent keeps the 40-round fallback. A 14-day reading across 3,761 operatives found 40% hit their budget warning, and 45% of implementers, whose median spend was 39 calls against a median budget of 40 (MEASUREMENTS.md, "Round budget stops, 2026-10-08").
