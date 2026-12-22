@@ -23,7 +23,7 @@ export async function cases(check) {
 /** Runner safeguards: deny rules, in-flight recovery, attempt accounting, and the report spend section. No claude process. */
 async function runnerCases(check, mutantPair, fresh) {
   // Loaded on demand: lib/runner.mjs imports bench.mjs, as bench.mjs's own header explains.
-  const { claudeArgs, DENIED_TOOLS, runUnit, recoverInflight, unitEnv, maskSecret, proofResults, assertRunDirIgnored, REPO_ROOT } = await import('../lib/runner.mjs');
+  const { claudeArgs, DENIED_TOOLS, unitOrder, planBench, runUnit, recoverInflight, unitEnv, maskSecret, proofResults, assertRunDirIgnored, REPO_ROOT } = await import('../lib/runner.mjs');
   const { positiveFlag } = await import('../bench.mjs');
   const { spendSummary, reportRun } = await import('../lib/report-run.mjs');
   const plan = { bound: { model: 'm' }, capUsd: 5, permissionMode: 'bypassPermissions', isolation: 'bare' };
@@ -37,6 +37,14 @@ async function runnerCases(check, mutantPair, fresh) {
   mutantPair('runner args: arms differ only in --plugin-dir',
     JSON.stringify(skillArgs.slice(0, controlArgs.length)) === JSON.stringify(controlArgs) && skillArgs.slice(controlArgs.length).join() === '--plugin-dir,aux/plugin' && DENIED_TOOLS.length > 2,
     JSON.stringify(skillArgs) === JSON.stringify(controlArgs));
+  const pinned = claudeArgs({ plan: { ...plan, effort: 'medium' }, aux: 'aux', pluginCopy: null });
+  mutantPair('runner args: a pinned effort is passed, and no effort leaves the host default',
+    pinned[pinned.indexOf('--effort') + 1] === 'medium' && !controlArgs.includes('--effort'),
+    controlArgs.includes('--effort'));
+  const oneArm = unitOrder(['t1', 't2'], 2, ['control']);
+  check('plan: one arm keeps every task and rep once', oneArm.map((u) => u.id).join() === 't1.control.r1,t2.control.r1,t1.control.r2,t2.control.r2');
+  const refused = (opts) => { try { planBench({ runDir: fresh('bench-plan-'), ...opts }); return ''; } catch (err) { return err.message; } };
+  check('plan: an unknown effort or arm is refused', /^--effort must be/.test(refused({ effort: 'huge' })) && /^--arm must be/.test(refused({ arm: 'other' })));
 
   // In-flight marker recovery
   const runDir = fresh('bench-run-');
