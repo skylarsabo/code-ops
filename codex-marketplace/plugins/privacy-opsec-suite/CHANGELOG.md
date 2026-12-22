@@ -1,6 +1,6 @@
 # Changelog — privacy-opsec-suite
 
-## 2.8.1
+## 2.8.2
 - The `privacy-reviewer` agent pins `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.
 - The `explorer` agent declares `effort: medium`, the Haiku 5.5 default, so it never inherits a session dial above the operator cap.
 **Changed**
@@ -14,6 +14,7 @@
 - The vendored `route-unit.mjs` now routes a review unit to medium effort below high ambiguity. A refutation unit still routes to high effort.
 - Vendored `route-unit.mjs` adds `AGENT_ROUND_BUDGET` and `defaultRoundBudget`, the per-agent default Round budgets that `co brief` prefills.
 The vendored `co.mjs` routes `co run retention` and `co run retention-check`.
+- Refresh the vendored `route-unit.mjs`, which adds route rule 3a for bounded execution units. This plugin's agents route as before.
 - `reference/artifact-grammars.md` states that a documentation manifest domain stores no digest. Documentation digests are retired (ADR 0008).
 The vendored `co.mjs` gains the `recall` command.
 - `co.mjs` lists `co build-graph`, which runs only in the code-ops repository and prints "not bundled here" from an installed plugin.

@@ -1692,7 +1692,12 @@ these, and `warn` turns each into an advisory:
 
 - A `model` override that ranks below the agent's floor. The floor is the model its frontmatter
   declares, which lint holds at `AGENT_MODEL_FLOORS`. The override `sonnet` ranks mid, so it fails
-  a strong floor on `reviewer`.
+  a strong floor on `reviewer`. One case passes: a bounded `implementer` unit on Sonnet, sent by an
+  Agent call. The brief needs `Size: S`, `Tier: mid`, `Effort: medium`, a `Tests:` line that names the
+  tests to add, and a `Route basis` of `execution; surface=none; ambiguity=low; reversible=yes`. The
+  Scope must derive no surface and the unit must be on its first attempt (`routeUnit` rule 3a). A
+  retry routes as before, so a second attempt on Opus needs a `Route override:` line. Workflow calls
+  and prepared worker briefs keep the strong floor.
 - A `Tier` that disagrees with the effective rung. `premium` needs `model:"fable"`, `frontier`
   needs `model:"fable"` plus the peer exception, and `strong` needs no override or one at strong.
   Premium and frontier share one model, so the gate reads the brief `Tier:` line, not the model
