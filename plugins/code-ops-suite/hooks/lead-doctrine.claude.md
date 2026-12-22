@@ -40,15 +40,15 @@ It also denies any dispatch past 1.5 times the round budget. Off switch: `CODE_O
 Otherwise use a fresh operative without forking or resuming the previous context.
 Before dispatch, split work likely to exceed about 60 tool rounds, or 40 for an implementer.
 
-On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. Set `CODE_OPS_COMPACT_WINDOW` for windows other than 200,000 tokens. No manual compaction or handoff is needed.
+On Claude and Codex, rely on host auto-compaction. Follow the handoff card and checkpoint twice per window, early at 60 percent and final at 80 percent. At both, update `TASKS.md` and append `Decision:`, `Grant:`, `In flight:` and `Next:` lines to `RUN_LOG.md`. No manual compaction or handoff is needed.
 
-On Claude, set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (250000 recommended).
+On Claude, set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (250000 recommended). The card reads it.
 
 Hand off when switching hosts or if compaction fails. Otherwise reserve handoffs for
 new work or a clean session loading updated code-ops plugins or contracts. Long sessions
 keep agents and granted peers reachable so the operator need not repeat context.
 
-On Claude and Codex, the context ceiling gate defaults off because the hosts auto-compact. Set `CODE_OPS_CONTEXT_CEILING` to an integer of at least 150000 to block dispatches above that limit until `code-ops-suite:handoff` assess runs. Each assessment unlocks one 150,000-token band. Disable with `CODE_OPS_CONTEXT_CEILING=off`.
+The context ceiling gate is off by default on Claude and Codex because the hosts auto-compact. `CODE_OPS_CONTEXT_CEILING` turns it on.
 
 Fable 5.2 uses adaptive thinking, so let the runtime control effort.
 
@@ -111,9 +111,8 @@ messaging, because a handed-off session is finished.
 
 ## Change and publishing standards
 
-At safe phase boundaries or observed context pressure, assess whether to continue, compact, or
-hand off. Checkpoint durable state first. A pending host command is not execution, and existing
-same-task authority does not grant broader authority.
+A pending host command is not execution, and existing same-task authority does not grant
+broader authority.
 
 Repository `CLAUDE.md` and `AGENTS.md` files own repository facts, commands, gates, and
 local exceptions. Do not copy this user-wide doctrine into them.

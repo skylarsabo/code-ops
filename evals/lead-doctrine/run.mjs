@@ -59,6 +59,19 @@ for (const sw of ['off', '0', 'false']) {
 }
 console.log(`ok   Claude with a payload gets the doctrine (${Buffer.byteLength(live.stdout)} bytes) on startup, resume, clear, and compact`);
 
+// ---------------------------------------------------------------- the routing card drops what the doctrine says
+{
+  const cardHook = join(hooksDir, 'routing-card.mjs');
+  const SHARED = ['substantive work ->', 'a dispatch costs context', 'one frontier peer only'];
+  const held = (text) => SHARED.filter((line) => text.includes(line)).length;
+  const claudeCard = run(payload('startup'), CLAUDE, cardHook).stdout;
+  expect(claudeCard.startsWith('code-ops standard operating mode') && held(claudeCard) === 0, 'on Claude the card omits the delegation lines the doctrine carries');
+  expect(/costs its resident context/.test(live.stdout) && /frontier peer/.test(live.stdout) && /Orchestrate substantive work/.test(live.stdout), 'the doctrine carries each omitted delegation rule');
+  expect(held(run(payload('startup'), {}, cardHook).stdout) === SHARED.length, 'a host without the doctrine hook keeps the delegation lines');
+  expect(held(run('', CLAUDE, cardHook).stdout) === SHARED.length, 'the baked card (empty stdin) keeps the delegation lines');
+  console.log('ok   the routing card omits the delegation lines only where the doctrine prints them');
+}
+
 // ---------------------------------------------------------------- other hosts and the bake
 const silent = [
   ['empty stdin', '', CLAUDE],

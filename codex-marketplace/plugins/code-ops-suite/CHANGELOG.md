@@ -4,7 +4,7 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.107.0
+## 2.108.0
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.
 - Make lead delegation rule-based instead of mandatory. The lead doctrine now delegates a unit when its reads, output, or tool rounds would cost the lead more context than a brief and a report, keeps a unit inline when the lead already holds its context or it needs only a few tool calls, and never splits work only to make a parallel wave. The run-contract floor and its `singleUnitReason` exit are unchanged.
@@ -90,6 +90,11 @@ The handoff draft now lists the open rows of PLAN.md, or warns when it cannot re
 - The guard denies `Tier: premium` on the frontier model for an agent whose Contract has no Tier, because the ledger exempts a premium row from the frontier count and no routing check backs it.
 - A value block under an empty label or a heading ends only at a known field label (the Contract fields, the routed fields, Anchors, Route override, Wide-surface reason) or a heading, so `Objective:` followed by `Review the guard: check X.` is a value, not a malformed field.
 - Route surface derives from both the ledger Scope reading and the guard reading, so a path below a `Note:` line in a Scope still counts.
+- The lead inline-streak advisory is sent once per session instead of at every multiple, and says it is advice. `CODE_OPS_LEAD_GUARD=deny` still denies at every multiple.
+- The digest notice is sent once per session and subagent, because each digest prints its own recovery hints. With `CODE_OPS_DIGEST_STORE=off` it is still sent every time.
+- Context added by the dispatch guard, the digest rewrite, and the handoff card opens with a line naming the code-ops plugin as its source.
+- The routing card omits its three delegation lines on Claude, where the lead doctrine prints the same rules at the same event, and says its routes are suggestions.
+- The global contract drops a compact-or-hand-off instruction that contradicted the auto-compaction rule, and shortens the text on the context ceiling gate that is off by default.
 - The compact card names the recall tool after a compaction: `transcript_recall`, or `co recall search --session <id> --terms <words>`. The line prints when recall is on, the payload carries a session id, and its transcript path is a file. It does not wait for the index, because the first recall call builds it.
 - The PreCompact and SessionEnd hooks share one recall prebuild helper, `hooks/recall-spawn.mjs`, instead of two copies.
 - Transcript recall reads subagent transcripts: `--agent <id>` (and `agent` on the `transcript_recall` tool) resolves `<session>/subagents/agent-<id>.jsonl`, indexes its sidechain rows as the main thread, and keeps that index in its own directory. A main-session index still skips sidechain rows. An agent id that is not 1 to 64 letters, digits, `_` or `-` is a usage error.

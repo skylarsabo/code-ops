@@ -77,10 +77,13 @@ function call(payload, env = {}, hookPath = hook) {
   let out = null;
   try { out = r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch { out = 'unparsable'; }
   const spec = out?.hookSpecificOutput;
-  return { status: r.status, stdout: r.stdout, out, note: spec?.additionalContext ?? '', decision: spec?.permissionDecision, reason: spec?.permissionDecisionReason ?? '' };
+  return { status: r.status, stdout: r.stdout, out, note: opened(spec?.additionalContext), decision: spec?.permissionDecision, reason: spec?.permissionDecisionReason ?? '' };
 }
 const edit = (sid, path, extra = {}, tool = 'Edit') => ({ hook_event_name: 'PreToolUse', cwd: repo, session_id: sid, tool_name: tool, tool_input: { file_path: join(repo, path) }, ...extra });
 const bash = (sid, command) => ({ hook_event_name: 'PreToolUse', cwd: repo, session_id: sid, tool_name: 'Bash', tool_input: { command } });
+// Every added context opens with the source sentence; a context without it fails the checks below.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
+function opened(text) { return typeof text !== 'string' ? '' : text.startsWith(INTRO) ? text.slice(INTRO.length) : `MISSING INTRO: ${text}`; }
 const silent = (r) => r.status === 0 && r.stdout === '';
 const warns = (r) => r.status === 0 && r.decision === undefined && r.note.startsWith('Collision note (warn only');
 
@@ -205,7 +208,7 @@ try {
   const budget = { CODE_OPS_ROUND_BUDGET: '2' };
   const sub = (agent, sid, path) => edit(sid, path, { agent_id: agent });
   const a1 = call(sub('ag-on', 'r1', 'src/claimed.js'), budget);
-  check('a subagent call under budget carries the note alone', warns(a1) && a1.out.hookSpecificOutput.additionalContext.startsWith('Collision note'), a1.stdout);
+  check('a subagent call under budget carries the note alone', warns(a1), a1.stdout);
   const a2 = call(sub('ag-on', 'r1', 'src/recent.js'), budget);
   check('at the budget the guard advisory keeps its text and the note joins the same output',
     a2.decision === undefined && a2.note.includes('Dispatch guard: 2 tool rounds used against a 2-round budget')
