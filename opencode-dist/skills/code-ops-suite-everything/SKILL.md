@@ -120,7 +120,7 @@ the results into `FINDINGS_REGISTER.md`, each entry stamped `Verified-at <sha>`.
 ## Phase 4: the anonymity and leak audits  *(privacy-opsec-suite)*
 
 `anonymity-threat-model` → `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`,
-`fingerprint-resistance`, `traffic-analysis-resistance`, `supply-chain-trust` →
+`fingerprint-resistance`, `supply-chain-trust` →
 `LEAK_REGISTER.md`, tiered and `Verified-at` stamped. Parallelize the independent audits.
 Checkpoint on the worst deanonymization paths after the threat model, then on the ranked leaks,
 led by any clearnet, DNS, or identifier exposure.
@@ -158,7 +158,7 @@ Only changes with a measured before-and-after delta ship, and each one is behavi
 Settle one consistent style with an enforced config (`normalize`). Reconcile the docs
 (`doc-alignment`). Then **generate the reference docs** for the now-accurate, now-hardened
 system, each per the documentation quality standard (`§13`) and self-scoping: `architecture`
-covering C4 plus the critical flows just traced, `data-model`, `api-docs`, `ops-docs`, `adr`
+covering C4 plus the critical flows just traced, then its data and API modes, `ops-docs`, `adr`
 capturing the decisions this run surfaced, and `onboarding`. When privacy is selected, run
 `privacy-doc-alignment` to reconcile the privacy promises and the threat model with the code,
 and wire `opsec-pr-gate` into review. Under `assess-only`, skip `normalize` and keep the

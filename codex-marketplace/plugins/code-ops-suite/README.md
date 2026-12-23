@@ -11,14 +11,12 @@ Name a workflow in Codex as `code-ops-suite:<skill>`. Every generated skill sets
 ## Skills
 
 - `adr` — Use to capture architecture rationale as decision records, backfilling past decisions or writing one for a current decision.
-- `api-docs` — Use for an accurate API or interface reference generated from the code and types, not memory.
-- `architecture` — Use for a deep, diagram-rich architecture reference for senior engineers, grounded in the code.
+- `architecture` — Use for a code-grounded reference for senior engineers: system architecture (default), the API or interface surface (api), or the data model (data).
 - `atlas` — Use to create a repo's atlas (durable cache of codebase judgment), refresh it after code moves, or consolidate inbox notes; atlas-check sets freshness.
 - `calibration-run` — Use for a standard isolated assess-only calibration run against a real-scale target repo; sanitized trend entry, no target internals.
 - `codebase-audit` — Use for a broad multi-lens review of an unfamiliar or drifting codebase; writes a ranked findings backlog, applies only safe fixes.
 - `conform` — Use to assess and repair a repo's standards contract, vault, atlas, and doc drift; scope global aligns the Claude or Codex contract.
 - `current-docs` — Use for current, version-accurate library or framework docs before coding against its API; reads the installed version, not memory.
-- `data-model` — Use for a data-model reference generated from the real schema and migrations.
 - `debug` — Use when you have a bug symptom and want it driven from reproduction to a root-cause fix at full rigor.
 - `dependency-upgrade` — Use when dependencies are outdated or carry CVEs; safe staged upgrades verified at each step, never bulk-bumped.
 - `distill` — Use to cut a program ledger to its finish line, or back-fill a docs vault with a no-loss check, baseline, gate, and maintain pass.
@@ -33,7 +31,6 @@ Name a workflow in Codex as `code-ops-suite:<skill>`. Every generated skill sets
 - `ops-docs` — Use for an operational runbook for the senior engineer who operates or is on call for the codebase.
 - `performance` — Use when something is measurably slow or hot paths need optimization with proof; profiles first. Broad measured wins go to rigor:improve-measured.
 - `pr-split` — Use to carve one big branch into a clean, reviewable stack of small PRs, each independently green and traceless.
-- `provider-parity-audit` — Use to audit the suite on Claude, Codex, Grok, and OpenCode for host-specific assumptions in hooks, agents, skills, scripts, settings, manifests, and docs.
 - `remediation` — Use when a FINDINGS_REGISTER.md exists and its NEEDS-REVIEW and NEEDS-DESIGN items need safe implementation with tests. Requires a register.
 - `repo-docs` — Use to extract, refresh, or prove current the repository documentation in one manifest-owned hub.
 - `run-cost-audit` — Use to audit a finished run's cost discipline (dispatch counts, artifact sizes, tier and effort mix). Requires its artifact folder.

@@ -1,6 +1,0 @@
-interface:
-  display_name: "Ecosystem Watch"
-  short_description: "Use to learn what changed in our stack that needs action: updates, CVEs, deprecations, new capabilities. Schedulable; discovery only."
-  default_prompt: "Use researcher:ecosystem-watch for this task."
-policy:
-  allow_implicit_invocation: true

@@ -141,7 +141,7 @@ Three properties make this a real gate rather than a rubber stamp:
 
 - **Default-deny.** The default is local-only. If you say nothing, nothing egresses. Egress requires an affirmative grant.
 - **Scoped, not blanket.** You grant this run, and you can constrain which hosts, what kind of source, and how deep. If a promising lead later needs a host outside the approved scope, the skill pauses and asks again rather than widening egress on its own (`research-spike` Phase 2, §3).
-- **Per run, not per session.** The grant does not persist, and each run re-asks. A scheduled `ecosystem-watch` operates inside a pre-agreed scope and still stops at a checkpoint rather than widening egress unattended (see [commands/researcher.md](commands/researcher.md)).
+- **Per run, not per session.** The grant does not persist, and each run re-asks (see [commands/researcher.md](commands/researcher.md)).
 
 ### How to make the decision at the checkpoint
 
@@ -242,7 +242,7 @@ Two properties of the gate are worth internalizing:
 The `validate` step is wired into every discovery skill's final checkpoint. Phase 4 of
 `research-spike`, for example, runs `research-manifest.mjs validate <brief>` before
 publishing and surfaces the manifest for sign-off. `research-improve`,
-`research-ideate`, `ecosystem-watch`, and `library-eval` each validate their register or
+`research-ideate`, and `library-eval` each validate their register or
 brief the same way, and `research-sweep` validates every register, every brief, and the
 executive summary at the end ([commands/researcher.md](commands/researcher.md)).
 `research-verify` runs `validate` at intake too. If a draft artifact handed to it cites

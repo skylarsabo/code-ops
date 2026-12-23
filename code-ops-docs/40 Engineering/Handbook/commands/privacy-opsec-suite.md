@@ -31,7 +31,7 @@ Anonymity-affecting phases stay gated at every automation level. Every skill rea
 for the leak and finding schema, §9 for the quality lenses, §10 for the implementation loop,
 and §11 for registers as the single source of truth with `Verified-at` freshness.
 
-This page documents all 13 skills. If you are new, read the intro above, then jump to the
+This page documents all 11 skills. If you are new, read the intro above, then jump to the
 audit you need. If you already run the suite fluently, the per-command **Prerequisites and
 hand-offs** lines and the sibling disambiguations carry the load-bearing detail.
 
@@ -57,14 +57,12 @@ Model and audits (AUDIT and DISCOVERY):
 - [`anon-session-audit`](#privacy-opsec-suiteanon-session-audit): are sessions truly unlinkable.
 - [`tor-egress-audit`](#privacy-opsec-suitetor-egress-audit): no traffic escapes the proxy or Tor.
 - [`metadata-leak-audit`](#privacy-opsec-suitemetadata-leak-audit): minimize what leaks at rest and in band.
-- [`fingerprint-resistance`](#privacy-opsec-suitefingerprint-resistance): make users indistinguishable.
-- [`traffic-analysis-resistance`](#privacy-opsec-suitetraffic-analysis-resistance): reduce observable timing, size, and volume signatures.
+- [`fingerprint-resistance`](#privacy-opsec-suitefingerprint-resistance): make users and their traffic indistinguishable.
 - [`supply-chain-trust`](#privacy-opsec-suitesupply-chain-trust): dependencies that do not betray anonymity.
 
 Build and respond (IMPLEMENT, DISCOVERY, and REVIEW):
 
 - [`opsec-hardening`](#privacy-opsec-suiteopsec-hardening): implement the leak fixes safely, each pinned by a regression test.
-- [`privacy-feature-design`](#privacy-opsec-suiteprivacy-feature-design): find and spec high-value privacy and trust features.
 - [`leak-incident-response`](#privacy-opsec-suiteleak-incident-response): triage, contain, scope, and plan a suspected leak.
 - [`authorship-hygiene`](#privacy-opsec-suiteauthorship-hygiene): remove AI and tooling trace before publishing.
 
@@ -106,7 +104,7 @@ findings but no reusable model.
 **Prerequisites and hand-offs.** It requires the plugin installed and no register input. It
 produces `ANONYMITY_THREAT_MODEL.md` and seeds `LEAK_REGISTER.md`, which then frames
 `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`, `fingerprint-resistance`,
-`traffic-analysis-resistance`, and `supply-chain-trust`.
+and `supply-chain-trust`.
 
 ### `/privacy-opsec-suite:anon-session-audit`
 **Mode:** AUDIT
@@ -204,8 +202,8 @@ and turns it into concrete stripping recommendations ranked by impact.
 
 **When to use it.** Use it when you need to know what PII and identifiers leak through logs,
 telemetry, errors, headers, or embedded file metadata, and what your retention exposes. It
-owns at-rest and in-band metadata. Timing and size side channels belong to
-`traffic-analysis-resistance`. Against the keystone, `anonymity-threat-model` is the full
+owns at-rest and in-band metadata. Traffic-shape correlation belongs to
+`fingerprint-resistance`. Against the keystone, `anonymity-threat-model` is the full
 reusable map of every adversary against every asset, while `metadata-leak-audit` is the single
 focused sweep of the metadata surface that writes findings into the register.
 
@@ -216,67 +214,46 @@ EXIF, header, and log stripping.
 ### `/privacy-opsec-suite:fingerprint-resistance`
 **Mode:** AUDIT
 
-**How it works.** Two phases. Phase 0 (checkpoint) identifies what could distinguish or re-link
-one anonymous session from another, on both the client and the server side, and confirms scope.
+**How it works.** It covers two surfaces, `identity` and `traffic`. The default is both. Phase 0
+(checkpoint) identifies what could distinguish or re-link one anonymous session from another, on
+both the client and the server side. It also describes what an on-path or endpoint observer can
+see, and confirms scope and the threat.
 
-Phase 1 enumerates and recommends homogenization across five surfaces:
+Phase 1 enumerates the `identity` surface and recommends homogenization:
 
 - network and transport, covering the header set, ordering, and uniqueness, the TLS or JA3 fingerprint, SNI, and protocol quirks
 - the client surface where applicable, covering canvas, WebGL, and audio fingerprints, fonts, screen and device pixel ratio, timezone, language, plugins, and per-user feature flags or config that leak
-- behavioral patterns, covering timing, interaction cadence, and request ordering
+- behavioral patterns, covering interaction cadence and request ordering
 - re-association vectors that re-link a returning anonymous user
 - server-side responses that differ per client
 
 The recommendation is always homogenization, meaning uniform defaults that make every user
 look like everyone else, and never per-user uniqueness.
 
-**Produces** findings in `LEAK_REGISTER.md` with leak-class `identification` or `correlation`.
-
-**Why it's useful.** Even with no stored identifier, a distinctive header order, JA3
-fingerprint, or canvas hash re-links anonymous sessions. This skill owns identity-fingerprint
-distinctiveness and pushes toward a uniform crowd.
-
-**When to use it.** Use it when the re-linking risk is a fingerprint, meaning header, TLS,
-JA3, or behavioral uniqueness, rather than a stored identifier. It owns identity-fingerprint
-distinctiveness. Traffic timing and size belong to `traffic-analysis-resistance`. Stored
-session identifiers belong to `anon-session-audit`, which this skill cross-references for
-re-association.
-
-**Prerequisites and hand-offs.** It requires the plugin installed, and is framed by
-`anonymity-threat-model`. A browser or UI tool is used for the client-side surface when
-connected. It feeds homogenization findings to `opsec-hardening`.
-
-### `/privacy-opsec-suite:traffic-analysis-resistance`
-**Mode:** AUDIT
-
-**How it works.** Two phases. Phase 0 (checkpoint) describes what an on-path or endpoint
-observer can see, meaning request and response sizes, timing, volume, and cadence. It confirms
-scope and the threat, distinguishing an on-path observer from an endpoint.
-
-Phase 1 finds correlatable signatures across four classes:
+Phase 2 finds correlatable `traffic` signatures:
 
 - size signatures, meaning distinctive request or response sizes that reveal the action or content, payload-size oracles, and compression side channels of the CRIME and BREACH kind
 - timing, meaning patterns correlating input to output, or end-to-end timing that links a user's clearnet entry to anonymized activity
 - volume and cadence acting as a signature
 - mitigation options, such as padding, batching, constant-rate behavior, cover traffic, and response-time normalization for sensitive operations
 
-**Produces** findings in `LEAK_REGISTER.md` with leak-class `observability` or `correlation`,
-each carrying an honest statement of residual risk. The skill sets expectations up front. Full
-protection against a global passive adversary is generally out of scope, because it reduces
+**Produces** findings in `LEAK_REGISTER.md` with leak-class `identification`, `correlation`, or
+`observability`. Traffic findings carry an honest statement of residual risk. Full protection
+against a global passive adversary is generally out of scope, because the skill reduces
 correlatability rather than eliminating it.
 
-**Why it's useful.** Traffic shape leaks even when content is encrypted and routed over Tor.
-This skill owns traffic-shape correlation and proposes the padding, batching, and
-normalization defaults that blunt it, while being candid about what cannot be fixed.
+**Why it's useful.** Even with no stored identifier, a distinctive header order, JA3
+fingerprint, or canvas hash re-links anonymous sessions. Traffic shape leaks even when content
+is encrypted and routed over Tor. One audit covers both and pushes toward a uniform crowd.
 
-**When to use it.** Use it when you need to reduce observable timing, size, or volume side
-channels, or when you are considering padding and batching defaults. It owns traffic-shape
-correlation. Header and TLS fingerprints belong to `fingerprint-resistance`. Do not expect it
-to defeat a global passive adversary, and it will say so.
+**When to use it.** Use it when the re-linking risk is header, TLS, JA3, or behavioral
+uniqueness, or a timing, size, or volume side channel, rather than a stored identifier. Stored
+session identifiers belong to `anon-session-audit`, which this skill cross-references for
+re-association.
 
 **Prerequisites and hand-offs.** It requires the plugin installed, and is framed by
-`anonymity-threat-model`. It feeds `observability` and `correlation` findings to
-`opsec-hardening`.
+`anonymity-threat-model`. A browser or UI tool is used for the client-side surface when
+connected. It feeds its findings to `opsec-hardening`.
 
 ### `/privacy-opsec-suite:supply-chain-trust`
 **Mode:** AUDIT, plus safe fixes with confirmation
@@ -357,32 +334,6 @@ from `everything plugins: privacy` Phase 4, or from `leak-incident-response`. Th
 `gated`, and the always-gated categories hold regardless: egress, logging, identifiers,
 defaults, secrets, migrations, and public contracts. Its closed leaks are then guarded by
 `opsec-pr-gate`.
-
-### `/privacy-opsec-suite:privacy-feature-design`
-**Mode:** DISCOVERY
-
-**How it works.** Three phases:
-
-- **Phase 0** (checkpoint) maps the current feature set, the anonymity and opsec model, latent capabilities, and intent signals such as TODOs, stubs, and disabled flags. It then confirms direction, target users, scope, and appetite.
-- **Phase 1** finds code-grounded privacy and trust capabilities that deepen the moat: data export and portability, local-first or self-host, end-to-end or zero-knowledge options, ephemeral and anonymous modes, metadata-minimization toggles, user-controlled audit logs, "what we know about you" transparency, granular anonymity controls, a Tor-only mode, and panic or wipe. It gates every idea against the anonymity model (`§A`), where an idea must strengthen anonymity or be neutral. Anything that would erode anonymity is flagged for a developer decision and never silently proposed. Each idea gets its smallest valuable slice.
-- **Phase 2** (checkpoint) ranks by impact times reach divided by effort, weighted by confidence, and tags quick wins and big bets. After the developer picks, it writes a mini-spec per chosen feature, including its anonymity impact and threat-model fit.
-
-**Produces** `PRIVACY_FEATURE_OPPORTUNITIES.md` as a ranked register, the chosen mini-specs, a
-roadmap, and an `EXECUTIVE_SUMMARY.md`. It changes no code.
-
-**Why it's useful.** It turns anonymity from a constraint into a product moat. It surfaces
-trust-building features grounded in what the code can already do, proven safe against the
-model before anyone builds them.
-
-**When to use it.** Use it when you want high-value privacy and trust features found and
-specified. It is discovery and specification only, and it never writes code. Hand the chosen
-mini-specs to an implementer. Inside this suite that means feeding the spec to
-`opsec-hardening` for anonymity-tightening work, and outside it means the code-ops-suite for a
-general feature build.
-
-**Prerequisites and hand-offs.** It requires the plugin installed, and benefits from an
-existing `ANONYMITY_THREAT_MODEL.md` for the gating step. It produces ranked specs that hand
-off to an implementing skill.
 
 ### `/privacy-opsec-suite:leak-incident-response`
 **Mode:** REVIEW (analysis plus a proposed containment change, no destructive action)

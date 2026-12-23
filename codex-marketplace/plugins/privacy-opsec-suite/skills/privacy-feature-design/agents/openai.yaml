@@ -1,6 +1,0 @@
-interface:
-  display_name: "Privacy Feature Design"
-  short_description: "Use to find and specify high-value privacy and trust features, each gated against the anonymity model. Discovery and specification only."
-  default_prompt: "Use privacy-opsec-suite:privacy-feature-design for this task."
-policy:
-  allow_implicit_invocation: true

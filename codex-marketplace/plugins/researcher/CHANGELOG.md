@@ -1,7 +1,9 @@
 # Changelog — researcher
 
-## 0.18.10
+## 0.19.0
 - Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
+### Removed
+- `ecosystem-watch`. Use `code-ops-suite:dependency-upgrade` for outdated or vulnerable dependencies. `research-sweep` no longer offers it as a mode.
 
 ## 0.18.9
 - The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.

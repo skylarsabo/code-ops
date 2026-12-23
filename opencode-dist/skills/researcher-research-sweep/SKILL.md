@@ -40,7 +40,7 @@ sweep, and hand its summary plus `REPO_MAP.md` to the next phase. Record the HEA
 everything is verified against (`§12`). Then confirm with me:
 
 - **Which modes run, and in what order.** Any of **research-improve**, **research-ideate**,
-  **library-eval**, **research-spike**, and **ecosystem-watch**. The default order is ground,
+  **library-eval**, and **research-spike**. The default order is ground,
   then improve with ideate, then verify, then propose. **research-verify** is not optional,
   because it gates every load-bearing claim before publication (`§7`).
 - **Scope**, meaning which areas and questions are in or out, the appetite, meaning quick
@@ -101,8 +101,8 @@ is.
 ## Phase 2: gather  *(checkpoint, which surfaces the manifest)*
 
 Run the selected discovery skills against the grounded baseline, fanning out read-only
-(`§1`): **research-improve**, **research-ideate**, **library-eval**, **research-spike**, and
-**ecosystem-watch**. Each one emits entries on the finding and idea schema, with sources, a
+(`§1`): **research-improve**, **research-ideate**, **library-eval**, and
+**research-spike**. Each one emits entries on the finding and idea schema, with sources, a
 tier, the grounding, and a disconfirmation pass (`§6`, `§7`). Collect them into
 `RESEARCH_FINDINGS.md` and `IDEAS_REGISTER.md`, each stamped `Verified-at: <sha>` (`§12`).
 

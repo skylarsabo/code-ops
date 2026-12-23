@@ -59,11 +59,6 @@ example on this page is illustration and not page structure.
 | `code-ops-suite:vault` | `code-ops-suite:conform` | hand-off: the contract pair owns the documentation section routing to the vault | none named (the contract pair) |
 | `privacy-opsec-suite:authorship-hygiene` | `code-ops-suite:normalize` | hand-off: repo-wide one-style work and divergent implementations of one concept (its concept mode) are out of this skill's scope | none named |
 | `privacy-opsec-suite:opsec-pr-gate` | `rigor:deep-review` | routing pointer: the verification-bar counterpart | none (routing pointer) |
-| `researcher:ecosystem-watch` | `code-ops-suite:dependency-upgrade` | hand-off: CVEs and version bumps | `ECOSYSTEM_WATCH.md` |
-| `researcher:ecosystem-watch` | `privacy-opsec-suite:supply-chain-trust` | hand-off: egress/telemetry/provenance concerns | `ECOSYSTEM_WATCH.md` |
-| `researcher:ecosystem-watch` | `code-ops-suite:feature-discovery` | hand-off: an adoptable capability worth specifying | `ECOSYSTEM_WATCH.md` |
-| `researcher:ecosystem-watch` | `code-ops-suite:feature-implementation` | hand-off: an adoptable capability with a spec | `ECOSYSTEM_WATCH.md` |
-| `researcher:ecosystem-watch` | `code-ops-suite:adr` | hand-off: a forced architectural choice, such as leaving an end-of-life runtime | `ECOSYSTEM_WATCH.md` |
 | `researcher:library-eval` | `code-ops-suite:adr` | hand-off: the decision and its rejected alternatives | none named |
 | `researcher:library-eval` | `code-ops-suite:dependency-upgrade` | hand-off: adoption, migration, and any version bump | none named |
 | `researcher:library-eval` | `privacy-opsec-suite:supply-chain-trust` | hand-off: flagged trust/egress concerns | none named |
@@ -98,18 +93,16 @@ example on this page is illustration and not page structure.
 ## Standalone skills
 
 Every skill not named above issues no qualified reference and receives none. Each runs its
-own loop against its own `CONVENTIONS.md`. Twenty of the marketplace's fifty-nine skills
+own loop against its own `CONVENTIONS.md`. Fifteen of the marketplace's fifty-four skills
 are standalone, and they fall in two plugins:
 
-- `code-ops-suite` (11 of 30): `api-docs`, `architecture`, `current-docs`,
-  `data-model`, `handoff`, `onboarding`, `ops-docs`, `provider-parity-audit`,
-  `repo-docs`, `run-cost-audit`, `security-privacy-audit`.
-- `privacy-opsec-suite` (9 of 13): `anon-session-audit`, `anonymity-threat-model`,
-  `fingerprint-resistance`, `leak-incident-response`,
-  `opsec-hardening`, `privacy-doc-alignment`, `privacy-feature-design`,
-  `tor-egress-audit`, `traffic-analysis-resistance`.
+- `code-ops-suite` (8 of 28): `architecture`, `current-docs`, `handoff`, `onboarding`,
+  `ops-docs`, `repo-docs`, `run-cost-audit`, `security-privacy-audit`.
+- `privacy-opsec-suite` (7 of 11): `anon-session-audit`, `anonymity-threat-model`,
+  `fingerprint-resistance`, `leak-incident-response`, `opsec-hardening`,
+  `privacy-doc-alignment`, `tor-egress-audit`.
 
-Every `rigor` skill (9 of 9) and every `researcher` skill (7 of 7) carries at least
+Every `rigor` skill (9 of 9) and every `researcher` skill (6 of 6) carries at least
 one edge.
 
 The sweep orchestrator `researcher:research-sweep` names nine qualified hand-off targets. `code-ops-suite:everything` calls `conform` in phase 0 and

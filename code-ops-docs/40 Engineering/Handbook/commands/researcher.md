@@ -19,7 +19,7 @@ Web and external retrieval is an explicit opt-in per run. Every request is recor
 §A). Every claim names a source and a tier: CONFIRMED, PROBABLE, or SPECULATIVE. A claim
 with no source is not reported (§7).
 
-The plugin ships seven skills. Invoke a skill by slash command, or let the model route to it
+The plugin ships six skills. Invoke a skill by slash command, or let the model route to it
 under the standard-operating-mode routing card. Every egress checkpoint still applies.
 
 For the cross-plugin mental model see [`../02-mental-model.md`](../02-mental-model.md). For
@@ -48,7 +48,6 @@ Discover and propose (Mode: DISCOVERY, produces registers and briefs, never code
 - [`/researcher:research-spike`](#researcherresearch-spike): a cited design brief for a named task or plan.
 - [`/researcher:research-improve`](#researcherresearch-improve): grounded, external-best-practice improvements for existing code.
 - [`/researcher:research-ideate`](#researcherresearch-ideate): net-new, honestly-novel feature and direction ideas.
-- [`/researcher:ecosystem-watch`](#researcherecosystem-watch): what changed in your stack to act on, schedulable.
 
 Verify and evaluate (Mode: REVIEW, produces a verdict, never code):
 
@@ -158,39 +157,6 @@ need to decide how, move to `research-spike`.
 spec it into the product backlog, or to `code-ops-suite:feature-implementation` to build a
 scoped slice. A direction with real architectural trade-offs routes to `code-ops-suite:adr`.
 
-### `/researcher:ecosystem-watch`
-**Mode:** DISCOVERY
-
-**How it works.** Five phases (0 to 4) with two checkpoints, designed to run on a cadence:
-
-- **Phase 0** detects the ecosystems: package managers, lockfiles, runtime pins, base images, the CI toolchain, and platform SDKs. It reads the prior `ECOSYSTEM_WATCH.md` so the run is a diff rather than a restart, frames scope (dependency tiers, change classes, and since when), and takes the egress opt-in. Gathering changes generally needs the web.
-- **Phase 1** (local-first, no egress) builds the "what we run" baseline: installed and locked versions from the lockfile, confirmed in use by tracing imports at `file:line`, plus each dependency's installed surface and stated deprecation notices through `lib-docs.mjs`.
-- **Phase 2** (opt-in web, every request recorded) composes `deep-research` to gather new releases, CVEs and advisories with affected ranges, deprecations and EOL dates, and newly available capabilities. Primary sources are preferred.
-- **Phase 3** composes `research-verify` and triages each change against the baseline: does the affected range include our version, do we call the API, is it already mitigated, is the CVE reachable or theoretical. Noise that does not touch you is discarded.
-- **Phase 4** (checkpoint) writes survivors to `ECOSYSTEM_WATCH.md` as `RSCH-NNN` entries ranked security-first, then runs `revalidate-register.mjs` and `research-manifest.mjs validate`.
-
-**Produces** `ECOSYSTEM_WATCH.md`, `EGRESS_MANIFEST.md`, and `EXECUTIVE_SUMMARY.md`.
-
-**Why it's useful.** It filters the firehose of ecosystem churn down to the small ranked set
-that touches code you actually run. A CVE in a version you ship and an API you call survives
-the filter. Generic advisory noise does not. That filtering is the value.
-
-**When to use it.** Run it on a recurring schedule to stay ahead of dependency updates, CVEs,
-deprecations, and newly available capabilities. Each scheduled run diffs against the last
-register's `Verified-at` SHA and surfaces only what is new and reachable. Put it on a
-recurring task. It still honors §A, because it operates within a pre-agreed egress scope and
-stops at a checkpoint rather than widening egress unattended.
-
-**Prerequisites and hand-offs.** It requires only `researcher`, and the web leg composes
-`deep-research`. Each entry maps to an implementer:
-
-- security CVEs and routine or major upgrades go to `code-ops-suite:dependency-upgrade`
-- egress, telemetry, provenance, and integrity concerns go to `privacy-opsec-suite:supply-chain-trust`
-- a newly available capability worth adopting goes to `code-ops-suite:feature-discovery` or `feature-implementation`
-- an EOL-forced migration goes to `code-ops-suite:adr`
-
-The researcher hands off. It does not perform the upgrades.
-
 ---
 
 ## Verify and evaluate
@@ -243,7 +209,7 @@ grounded in your seam. The recommendation is defensible and names the lowest-ris
 
 **When to use it.** Use it for any adopt, replace, or build decision about a library or
 approach. Use `research-spike` instead when the question is how to build something rather
-than which dependency to pick. Use `ecosystem-watch` when the trigger is a change in a
+than which dependency to pick. Use `code-ops-suite:dependency-upgrade` when the trigger is a change in a
 dependency you already run. For a deep trust check of a candidate's supply chain, it hands
 off rather than asserting.
 

@@ -175,8 +175,9 @@ In Claude Code, invoke a workflow as a namespaced slash command:
 
 In Codex, name the same workflow in your request, for example `Use code-ops-suite:codebase-audit on this repo.` The generated policy sets `allow_implicit_invocation: true` for each skill, mirroring how Claude skills are model-invocable. Codex may therefore route a matching request to a skill implicitly. Most workflows open with a short scoping checkpoint. They then run an adaptive multi-agent loop and check in with you on the decisions that matter.
 
-Use `code-ops-suite:provider-parity-audit` to verify the marketplace across Claude, Codex,
-installed Grok, and OpenCode. It checks canonical hooks, agents, skills, scripts, settings,
+Working on this repository, use the repo-local `provider-parity-audit` skill
+(`.claude/skills/provider-parity-audit/SKILL.md`) to verify the marketplace across Claude, Codex,
+installed Grok, and OpenCode. No plugin ships it. It checks canonical hooks, agents, skills, scripts, settings,
 manifests, both renderers, generated distributions, native Grok validation, and documented host
 API limits. It distinguishes tested output shapes from an actually executed external model turn.
 
@@ -305,10 +306,10 @@ Put a recurring scan on a schedule with Routines (`/schedule`), covering depende
 
 Four plugins ship from one repository:
 
-- **`code-ops-suite`** covers general engineering for any codebase: audit, security and privacy threat assessment, remediation, feature discovery and build, performance, tests, dependencies, local review gates, repo docs, standards adoption and conformance, onboarding, normalization and concept closure, PR splitting, ship, debug, current docs, architecture and API and data-model and ADR and ops documentation, run handoff, program ledger distill, the atlas, the docs vault, and the suite's own calibration, cost, and parity audits. (31 skills)
-- **`privacy-opsec-suite`** covers the privacy, anonymity, and OpSec specialization: the anonymity threat model, anonymous sessions, Tor and proxy egress with leak prevention, metadata minimization, fingerprint and traffic-analysis resistance, supply-chain trust, opsec hardening, leak incident response, the opsec PR gate, and authorship hygiene. (13 skills)
+- **`code-ops-suite`** covers general engineering for any codebase: audit, security and privacy threat assessment, remediation, feature discovery and build, performance, tests, dependencies, local review gates, repo docs, standards adoption and conformance, onboarding, normalization and concept closure, PR splitting, ship, debug, current docs, architecture and API and data-model and ADR and ops documentation, run handoff, program ledger distill, the atlas, the docs vault, and the suite's own calibration and cost audits. (28 skills)
+- **`privacy-opsec-suite`** covers the privacy, anonymity, and OpSec specialization: the anonymity threat model, anonymous sessions, Tor and proxy egress with leak prevention, metadata minimization, fingerprint and traffic-analysis resistance, supply-chain trust, opsec hardening, leak incident response, the opsec PR gate, and authorship hygiene. (11 skills)
 - **`rigor`** covers verification-first quality: find real bugs and prove each with a repro, validate the test suite with flaky and mutation testing, lock behavior with characterization safety nets, fix at root cause with a regression guard, and ship measured improvements. Prove it or do not report it. (9 skills)
-- **`researcher`** covers code-grounded research: ground in the codebase or the given materials, gather external knowledge, then propose improvements, design briefs, library evaluations, ideas, and an ecosystem watch. Every claim is cited and tiered, sourcing is local-first with disclosed fail-closed egress, and implementation hands off to the other suites. (7 skills)
+- **`researcher`** covers code-grounded research: ground in the codebase or the given materials, gather external knowledge, then propose improvements, design briefs, library evaluations, and ideas. Every claim is cited and tiered, sourcing is local-first with disclosed fail-closed egress, and implementation hands off to the other suites. (6 skills)
 
 Install `code-ops-suite` on any project for breadth. Add `privacy-opsec-suite` when the project has anonymity or opsec requirements, such as anonymous sessions, Tor routing, or strong metadata minimization. Reach for `rigor` when you want proven bugs and enforced consistency rather than a long list. The three compose: a broad `code-ops-suite:codebase-audit` for the map, then `rigor:bug-hunt` to prove the real defects, then `privacy-opsec-suite:tor-egress-audit` for the anonymity pass.
 
@@ -327,10 +328,10 @@ code-ops/
 ├── evals/                                # regression and judgment eval harness
 ├── code-ops-docs/                        # the documentation hub and Obsidian vault
 └── plugins/
-    ├── code-ops-suite/                   # 31 skills, explorer + reviewer + implementer, hooks/
-    ├── privacy-opsec-suite/              # 13 skills, explorer + privacy-reviewer
+    ├── code-ops-suite/                   # 28 skills, explorer + reviewer + implementer, hooks/
+    ├── privacy-opsec-suite/              # 11 skills, explorer + privacy-reviewer
     ├── rigor/                            # 9 skills, tracer + verifier
-    └── researcher/                       # 7 skills, gatherer + claim-checker
+    └── researcher/                       # 6 skills, gatherer + claim-checker
 ```
 
 ### Derived paths

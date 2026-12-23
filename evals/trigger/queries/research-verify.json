@@ -13,7 +13,7 @@
     { "stratum": "positive-light", "expect": "researcher:research-verify", "query": "I am about to tell the team that snappyUncompress throws on corrupt input instead of returning garbage. Am I right? Show me where in src/snappy.js." },
     { "stratum": "negative-sibling", "expect": "researcher:research-spike", "query": "We want to add a row-group cache to src/read.js. Write a code-grounded design brief for it before anyone builds it." },
     { "stratum": "negative-sibling", "expect": "researcher:library-eval", "query": "Should we replace the vendored decoder in src/snappy.js with a maintained package, or keep it? Give a verdict with migration cost." },
-    { "stratum": "negative-sibling", "expect": "researcher:ecosystem-watch", "query": "What changed lately in the parquet-format spec and in other Parquet readers that needs action in this code: new codecs, encodings, deprecations?" },
+    { "stratum": "negative-sibling", "expect": "code-ops-suite:dependency-upgrade", "query": "The packages in package.json are outdated and an advisory names one of them. Upgrade them in safe stages and run the tests at each step." },
     { "stratum": "negative-sibling", "expect": "researcher:research-ideate", "query": "Give me novel feature ideas for this Parquet reader, grounded in src/ and current trends in columnar data tooling." },
     { "stratum": "negative-sibling", "expect": "researcher:research-improve", "query": "Suggest improvements to the predicate pushdown in src/filter.js and src/plan.js based on outside best practice for row-group skipping." },
     { "stratum": "negative-sibling", "expect": "researcher:research-sweep", "query": "Run the whole research pipeline end to end on how this reader should support ZSTD and GZIP, with me in the loop." },

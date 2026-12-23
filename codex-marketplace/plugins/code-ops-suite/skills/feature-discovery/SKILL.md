@@ -41,7 +41,9 @@ workflow completion, power-user automation, onboarding and activation, configura
 extensibility, performance as a feature, accessibility, trust and transparency and control, and
 category parity and differentiation. When the system handles personal or sensitive data,
 evaluate each idea's effect on its **privacy and data-handling posture**, and surface any idea
-that would weaken it for a developer decision. Deepen the rich veins, and converge the exhausted
+that would weaken it for a developer decision. When the product promises anonymity, read
+`ANONYMITY_THREAT_MODEL.md` when present: an idea must strengthen anonymity or leave it neutral,
+and one that erodes it is flagged, never silently proposed. Deepen the rich veins, and converge the exhausted
 ones.
 
 ## Phase 2: prioritize, then specify  *(checkpoint)*

@@ -1,7 +1,13 @@
 # Changelog — privacy-opsec-suite
 
-## 2.8.3
+## 2.9.0
 - Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
+### Changed
+- `fingerprint-resistance` covers two surfaces, `identity` and `traffic`. The second replaces the `traffic-analysis-resistance` skill.
+
+### Removed
+- `traffic-analysis-resistance`, merged into `fingerprint-resistance`.
+- `privacy-feature-design`. Use `code-ops-suite:feature-discovery`, which gates ideas against the anonymity threat model.
 
 ## 2.8.2
 - The `privacy-reviewer` agent pins `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.

@@ -98,7 +98,7 @@ The model review gates are opt-in and rare. `ship` recommends them only for a hi
 | --- | --- | --- |
 | 0, Scope and egress permission | choose modes and order, set scope and hand-off targets, **decide egress** (local-first by default, web off unless granted here), and initialize `EGRESS_MANIFEST.md` | yes, and a hard CHECKPOINT before any network egress |
 | 1, Ground in our code (zero egress) | map architecture, constraints, and in-repo prior art, verify facts against installed-version docs, and pull VCS history for *why* | yes (the grounded picture and open questions) |
-| 2, Gather | run selected discovery skills read-only: `research-improve`, `research-ideate`, `library-eval`, `research-spike`, `ecosystem-watch`, writing `RESEARCH_FINDINGS.md` and `IDEAS_REGISTER.md`, with every external request recorded | yes (raw registers **and the manifest**) |
+| 2, Gather | run selected discovery skills read-only: `research-improve`, `research-ideate`, `library-eval`, `research-spike`, writing `RESEARCH_FINDINGS.md` and `IDEAS_REGISTER.md`, with every external request recorded | yes (raw registers **and the manifest**) |
 | 3, Verify | `research-verify` over every load-bearing claim, adversarially, re-tiering on the evidence and dropping the unsupported | yes (verified, re-tiered registers) |
 | 4, Propose and hand off | rank by value times reach divided by effort, and map each item to its implementer skill (remediation, fix-verified, feature-*, adr, improve-measured, dependency-upgrade, supply-chain-trust) | yes (hand-off-ready registers and briefs) |
 | 5, Consolidate | one `EXECUTIVE_SUMMARY.md`, a final self-audit, and `research-manifest.mjs validate` fail-closed on each published artifact | final (validate before publish) |
@@ -121,13 +121,13 @@ The model review gates are opt-in and rare. `ship` recommends them only for a hi
 | 1, Map | `doc-alignment`, `codebase-audit`, `security-privacy-audit` | code-ops-suite | none |
 | 2, Ground truth and test trust | `ground-truth`, `test-suite-audit` | rigor | none |
 | 3, Prove | `bug-hunt` (deep, per subsystem) with `quality-scan`, and `regression-hunt` to bisect | rigor | none |
-| 4, Anonymity and leak audits (if in scope) | `anonymity-threat-model`, then `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`, `fingerprint-resistance`, `traffic-analysis-resistance`, `supply-chain-trust`, writing `LEAK_REGISTER.md` | privacy-opsec-suite | none |
+| 4, Anonymity and leak audits (if in scope) | `anonymity-threat-model`, then `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`, `fingerprint-resistance`, `supply-chain-trust`, writing `LEAK_REGISTER.md` | privacy-opsec-suite | none |
 | 5, Safety net | `safety-net` (characterization tests on blind spots and queued changes) | rigor | none |
 | 6, Consolidated review | re-validate every register against HEAD, and present one prioritized, CONFIRMED-led picture and plan | none | **yes, the main go or no-go** |
 | 7, Remediate | `fix-verified`, `remediation`, and `opsec-hardening`, per automation level | rigor, code-ops, privacy | per batch |
 | 8, Close inconsistencies | `normalize concept` | code-ops-suite | none |
 | 9, Improve | `improve-measured`, `performance`, and `dependency-upgrade` (measured deltas only) | rigor, code-ops | none |
-| 10, Normalize and document | `normalize`, `doc-alignment`, and the generators (`architecture`, `data-model`, `api-docs`, `ops-docs`, `adr`, `onboarding`) | code-ops-suite | none |
+| 10, Normalize and document | `normalize`, `doc-alignment`, and the generators (`architecture` in its three modes, `ops-docs`, `adr`, `onboarding`) | code-ops-suite | none |
 | 11, Final verification, report, and ship | full suite and proof set green, master `EXECUTIVE_SUMMARY.md`, note the PR gates (`rigor:deep-review`, `privacy-opsec-suite:opsec-pr-gate`), `pr-split` (running `authorship-hygiene` fail-closed) if shipping, and never auto-merge | none | none |
 
 **Check-in level** is set at Phase 0, either *normal* (per phase) or *minimal* (only at the consolidated review plus always-gated items).

@@ -1,5 +1,5 @@
 ---
-description: "Use to reduce the fingerprinting and uniqueness surface that could re-link anonymous users. Timing and size go to traffic-analysis-resistance."
+description: "Use to reduce what re-links anonymous users: header, TLS, and client fingerprints, plus timing, size, and volume side channels."
 ---
 
 Use the `privacy-opsec-suite-fingerprint-resistance` skill for this task, following it end to end.

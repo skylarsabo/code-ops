@@ -99,13 +99,13 @@ which works each adversary against each identifying or linking asset.
 
 | Tier | Who they are | Representative deanonymization move | Owning audit(s) |
 |---|---|---|---|
-| **Network (passive)** | ISP, hosting network, a global passive adversary correlating traffic | Read destinations, timing, and sizes. Correlate flows end to end | [`tor-egress-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitetor-egress-audit), [`traffic-analysis-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitetraffic-analysis-resistance) |
+| **Network (passive)** | ISP, hosting network, a global passive adversary correlating traffic | Read destinations, timing, and sizes. Correlate flows end to end | [`tor-egress-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitetor-egress-audit), [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance) |
 | **Network (active)** | MITM, injection, downgrade attacker | Force a clearnet fallback, inject a tracking redirect, downgrade a proxy | [`tor-egress-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitetor-egress-audit) |
 | **Operator / insider** | A malicious or compromised operator of the service itself | Read server-side logs and session stores. Correlate users from the inside | [`metadata-leak-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitemetadata-leak-audit), [`anon-session-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suiteanon-session-audit) |
 | **Hosting / infrastructure** | The cloud or hosting provider running the box | Observe traffic and disk below the application | [`tor-egress-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitetor-egress-audit), [`metadata-leak-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitemetadata-leak-audit) |
 | **Legal / coercion** | Subpoena, warrant, compelled disclosure | Compel whatever was collected and retained | [`metadata-leak-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitemetadata-leak-audit) (retention and minimization), [`privacy-doc-alignment`](commands/privacy-opsec-suite.md#privacy-opsec-suiteprivacy-doc-alignment) |
 | **Dependency / build** | A compromised or telemetry-laden dependency or build pipeline | Phone home, open a third-party egress path, add a fingerprint vector | [`supply-chain-trust`](commands/privacy-opsec-suite.md#privacy-opsec-suitesupply-chain-trust) |
-| **Peer / user** | Another user or peer in the system | Probe a side channel, distinguish you in a crowd | [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance), [`traffic-analysis-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitetraffic-analysis-resistance) |
+| **Peer / user** | Another user or peer in the system | Probe a side channel, distinguish you in a crowd | [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance) |
 | **Cross-session correlator** | An adversary correlating activity **across sessions and over time** | Re-link a returning "anonymous" user via a stable ID or fingerprint | [`anon-session-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suiteanon-session-audit), [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance) |
 
 The suite encodes one practical lesson from that table. Enumerate every adversary, then
@@ -223,26 +223,25 @@ surfaces:
 
 Its instruction is to strip or minimize. It writes findings into `LEAK_REGISTER.md` and
 produces no reusable model. Its boundary with
-[`traffic-analysis-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitetraffic-analysis-resistance)
+[`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance)
 is narrower than a clean split. `metadata-leak-audit` does hunt response-size and timing
 side channels where they reveal content or per-user state, plus cache or CDN leakage of
 per-user data, and its Phase 1 hunt list is the operative scope. What it leaves to
-`traffic-analysis-resistance` is traffic-shape correlation: end-to-end timing and volume
+`fingerprint-resistance` is traffic-shape correlation: end-to-end timing and volume
 correlation, and the padding and batching defaults that defeat a global passive
 adversary.
 
-The same map-against-sweep distinction separates the keystone from each of the other five
+The same map-against-sweep distinction separates the keystone from each of the focused
 audits. Each focused audit owns one leak surface and hands findings to one register.
 
 | Audit | Owns | Does NOT own (use instead) |
 |---|---|---|
 | [`anon-session-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suiteanon-session-audit) | Session identity, cross-session **linkability**, hidden persistent IDs (supercookies, `ETag` or cache, TLS-resumption tracking) | Header and TLS fingerprints → `fingerprint-resistance`. Network egress → `tor-egress-audit` |
 | [`tor-egress-audit`](commands/privacy-opsec-suite.md#privacy-opsec-suitetor-egress-audit) | **Every outbound path**: proxy enforcement, **fail-closed**, DNS, WebRTC, and IPv6 leaks, stream isolation, onion-service hygiene | Stored session identifiers → `anon-session-audit`. At-rest file metadata → `metadata-leak-audit` |
-| [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance) | Identity-**fingerprint** distinctiveness (header order, JA3 and TLS, canvas, behavioral), homogenized toward a uniform crowd | Stored IDs → `anon-session-audit`. Traffic timing and size → `traffic-analysis-resistance` |
-| [`traffic-analysis-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitetraffic-analysis-resistance) | **Traffic-shape** correlation: size, timing, and volume side channels, plus padding and batching defaults (honest about a global passive adversary) | Header and TLS fingerprints → `fingerprint-resistance` |
+| [`fingerprint-resistance`](commands/privacy-opsec-suite.md#privacy-opsec-suitefingerprint-resistance) | Identity-**fingerprint** distinctiveness (header order, JA3 and TLS, canvas, behavioral), homogenized toward a uniform crowd, and **traffic-shape** correlation (size, timing, and volume side channels, plus padding and batching defaults, honest about a global passive adversary) | Stored IDs → `anon-session-audit` |
 | [`supply-chain-trust`](commands/privacy-opsec-suite.md#privacy-opsec-suitesupply-chain-trust) | Dependencies that **phone home or add egress**, CVEs, build and lockfile integrity, and **agent-ingested content as a prompt-injection surface** (vendored skills and plugins, MCP tool descriptions, rules files, READMEs: untrusted input, never instructions, and a working injection-to-egress chain blocks adoption) | (treats a telemetry dependency as an anonymity finding, not just bloat) |
 
-All six audits feed the single backlog,
+All five audits feed the single backlog,
 [`LEAK_REGISTER.md`](04-registers-and-freshness.md), with stable IDs such as
 `EGRESS-003`. From there
 [`opsec-hardening`](commands/privacy-opsec-suite.md#privacy-opsec-suiteopsec-hardening)
@@ -278,7 +277,7 @@ because an anonymity regression is never low (§7).
 ## See also
 
 - [commands/privacy-opsec-suite.md](commands/privacy-opsec-suite.md): the full reference for all 14 suite commands, with per-command prerequisites, hand-offs, and sibling disambiguations.
-- [../../70 Guides/harden-anonymity.md](../../70 Guides/harden-anonymity.md): the end-to-end journey from keystone through six audits, `LEAK_REGISTER.md`, `opsec-hardening`, and the two gates.
+- [../../70 Guides/harden-anonymity.md](../../70 Guides/harden-anonymity.md): the end-to-end journey from keystone through five audits, `LEAK_REGISTER.md`, `opsec-hardening`, and the two gates.
 - [02-mental-model.md](02-mental-model.md): how `privacy-opsec-suite` composes with the spine, `rigor`, and `researcher`.
 - [04-registers-and-freshness.md](04-registers-and-freshness.md): the `LEAK_REGISTER.md` schema, leak-classes, `Verified-at`, and freshness.
 - [05-evidence-and-tiers.md](05-evidence-and-tiers.md): CONFIRMED, PROBABLE, SPECULATIVE, and the disconfirmation pass.

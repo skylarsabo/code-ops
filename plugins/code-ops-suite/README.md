@@ -48,15 +48,9 @@ card. Side-effect-bearing phases keep their checkpoints, and nothing ever auto-m
 **Suite self-audit**
 - `calibration-run`: standardized real-scale calibration of the suite against a target repo, isolated and assess-only. It ends in a validated sanitized note appended to [`CALIBRATION_TABLE.md`](https://github.com/skylarsabo/code-ops/blob/main/evals/CALIBRATION_TABLE.md) in the code-ops repository. The channel is one-way, so target internals never cross back.
 - `run-cost-audit`: audits a completed run's cost discipline (dispatch counts, artifact sizes, tier and effort mix) against the suite's own bounded-wave and routing doctrine (`COST_AUDIT.md`).
-- `provider-parity-audit`: audits hooks, agents, skills, scripts, settings, manifests,
-  documentation, both generated distributions, and installed-host evidence across Claude,
-  Codex, Grok, and OpenCode. It records supported native behavior, renderer translations,
-  fallbacks, intentional API gaps, unverified surfaces, and broken parity.
 
 **Documentation generation** (Mode: DOCUMENT, code-grounded and Mermaid-diagram docs per `CONVENTIONS §13`)
-- `architecture`: deep architecture reference. It covers C4 structure (context, container, component), critical-path sequence flows, cross-cutting concerns, and key decisions.
-- `api-docs`: accurate API or interface reference for HTTP, GraphQL, and RPC endpoints or a library's exports. It carries signatures, request and response shapes, auth, errors, and real examples, all taken from the code and types.
-- `data-model`: data-model reference. It carries an ER diagram plus per-entity fields, relationships, constraints, the invariants the code relies on, and schema evolution.
+- `architecture`: a code-grounded reference in one of three modes. The default covers C4 structure (context, container, component), critical-path sequence flows, cross-cutting concerns, and key decisions. `api` covers HTTP, GraphQL, and RPC endpoints or a library's exports, with signatures, shapes, auth, errors, and real examples. `data` carries an ER diagram plus per-entity fields, relationships, constraints, the invariants the code relies on, and schema evolution.
 - `adr`: Architecture Decision Records. It backfills the load-bearing past decisions or authors a new one (context, options, decision, consequences), grounded in code.
 - `ops-docs`: the operator's runbook. It covers deploy and rollback, the configuration reference, incident runbooks, and health and observability.
 
