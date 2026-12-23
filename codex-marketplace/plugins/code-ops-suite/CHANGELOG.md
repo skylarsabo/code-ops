@@ -4,8 +4,15 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
-## 2.109.1
+## 2.110.0
 - Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
+### Changed
+- `architecture` now covers three references. The default documents the system, `api` replaces the `api-docs` skill, and `data` replaces the `data-model` skill. Output file names are unchanged.
+- `feature-discovery` flags an idea that would erode a promised anonymity property.
+
+### Removed
+- `api-docs` and `data-model`, merged into `architecture`.
+- `provider-parity-audit`, which audits only the code-ops repository. It is now a local skill there.
 
 ## 2.109.0
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
