@@ -42,7 +42,7 @@ check('one passage reaches 40 words', passages.length === 1, JSON.stringify(pass
 check('the passage is 40 words shared by a and b', passages[0]?.words === 40 && passages[0].files.join() === 'docs/a.md,docs/b.md', JSON.stringify(passages[0]));
 check('the 39-word overlap does not count', passages.every((p) => p.words !== 39));
 check('a passage costs words times extra files', passages[0]?.redundant === 40, String(passages[0]?.redundant));
-check('the superseded designs are kept only by --all', !isMeasured('code-ops-docs/10 Design/Docs state and history 2026-09.md') && isMeasured('code-ops-docs/10 Design/Docs state and history 2026-09.md', true));
+check('the superseded designs are kept only by --all', !isMeasured('code-ops-docs/99 Archive/Docs state and history 2026-09.md') && isMeasured('code-ops-docs/10 Design/Docs state and history 2026-09.md', true));
 check('derived hosts and vendored copies are skipped', ['opencode-dist/x.md', 'codex-marketplace/x.md', 'plugins/p/scripts/x.md', 'plugins/p/reference/x.md'].every((p) => !isMeasured(p)));
 
 // ---- 2. the CLI over a repository -------------------------------------------------------

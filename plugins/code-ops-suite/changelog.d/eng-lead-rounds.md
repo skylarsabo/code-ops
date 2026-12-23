@@ -1,1 +1,0 @@
-- Shorten lead instructions and group numbered evidence with independent checks. Six paired review tasks used 18.2% fewer tokens with every verdict, citation and regression check correct. The trials measure short reviews only.

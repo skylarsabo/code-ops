@@ -1,2 +1,0 @@
-- Rebind the Claude ladder by operator decision DEC-83: `strong` is `claude-opus-5-6` and `mid` is `claude-sonnet-5-6`. The `implementer` and `reviewer` agents pin `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The 5.5 ids stay accepted at their rungs, and `claude-opus-5-5` stays a valid agent pin.
-- `cost-split.mjs` prices both 5.6 models and corrects the Sonnet 5.5 cache read rate from $0.20 to $0.10 per million tokens, the current list price.
