@@ -1,5 +1,8 @@
 # Changelog — privacy-opsec-suite
 
+## 2.8.3
+- Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
+
 ## 2.8.2
 - The `privacy-reviewer` agent pins `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.
 - The `explorer` agent declares `effort: medium`, the Haiku 5.5 default, so it never inherits a session dial above the operator cap.

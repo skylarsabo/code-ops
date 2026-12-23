@@ -49,4 +49,4 @@ No committed document defined these tiers before this page. The tier names, the 
 
 ## Relation to retention classes
 
-The design in `10 Design/Docs state and history 2026-09.md` ("Retention by run class") sets a per-run class, `evidence` or `working`. `co run open --retention` records it in `SESSION.json`, and `co run retention-check` fails a `working` run that a tracked file cites (`code-ops-docs/35 Contracts and Data/CONTRACTS.md`, "Run retention classes"). Age and class are separate. An age tier never lowers a class, and a cited run stays whatever its class says. This page adds no class.
+The design in `99 Archive/Docs state and history 2026-09.md` ("Retention by run class") sets a per-run class, `evidence` or `working`. `co run open --retention` records it in `SESSION.json`, and `co run retention-check` fails a `working` run that a tracked file cites (`code-ops-docs/35 Contracts and Data/CONTRACTS.md`, "Run retention classes"). Age and class are separate. An age tier never lowers a class, and a cited run stays whatever its class says. This page adds no class.

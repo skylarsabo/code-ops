@@ -1,2 +1,0 @@
-- Read up to eight exact source spans across files with `co context query read`. Each result carries line numbers, and stale spans withhold source. The byte limit rejects an oversized answer in full.
-- Pass scoped `--pin path:name` arguments to `co run prepare` to collect the task and its source in one tool call. Briefs without pins stay unchanged.
