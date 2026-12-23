@@ -4,6 +4,9 @@ All notable changes to this plugin are documented here. Versions track
 the source plugin manifest and matching marketplace entries.
 
 
+## 2.109.1
+- Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
+
 ## 2.109.0
 - Read prioritized lines of live tracked code with `co context query ranges`. The command checks every request, returns whole spans within the byte budget and reports where to resume.
 - Record the ten-task comparison of source delivery and verification. Both workflows passed all checks. Usage fell 4.4% across matched work and source excerpts remain optional.

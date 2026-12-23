@@ -1,0 +1,1 @@
+- Folded the pending `changelog.d/` entries into this file. Plugin behavior is unchanged.
