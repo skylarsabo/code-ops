@@ -177,13 +177,13 @@ For each unit of work:
 - **Register per-entry length budget.** A `FINDINGS_REGISTER.md`-shaped artifact is checked per-entry, not against the flat file-level length cap above. See `${CLAUDE_PLUGIN_ROOT}/reference/artifact-grammars.md` for the exact bounds.
 
 ## 13 · Documentation quality standard (for generated docs)
-The **DOCUMENT-mode generators** (`architecture`, `api-docs`, `data-model`, `adr`, `ops-docs`, `onboarding`) follow this house style, so the output is deep and trustworthy rather than a skeleton. `doc-alignment` keeps these docs true afterward.
+The **DOCUMENT-mode generators** (`architecture`, `adr`, `ops-docs`, `onboarding`) follow this house style, so the output is deep and trustworthy rather than a skeleton. `doc-alignment` keeps these docs true afterward.
 - **Altitude: write for a senior engineer new to *this* system.** Explain the **why and how**: trade-offs, invariants, failure modes, and non-obvious constraints. Never write a flat "A to B". Cut filler.
 - **Layered.** Open with a **one-page-or-less summary** (what it is, the three to five things that actually matter, one orienting diagram) so a reader can stop there and be oriented. Then add progressive deep-dives.
 - **Diagrams are first-class, in Mermaid, with the right tool per job.** Use **C4** (`C4Context`, `C4Container`, `C4Component`, or a flowchart) for structure, **sequence** for runtime flows, **erDiagram** for data, **stateDiagram** for lifecycles, and **flowchart** for logic. Conventions: a legend, consistent shapes and role colors, real component names, and about 15 nodes per diagram at most (split a bigger one). Use fenced `mermaid` code blocks so they render on GitHub and in IDEs and diff in PRs.
 - **Code-grounded and verified.** Every component, flow, field, endpoint, and decision traces to real code, cited by `file:line` or symbol. **Never invent** a component or flow, and mark anything inferred `UNVERIFIED`. After writing, re-confirm the cited paths still exist (`§12` freshness), and use the in-house docs lookup (`§2`) for dependency facts.
 - **House style.** Keep consistent headings and a short glossary for domain terms. Use present tense and active voice, define each acronym once, put reference matter in tables, and call out invariants, gotchas, and the "why" explicitly. American spelling, no emoji.
-- **Self-scoping.** Each generator detects whether it applies, for example `api-docs` only with a real API surface, and states what it covered and what it did not.
+- **Self-scoping.** Each generator detects whether it applies, for example the `api` mode of `architecture` only with a real API surface, and states what it covered and what it did not.
 - **Freshness stamp.** Each generated doc records the commit SHA it was generated against, so drift is detectable and `doc-alignment` can reconcile it.
 
 ## 14 · Writing standard

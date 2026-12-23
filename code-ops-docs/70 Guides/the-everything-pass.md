@@ -181,17 +181,17 @@ of check-in level.
 ## Phase 4 · Anonymity and leak audits (privacy-opsec-suite, only if in scope)
 
 **What runs**, and the phase is skipped entirely when you decline the privacy track at Phase 0. The
-keystone runs first, then six parallel leak audits:
+keystone runs first, then five parallel leak audits:
 
 `anonymity-threat-model`, then `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`,
-`fingerprint-resistance`, `traffic-analysis-resistance`, and `supply-chain-trust`.
+`fingerprint-resistance`, and `supply-chain-trust`.
 
-The threat model is the keystone the six audits build on. It maps the assets that identify or link
-a user, the adversaries, and the deanonymization paths. The six audits then each look for concrete
+The threat model is the keystone the five audits build on. It maps the assets that identify or link
+a user, the adversaries, and the deanonymization paths. The five audits then each look for concrete
 leaks through their own lens.
 
 **Registers touched.** `anonymity-threat-model` produces `ANONYMITY_THREAT_MODEL.md`, a durable
-reusable artifact, and feeds concrete leaks into `LEAK_REGISTER.md`. Each of the six audits feeds
+reusable artifact, and feeds concrete leaks into `LEAK_REGISTER.md`. Each of the five audits feeds
 tiered, `Verified-at` findings into `LEAK_REGISTER.md`. A clearnet or DNS egress leak surfaces as
 critical.
 
@@ -302,8 +302,8 @@ change are always gated.
 **What runs.** `normalize` brings the codebase to one consistent style with an enforced linter and
 formatter config, behavior-preserving. `doc-alignment` then reconciles the docs against the
 now-changed code. Finally the run generates the reference docs for the now-accurate, now-hardened
-system, each per the documentation quality standard (`§13`) and self-scoping: architecture,
-data-model, api-docs, ops-docs, adr, and onboarding.
+system, each per the documentation quality standard (`§13`) and self-scoping: architecture
+in its three modes, ops-docs, adr, and onboarding.
 
 **Artifacts touched.** `STYLE_GUIDE.md` and the enforced config from `normalize`, the drift
 artifacts from `doc-alignment`, and the generated reference docs in the repository's docs location,

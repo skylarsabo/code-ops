@@ -43,9 +43,6 @@ never code:
   direction ideas, each with a feasibility read and a smallest valuable slice, in
   `IDEAS_REGISTER.md`. It feeds `code-ops-suite:feature-discovery` and
   `code-ops-suite:feature-implementation`.
-- `ecosystem-watch`. Report what changed in your stack that you should act on: dependency
-  updates, CVEs, deprecations, and newly available capabilities. It is schedulable, and it
-  composes `code-ops-suite:dependency-upgrade` and `privacy-opsec-suite:supply-chain-trust`.
 
 **Verify and evaluate.** These run in REVIEW mode and produce a verdict, never code:
 
@@ -120,10 +117,6 @@ implementer to act without re-researching (`CONVENTIONS.md` section 11).
 ## Loops and automation
 
 - **In-session loop.** Drive a skill to its "Done when" criteria with the built-in `/loop`.
-- **Recurring watch.** `ecosystem-watch` is built to be scheduled. Put it on a routine with
-  `/schedule` to keep up with dependency updates, CVEs, deprecations, and newly available
-  capabilities, and let it open hand-offs into `code-ops-suite:dependency-upgrade` and
-  `privacy-opsec-suite:supply-chain-trust`.
 - **Guard the egress posture on every pull request.** Any change to the egress surface is
   blocking, whether it is a new outbound path, a weakened disclosure, or an un-manifested
   source. Wire `privacy-opsec-suite:opsec-pr-gate` into CI with the Claude Code action

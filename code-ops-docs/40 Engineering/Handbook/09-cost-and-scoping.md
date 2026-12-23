@@ -300,7 +300,7 @@ sweep can run at a lower tier while synthesis and review stay at a higher one (r
 Isolation is not free. Spinning up a subagent re-establishes its working context, so more
 agents means more total tokens even when each one is focused. The trade-off:
 
-- **Isolation pays off** when the units of work are genuinely independent and each is large enough that keeping them separate avoids context thrash. Examples are `bug-hunt` going deep per subsystem, and the six privacy leak audits running in parallel.
+- **Isolation pays off** when the units of work are genuinely independent and each is large enough that keeping them separate avoids context thrash. Examples are `bug-hunt` going deep per subsystem, and the five privacy leak audits running in parallel.
 - **Isolation costs more than it saves** when the work is small, tightly coupled, or could be one focused pass. Spawning many small agents multiplies setup cost for little independence gained.
 
 So narrowing scope (Lever 2) is doubly economical. Fewer subsystems means fewer subagents

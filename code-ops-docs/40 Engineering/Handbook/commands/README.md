@@ -5,7 +5,7 @@ you actually have to the commands that serve it in the right order, and points a
 per-plugin reference for detail. Read it when you know what you want and not which
 command does it.
 
-The code-ops marketplace ships **60 commands** across four plugins. Call any command as
+The code-ops marketplace ships **54 commands** across four plugins. Call any command as
 `/<plugin>:<skill>` in Claude Code, or name `<plugin>:<skill>` in a Codex request. The
 model can also route to a command per the standard-operating-mode routing card. Either
 way, side-effect-bearing phases keep their developer-in-the-loop checkpoints, and nothing
@@ -85,7 +85,7 @@ which routes each plugin set supports, see
 | **Make something measurably faster** | `/rigor:ground-truth` → `/code-ops-suite:performance` | code-ops-suite (+ rigor) | **Requires `rigor`** for the ground-truth baseline. Optimize only what is proven hot; prove it with before/after numbers. `/rigor:improve-measured` for measured deltas. |
 | **Add meaningful test coverage** | `/rigor:ground-truth` → `/rigor:test-suite-audit` → `/code-ops-suite:test-hardening` | code-ops-suite (+ rigor) | **Requires `rigor`** for the first two steps; `/code-ops-suite:test-hardening` runs alone without it. Validate the suite (mutation/flaky) first, then harden critical paths. |
 | **Pin behavior before a refactor** | `/rigor:safety-net` | rigor | Characterization tests lock observable behavior on blind spots first. |
-| **Upgrade dependencies / clear CVEs safely** | `/code-ops-suite:dependency-upgrade` | code-ops-suite | Staged upgrades, never bulk-bumps. Pair with `researcher:ecosystem-watch`. |
+| **Upgrade dependencies / clear CVEs safely** | `/code-ops-suite:dependency-upgrade` | code-ops-suite | Staged upgrades, never bulk-bumps. |
 | **Review a PR before merge** (breadth) | `/rigor:deep-review bar: standard` | rigor | Rigorous pre-merge review across all lenses; prioritized comments + verdict. |
 | **Review a PR at the verification bar** (depth) | `/rigor:deep-review` | rigor | Blocks only on `CONFIRMED` defects/regressions. The default bar; `bar: standard` is the all-lens review. |
 | **Review locally before opening a PR** | `/code-ops-suite:local-review-gate` → `/rigor:deep-review` + `/privacy-opsec-suite:opsec-pr-gate` | code-ops-suite + rigor + privacy | Binds local deep review and OpSec reports to the exact base, HEAD, and diff; can publish required commit statuses before PR creation. Also plans local judgment evals. |
@@ -98,21 +98,19 @@ which routes each plugin set supports, see
 | **Cut a program ledger down to its finish line** | `/code-ops-suite:distill program <slug>` | code-ops-suite | Rewrites one `PROGRAM.md` into its finish line, at most 12 active items, live decisions with dispositions, and a backlog. Moved lines land in the archive, never deleted. Vault mode (`vault <hub>`) back-fills a docs vault through eight phases with a no-loss check, writes a baseline at phase 8, and then runs a budgeted maintain pass. |
 | **Close an inconsistency so it cannot return** | `/code-ops-suite:normalize concept <name>` | code-ops-suite | Pick a canonical form, migrate every site, add a lint/test enforcement. |
 | **Model how a user could be deanonymized** | `/privacy-opsec-suite:anonymity-threat-model` | privacy-opsec-suite | The keystone artifact every leak audit frames against. |
-| **Find anonymity leaks across the surface** | `/privacy-opsec-suite:anonymity-threat-model` → `/privacy-opsec-suite:tor-egress-audit` + `/privacy-opsec-suite:metadata-leak-audit` + `/privacy-opsec-suite:anon-session-audit` + `/privacy-opsec-suite:fingerprint-resistance` + `/privacy-opsec-suite:traffic-analysis-resistance` + `/privacy-opsec-suite:supply-chain-trust` | privacy-opsec-suite | The six parallel leak audits → `LEAK_REGISTER.md`. |
+| **Find anonymity leaks across the surface** | `/privacy-opsec-suite:anonymity-threat-model` → `/privacy-opsec-suite:tor-egress-audit` + `/privacy-opsec-suite:metadata-leak-audit` + `/privacy-opsec-suite:anon-session-audit` + `/privacy-opsec-suite:fingerprint-resistance` + `/privacy-opsec-suite:supply-chain-trust` | privacy-opsec-suite | The five parallel leak audits → `LEAK_REGISTER.md`. |
 | **Harden the leaks I found** | `/privacy-opsec-suite:opsec-hardening` | privacy-opsec-suite | Implements the leak backlog; each leak gets a regression test, fail-closed. |
 | **Respond to a suspected leak** | `/privacy-opsec-suite:leak-incident-response` → `/privacy-opsec-suite:opsec-hardening` | privacy-opsec-suite | Triage, contain, scope blast radius, plan remediation, without making it worse. |
-| **Design a privacy/trust feature** | `/privacy-opsec-suite:privacy-feature-design` → `/code-ops-suite:feature-implementation` | privacy-opsec-suite (+ code-ops-suite) | **Optional:** `code-ops-suite`: the design pass stands alone; without it the build hand-off has no route. Each feature gated against the anonymity model. |
 | **Run the whole anonymity track** | `/code-ops-suite:everything plugins: privacy` (orchestrator) | code-ops-suite + privacy-opsec-suite | model → audits → harden → docs/gate, pausing at each phase boundary. |
 | **Choose a library / decide "adopt X?"** | `/researcher:library-eval` → `/code-ops-suite:adr` | researcher (+ code-ops-suite) | **Optional:** `code-ops-suite`: the evaluation stands alone; without it the ADR hand-off has no route. A-vs-B-vs-build grounded in your code and sources. |
 | **Research an approach before building** | `/researcher:research-spike` → `/code-ops-suite:feature-implementation` | researcher (+ code-ops-suite) | **Optional:** `code-ops-suite`: the brief stands alone; without it the build hand-off has no route. Cited design brief + recommendation. |
 | **Gather grounded improvement ideas** | `/researcher:research-improve` → `/code-ops-suite:remediation` | researcher (+ code-ops-suite) | **Optional:** `code-ops-suite`, `rigor`: the research stands alone; without them the implementation hand-offs have no route. External best practices grounded in your code → `RESEARCH_FINDINGS.md`. |
 | **Generate net-new feature ideas** | `/researcher:research-ideate` → `/code-ops-suite:feature-discovery` | researcher (+ code-ops-suite) | **Optional:** `code-ops-suite`: ideation stands alone; without it the discovery and build hand-offs have no route. Code + domain + (opt-in) trends → `IDEAS_REGISTER.md` with a smallest valuable slice. |
 | **Fact-check a claim or proposed approach** | `/researcher:research-verify` | researcher | Adversarial claim-check against sources and your code; tiers the verdict. Gates other research output. |
-| **Watch the ecosystem for what changed** | `/researcher:ecosystem-watch` → `/code-ops-suite:dependency-upgrade` | researcher (+ code-ops-suite, privacy) | **Optional:** `code-ops-suite`, `privacy-opsec-suite`: the watch stands alone; without them the upgrade and supply-chain hand-offs have no route. Updates, CVEs, deprecations, new capabilities; schedulable. |
 | **Run the whole research pipeline** | `/researcher:research-sweep` (orchestrator) | researcher | **Optional:** `code-ops-suite`, `rigor`, `privacy-opsec-suite`: the sweep requires nothing beyond `researcher` and composes the others only when installed, for hand-off. ground → gather → verify → propose, surfacing the egress manifest at every checkpoint. |
 | **Generate an architecture reference** | `/code-ops-suite:architecture` | code-ops-suite | C4 structure + critical-path sequence flows + key decisions, code-grounded. |
-| **Generate an API/interface reference** | `/code-ops-suite:api-docs` | code-ops-suite | Endpoints/exports, signatures, request/response shapes, auth, errors, examples. |
-| **Generate a data-model reference** | `/code-ops-suite:data-model` | code-ops-suite | ER diagram + per-entity fields, relationships, constraints, invariants. |
+| **Generate an API/interface reference** | `/code-ops-suite:architecture api` | code-ops-suite | Endpoints/exports, signatures, request/response shapes, auth, errors, examples. |
+| **Generate a data-model reference** | `/code-ops-suite:architecture data` | code-ops-suite | ER diagram + per-entity fields, relationships, constraints, invariants. |
 | **Record an architecture decision** | `/code-ops-suite:adr` | code-ops-suite | Backfill load-bearing past decisions or author a new one (context/options/decision/consequences). |
 | **Generate an operator's runbook** | `/code-ops-suite:ops-docs` | code-ops-suite | Deploy/rollback, config reference, incident runbooks, health/observability. |
 | **Onboard onto a codebase** | `/code-ops-suite:onboarding` | code-ops-suite | Verified, code-grounded orientation guide with an architecture diagram. |
@@ -127,7 +125,6 @@ which routes each plugin set supports, see
 | **Run the rigor pipeline end-to-end** | `/code-ops-suite:everything plugins: rigor` (orchestrator) | code-ops-suite + rigor | Start with `assess-only` to get proven findings before changing anything. |
 | **Calibrate the suite against a real repo** | `/code-ops-suite:calibration-run` | code-ops-suite | **Optional:** `rigor`: needed only when `code-ops-suite:everything plugins: rigor` is the mechanism under calibration. Isolated, assess-only; only a sanitized note crosses back into `evals/CALIBRATION_TABLE.md`. |
 | **Audit a completed run's cost discipline** | `/code-ops-suite:run-cost-audit` | code-ops-suite | Dispatch counts, artifact sizes, tier/effort mix vs. the suite's own routing doctrine → `COST_AUDIT.md`. |
-| **Audit provider parity across every suite surface** | `/code-ops-suite:provider-parity-audit` | code-ops-suite | Classifies canonical behavior, both renderers, generated distributions, installed Grok evidence, fallbacks, and API gaps across Claude, Codex, Grok, and OpenCode. |
 | **Keep judgment off hosted CI** | `/code-ops-suite:local-review-gate` before PR creation | code-ops-suite + rigor + privacy | Run both judgment gates locally and leave deterministic lint, build, and tests in CI. The shipped action examples remain an opt-in portability fallback. |
 | **Scrub AI/tooling trace before publishing** | `/privacy-opsec-suite:authorship-hygiene` | privacy-opsec-suite | Metadata, prose voice, code idiom (bundled `scan-ai-tells.mjs`); fail-closed before publish. |
 
@@ -170,10 +167,10 @@ switches themselves.
 
 Full entries for every command, grouped by plugin and in invocation order:
 
-- [code-ops-suite.md](code-ops-suite.md) carries **31 commands**: the engineering spine (assess, build, deep-dives, local review, gate and consistency, docs and knowledge, the documentation generators, suite self-audit, and the orchestrators `everything`, `ship`, `debug`).
+- [code-ops-suite.md](code-ops-suite.md) carries **28 commands**: the engineering spine (assess, build, deep-dives, local review, gate and consistency, docs and knowledge, the documentation generators, suite self-audit, and the orchestrators `everything`, `ship`, `debug`).
 - [rigor.md](rigor.md) carries **9 commands**: the verification layer (`ground-truth`, `test-suite-audit`, `safety-net`, `bug-hunt`, `regression-hunt`, `quality-scan`, `improve-measured`, `fix-verified`, `deep-review`).
-- [privacy-opsec-suite.md](privacy-opsec-suite.md) carries **13 commands**: the anonymity track (the threat model, the six leak audits, `opsec-hardening`, `privacy-feature-design`, `leak-incident-response`, `authorship-hygiene`, `privacy-doc-alignment`, `opsec-pr-gate`).
-- [researcher.md](researcher.md) carries **7 commands**: the proposal layer (`research-spike`, `research-improve`, `research-ideate`, `ecosystem-watch`, `research-verify`, `library-eval`, `research-sweep`).
+- [privacy-opsec-suite.md](privacy-opsec-suite.md) carries **11 commands**: the anonymity track (the threat model, the five leak audits, `opsec-hardening`, `leak-incident-response`, `authorship-hygiene`, `privacy-doc-alignment`, `opsec-pr-gate`).
+- [researcher.md](researcher.md) carries **6 commands**: the proposal layer (`research-spike`, `research-improve`, `research-ideate`, `research-verify`, `library-eval`, `research-sweep`).
 
 For the concepts the commands assume, see
 [registers and freshness](../04-registers-and-freshness.md) and

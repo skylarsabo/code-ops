@@ -50,9 +50,7 @@ freshness check.
 - [`repo-docs`](#code-ops-suiterepo-docs): refresh the affected manifest-owned documentation domains
 - [`onboarding`](#code-ops-suiteonboarding): verified orientation guide with a diagram
 - [`current-docs`](#code-ops-suitecurrent-docs): version-accurate library docs, in-house
-- [`architecture`](#code-ops-suitearchitecture): deep C4 architecture reference
-- [`api-docs`](#code-ops-suiteapi-docs): accurate interface reference
-- [`data-model`](#code-ops-suitedata-model): ER diagram plus per-entity invariants
+- [`architecture`](#code-ops-suitearchitecture): the code-grounded reference for the system, the API, or the data model
 - [`adr`](#code-ops-suiteadr): architecture decision records
 - [`ops-docs`](#code-ops-suiteops-docs): the operator's runbook
 - [`handoff`](#code-ops-suitehandoff): capture or resume a run's verifiable session state
@@ -64,7 +62,6 @@ freshness check.
 **Meta and suite self-audit**
 - [`calibration-run`](#code-ops-suitecalibration-run): standardized real-scale calibration on a one-way sanitized channel
 - [`run-cost-audit`](#code-ops-suiterun-cost-audit): audit a completed run's cost discipline
-- [`provider-parity-audit`](#code-ops-suiteprovider-parity-audit): audit every suite surface across Claude, Codex, Grok, and OpenCode
 
 **Orchestrators**
 - [`everything`](#code-ops-suiteeverything): the cross-plugin superset (all three plugins)
@@ -174,7 +171,7 @@ privacy-opsec-suite anonymity track.
 `privacy-opsec-suite:anonymity-threat-model`.** This skill is a general STRIDE and LINDDUN
 assessment for any system, scaling its privacy depth to how much sensitive data the system
 handles. `privacy-opsec-suite:anonymity-threat-model` is the keystone of the anonymity track.
-It presumes the project has explicit anonymity requirements, and it seeds six parallel leak
+It presumes the project has explicit anonymity requirements, and it seeds five parallel leak
 audits feeding a `LEAK_REGISTER.md`. Use this skill for "is my system secure and
 privacy-respecting?", and the anonymity threat model for "can an adversary deanonymize a user
 of this system?".
@@ -554,75 +551,47 @@ into every other skill's implementation and DOCUMENT work.
 ### `/code-ops-suite:architecture`
 **Mode:** DOCUMENT
 
-**How it works.** Five phases:
+**How it works.** It runs in one of three modes, and every mode opens with a checkpoint on scope
+and docs location.
 
-- **Phase 0** (checkpoint) detects the stack and builds the real inventory: deployable units, modules, entrypoints, public surfaces, external systems, datastores, and deployment topology. It then picks the three to five runtime flows that matter most.
+`system` is the default and has five phases:
+
+- **Phase 0** detects the stack and builds the real inventory: deployable units, modules, entrypoints, public surfaces, external systems, datastores, and deployment topology. It then picks the three to five runtime flows that matter most.
 - **Phase 1** is a C4 ascent through System Context, Containers, and Components. Each level gets a Mermaid diagram plus narrative explaining the responsibilities, the boundaries, and why it is split that way.
 - **Phase 2** gives each chosen flow a Mermaid sequence diagram with step narrative covering what, why, invariants, and failure and recovery.
 - **Phase 3** covers cross-cutting concerns and the load-bearing invariants.
 - **Phase 4** captures the handful of architectural decisions that shaped the system.
 
-It assembles per `§13`, with an executive summary of one page or less first, `file:line`
+`api` documents the public surface, meaning HTTP routes, a GraphQL schema, RPC or gRPC services,
+or a library's exports. It stops when there is no real external surface. Each operation is
+generated from the handlers and the types or schema: signature, parameters, request and response
+shapes linking the type or schema `file:line`, auth and permissions, error responses and status
+codes, side effects, and rate limits. A "how to call it" orientation adds one real example per
+common operation, drawn from tests or call sites and never invented.
+
+`data` documents the persistent data from SQL migrations, ORM models, a schema file, or NoSQL
+document shapes. It stops when there is no persistent data model. It draws a Mermaid
+`erDiagram`, split into domain clusters when large. It then documents each entity's fields, keys,
+indexes, constraints, relationships, and the invariants the code relies on, such as uniqueness,
+soft delete, ownership, and retention. It closes with schema evolution, the data lifecycle, and
+any derived data.
+
+Every mode assembles per `§13`, with an executive summary of one page or less first, `file:line`
 citations throughout, inferences marked `UNVERIFIED`, and a freshness SHA stamp.
 
-**Produces** `ARCHITECTURE.md`.
+**Produces** `ARCHITECTURE.md`, `API.md` (or one file per service), or `DATA-MODEL.md`.
 
-**Why it's useful.** It gives a senior engineer new to the system a diagram-rich,
-code-grounded map they can navigate and safely change from, rather than a flat box diagram.
+**Why it's useful.** It gives a senior engineer new to the system a code-grounded reference they
+can act on: navigate and change the structure, call the API correctly, or write a query or a
+migration against invariants a raw schema dump never shows.
 
-**When to use it.** Use it when you need the authoritative structural reference for a system.
-Do not expect it to fix code, because it logs any code issue as a finding.
-
-**Prerequisites and hand-offs.** It has no prerequisites. It seeds and links `adr` for the
-full decision records, and `doc-alignment` keeps it true afterward.
-
-### `/code-ops-suite:api-docs`
-**Mode:** DOCUMENT
-
-**How it works.** Three phases:
-
-- **Phase 0** (checkpoint) detects the public surface, meaning HTTP routes, a GraphQL schema, RPC or gRPC services, or a library's exported API. It stops when there is no real external surface.
-- **Phase 1** documents each operation, generated from the handlers and the types or schema rather than memory: signature, parameters, request and response shapes linking the type or schema `file:line`, auth and permissions, error responses and status codes, side effects, and rate limits.
-- **Phase 2** makes it usable. It adds a "how to call it" orientation, one real example per common operation drawn from tests or call sites and never invented, and a Mermaid sequence diagram for any non-trivial multi-call flow.
-
-It assembles per `§13`, with an executive summary, citations, and a SHA stamp.
-
-**Produces** `API.md`, or one file per service.
-
-**Why it's useful.** It produces an accurate interface reference an integrating engineer can
-call correctly from the doc alone, with shapes drawn from the actual types and examples drawn
-from actual call sites.
-
-**When to use it.** Use it when a system exposes a real API surface that needs reference docs.
-Do not force it where there is no external surface, because it self-scopes and stops.
+**When to use it.** Use it when you need the authoritative structural, interface, or data
+reference for a system. Do not expect it to fix code, because it logs any code issue as a
+finding.
 
 **Prerequisites and hand-offs.** It has no prerequisites, and uses `current-docs` for
-dependency facts. `doc-alignment` keeps it true afterward.
-
-### `/code-ops-suite:data-model`
-**Mode:** DOCUMENT
-
-**How it works.** Four phases:
-
-- **Phase 0** (checkpoint) finds the source of truth for data, meaning SQL migrations, ORM models, a schema file, or NoSQL document shapes. It stops when there is no persistent data model.
-- **Phase 1** draws a Mermaid `erDiagram` of entities and relationships, with cardinality and foreign-key direction, split into domain clusters when it is large.
-- **Phase 2** documents each entity from the cited schema: fields and types, keys and indexes, constraints, relationships, and the invariants the code relies on, such as uniqueness, soft delete, ownership, and retention. Those invariants are what the raw schema does not show.
-- **Phase 3** covers schema evolution through migration history, the data lifecycle, and any denormalization or derived data.
-
-It assembles per `§13`, with an executive summary, schema and migration citations, and a SHA
-stamp.
-
-**Produces** `DATA-MODEL.md`.
-
-**Why it's useful.** It lets an engineer safely write a query or a migration from the doc,
-because it surfaces the non-obvious invariants the code depends on, which a raw schema dump
-never shows.
-
-**When to use it.** Use it when a system has a persistent data model worth documenting. Do not
-force it where there is no data model, because it self-scopes and stops.
-
-**Prerequisites and hand-offs.** It has no prerequisites. `doc-alignment` keeps it true
-afterward.
+dependency facts. It seeds and links `adr` for the full decision records, and `doc-alignment`
+keeps it true afterward.
 
 ### `/code-ops-suite:adr`
 **Mode:** DOCUMENT
@@ -654,7 +623,7 @@ and the honest consequences survive past the people who made them.
 
 **When to use it.** Use it when you need to backfill the load-bearing past decisions or record
 a current one. It pairs with `architecture`, which seeds and links it. Do not use it to
-document structure or interfaces, which are `architecture` and `api-docs`.
+document structure or interfaces, which are the `architecture` modes.
 
 **Prerequisites and hand-offs.** It has no prerequisites, and uses version-control history when
 available. It is linked from `architecture`, and `doc-alignment` keeps it true afterward.
@@ -998,40 +967,6 @@ consumes a completed artifact folder.
 registers, `DISPATCH_LEDGER.md`, and `EXECUTIVE_SUMMARY.md`. It produces `COST_AUDIT.md`
 standalone.
 
-### `/code-ops-suite:provider-parity-audit`
-**Mode:** ASSESS
-
-**How it works.** Five phases:
-
-- **Phase 0** binds the repository revision, host and plugin versions, contracts, settings, and
-  full scope. The scope includes canonical hooks, agents, skills, scripts, manifests,
-  documentation, both renderers, and generated host trees. `--since <sha>` narrows Phase 0 to
-  files changed since that sha, plus their generated projections. It carries forward any host
-  profile or accepted register item still current. It falls back to the full scope when the
-  prior register is missing, or `<sha>` is not an ancestor of HEAD.
-- **Phase 1** runs both renderer checks, both distribution evals, and the Grok compatibility
-  eval. When Grok is installed, it also records `grok --version`, direct plugin validation, and
-  the installed hook guide as local runtime evidence.
-- **Phase 2** traces every capability separately through Claude, Codex, Grok, and OpenCode. A
-  row records its host, surface, outcome, mechanism, evidence, and state.
-- **Phase 3** classifies each row as host-neutral, renderer-reconciled, native-host compatible,
-  a documented fallback, an intentional API gap, needing generic rewording, or broken parity.
-- **Phase 4** writes actionable and unverified critical items into `FINDINGS_REGISTER.md` and
-  independently challenges every concrete broken-parity claim.
-
-**Why it's useful.** A renderer check proves one generated tree matches its renderer. It does
-not prove native Grok hook behavior, OpenCode API coverage, settings portability, script paths,
-or that documentation describes a limitation honestly. This audit binds those distinct forms
-of evidence without treating an exact-output probe as a live external model turn.
-
-**When to use it.** Run it after hook, renderer, agent, settings, or cross-host workflow changes,
-and periodically against installed host versions. It is assess-only: generated trees are
-evidence, never edit targets.
-
-**Prerequisites and hand-offs.** Claude is the canonical package shape. Missing Codex, Grok, or
-OpenCode binaries are recorded `UNAVAILABLE`, not silently passed. The audit feeds
-`FINDINGS_REGISTER.md` to `remediation` for approved repairs.
-
 ---
 
 ## Orchestrators
@@ -1055,7 +990,7 @@ The phases run in order:
 - **1 Map**: code-ops `doc-alignment`, then `codebase-audit`, then `security-privacy-audit`.
 - **2 Ground truth and test trust**: rigor `ground-truth`, then `test-suite-audit`.
 - **3 Prove**: rigor `bug-hunt`, `quality-scan`, and `regression-hunt`.
-- **4 Anonymity and leak audits**: privacy-opsec `anonymity-threat-model`, then the six leak audits into `LEAK_REGISTER.md`, when in scope.
+- **4 Anonymity and leak audits**: privacy-opsec `anonymity-threat-model`, then the five leak audits into `LEAK_REGISTER.md`, when in scope.
 - **5 Safety net**: rigor `safety-net`.
 - **6 Consolidated review**: the main go or no-go checkpoint.
 - **7 Remediate**: rigor `fix-verified`, code-ops `remediation`, and privacy-opsec `opsec-hardening`.

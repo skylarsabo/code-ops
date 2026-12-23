@@ -31,9 +31,8 @@ automation level.
 - `metadata-leak-audit`. Minimize what leaks: personal data in logs, telemetry, and errors,
   embedded file metadata, headers, side channels, and retention.
 - `fingerprint-resistance`. Make users indistinguishable by homogenizing the header, TLS,
-  and behavioral fingerprint surface.
-- `traffic-analysis-resistance`. Reduce observable signatures: timing, size, and volume side
-  channels, with padding and batching, and with honest limits against a global passive
+  and behavioral fingerprint surface. Reduce the timing, size, and volume side channels of
+  their traffic with padding and batching, with honest limits against a global passive
   adversary.
 - `supply-chain-trust`. Vet dependencies that could betray anonymity, covering telemetry and
   egress, CVEs, and build integrity.
@@ -42,8 +41,6 @@ automation level.
 
 - `opsec-hardening`. Implement the fixes from the leak backlog safely. Each leak gets a
   regression test that fails if the leak returns.
-- `privacy-feature-design`. Find and specify high-value privacy and trust features, each
-  gated against the anonymity model.
 - `leak-incident-response`. Triage, contain, scope the blast radius, and plan the
   remediation for a suspected leak, without making it worse.
 - `authorship-hygiene`. Remove AI and tooling trace from a commit, a pull request, or a
@@ -105,12 +102,10 @@ A stable ID travels the whole lifecycle, from `EGRESS-003` to `LEAK_REGISTER.md`
 commit or pull request to the log:
 
 - `anonymity-threat-model` frames the audits. `anon-session-audit`, `tor-egress-audit`,
-  `metadata-leak-audit`, `fingerprint-resistance`, `traffic-analysis-resistance`, and
-  `supply-chain-trust` then feed `LEAK_REGISTER.md`, which feeds `opsec-hardening` and then
+  `metadata-leak-audit`, `fingerprint-resistance`, and `supply-chain-trust` then feed `LEAK_REGISTER.md`, which feeds `opsec-hardening` and then
   `opsec-pr-gate`.
 - `leak-incident-response` feeds urgent items into the same backlog.
 - `privacy-doc-alignment` keeps the promises, the threat model, and the runbooks true.
-  `privacy-feature-design` proposes trust-building features.
 
 ## Context economy
 

@@ -88,7 +88,7 @@ Two lenses are explicitly conditional in §10, and the condition is the decision
 
 > When a project's privacy or anonymity needs are first-class, the dedicated
 > privacy-opsec-suite anonymity track applies the privacy lens at depth: a threat model,
-> the six leak audits, fail-closed hardening, and the PR and authorship gates. The §10
+> the five leak audits, fail-closed hardening, and the PR and authorship gates. The §10
 > privacy lens is the breadth version. Reach for the dedicated track when the data demands
 > it, and see the [command router](../Handbook/commands/README.md) for the hand-off.
 

@@ -10,7 +10,6 @@ Name a workflow in Codex as `researcher:<skill>`. Every generated skill sets `po
 
 ## Skills
 
-- `ecosystem-watch` — Use to learn what changed in our stack that needs action: updates, CVEs, deprecations, new capabilities. Schedulable; discovery only.
 - `library-eval` — Use to decide on adopting a library or approach (A vs B vs build) with code-grounded fit, migration cost, and a tiered verdict. Writes no code.
 - `research-ideate` — Use for novel feature ideas grounded in our code, domain, and opt-in web trends. Writes no code. Code-only ideas go to code-ops-suite:feature-discovery.
 - `research-improve` — Use for improvements to existing code grounded in external best practice, not a generic checklist. Writes no code; hands off.

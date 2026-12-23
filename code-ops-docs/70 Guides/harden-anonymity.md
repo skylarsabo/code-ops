@@ -22,9 +22,9 @@ You can stop reading after this section and still run the journey correctly.
 /code-ops-suite:everything plugins: privacy
   Phase 0  Scope the run            → track, adversaries, automation level (checkpoint)
   Phase 1  anonymity-threat-model   → ANONYMITY_THREAT_MODEL.md (keystone; go/no-go)
-  Phase 2  six parallel audits      → merged LEAK_REGISTER.md (ranked leaks; checkpoint)
+  Phase 2  five parallel audits      → merged LEAK_REGISTER.md (ranked leaks; checkpoint)
              anon-session-audit · tor-egress-audit · metadata-leak-audit
-             fingerprint-resistance · traffic-analysis-resistance · supply-chain-trust
+             fingerprint-resistance · supply-chain-trust
   Phase 3  opsec-hardening          → fail-closed fixes, each pinned by a regression test
   Phase 4  privacy-doc-alignment    → reconciled docs + SSOT; wire opsec-pr-gate into CI
 ```
@@ -33,7 +33,7 @@ Five rules carry the whole journey:
 
 1. **The threat model comes first and frames everything.** `anonymity-threat-model` is the keystone artifact, and every audit references it ([`anonymity-threat-model/SKILL.md`](../../plugins/privacy-opsec-suite/skills/anonymity-threat-model/SKILL.md)).
 2. **Fail closed, never open.** On any proxy, route, or circuit failure the system stops. It never falls back to clearnet or a less-anonymous path ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §A).
-3. **The register is the single source of truth.** All six audits merge into one `LEAK_REGISTER.md` with stable IDs, and it stays fresh ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §6, §11).
+3. **The register is the single source of truth.** All five audits merge into one `LEAK_REGISTER.md` with stable IDs, and it stays fresh ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §6, §11).
 4. **Every fix is pinned by a regression test that fails if the leak returns.** A hardening change without that test is not done ([`opsec-hardening/SKILL.md`](../../plugins/privacy-opsec-suite/skills/opsec-hardening/SKILL.md)).
 5. **Anonymity-affecting changes are always gated.** Anything touching egress, logging, identifiers, fingerprint surface, or a default pauses for your approval at every automation level ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §4).
 
@@ -49,7 +49,7 @@ sequenceDiagram
     actor Dev as You
     participant FS as everything
     participant TM as anonymity-threat-model
-    participant AU as six parallel audits
+    participant AU as five parallel audits
     participant LR as LEAK_REGISTER.md
     participant HD as opsec-hardening
     participant DG as privacy-doc-alignment + opsec-pr-gate
@@ -110,7 +110,7 @@ leaks into `LEAK_REGISTER.md`. The model is a durable, reusable artifact.
 
 This runs first because everything downstream references it
 ([`everything/SKILL.md`](../../plugins/code-ops-suite/skills/everything/SKILL.md) Phase 1). The
-six audits are not a blind checklist. Each one is aimed by the paths this model surfaces.
+five audits are not a blind checklist. Each one is aimed by the paths this model surfaces.
 
 - **Phase 0 · Inventory assets, adversaries, and goals (checkpoint).** It enumerates the assets that identify or link a user: real IP and location, account or session identifiers, behavioral patterns, device characteristics, metadata, and anything correlatable across sessions or time. It lays out the adversaries (§A) and trust boundaries, and it states the system's anonymity goals of unlinkability, unobservability, deniability, and data minimization ([`anonymity-threat-model/SKILL.md`](../../plugins/privacy-opsec-suite/skills/anonymity-threat-model/SKILL.md) Phase 0).
 - **Phase 1 · Map deanonymization paths.** For each adversary and asset pair it works out how the adversary could observe, link, or deanonymize, at the network, session, application, metadata, dependency, and operator or legal layers. It marks where anonymity depends on a control, meaning proxy routing, isolation, minimization, or fail-closed, and what happens when that control fails. It rates residual risk per path and cross-checks every stated promise against whether the system actually keeps it.
@@ -123,7 +123,7 @@ register schema below makes every audit fill it in.
 
 ---
 
-## Phase 2 · Six parallel audits into one `LEAK_REGISTER.md`
+## Phase 2 · Five parallel audits into one `LEAK_REGISTER.md`
 
 **Mode:** AUDIT, read-only, with no code changes. `everything plugins: privacy` parallelizes independent audits in
 bounded waves, then merges everything into `LEAK_REGISTER.md` (schema §6)
@@ -140,15 +140,14 @@ to:
 | [`anon-session-audit`](../../plugins/privacy-opsec-suite/skills/anon-session-audit/SKILL.md) | Are sessions truly unlinkable: identifiers, lifecycle, hidden persistent IDs, cross-session correlation | `linkability` / `identification` |
 | [`tor-egress-audit`](../../plugins/privacy-opsec-suite/skills/tor-egress-audit/SKILL.md) | No traffic leaks the user: proxy enforcement, fail-closed, DNS/WebRTC/IPv6 leaks, stream isolation, onion-service hygiene | `egress` / `observability` |
 | [`metadata-leak-audit`](../../plugins/privacy-opsec-suite/skills/metadata-leak-audit/SKILL.md) | At-rest and in-band metadata: PII in logs, telemetry, errors, embedded file metadata, headers, retention | `metadata` / `observability` |
-| [`fingerprint-resistance`](../../plugins/privacy-opsec-suite/skills/fingerprint-resistance/SKILL.md) | Identity-fingerprint distinctiveness: header, TLS, JA3, behavioral uniqueness, homogenization | `identification` / `correlation` |
-| [`traffic-analysis-resistance`](../../plugins/privacy-opsec-suite/skills/traffic-analysis-resistance/SKILL.md) | Traffic-shape correlation: timing, size, volume side channels, padding, batching | `observability` / `correlation` |
+| [`fingerprint-resistance`](../../plugins/privacy-opsec-suite/skills/fingerprint-resistance/SKILL.md) | Identity-fingerprint distinctiveness (header, TLS, JA3, behavioral uniqueness, homogenization) and traffic-shape correlation (timing, size, volume side channels, padding, batching) | `identification` / `correlation` / `observability` |
 | [`supply-chain-trust`](../../plugins/privacy-opsec-suite/skills/supply-chain-trust/SKILL.md) | Dependencies that do not betray anonymity: telemetry, phone-home, egress, CVEs, build integrity | `egress` / `secret` |
 
 Four load-bearing details from the audit sources:
 
 - **`tor-egress-audit` catches the worst path.** It enumerates every outbound path and classifies each as anonymized, intentionally clear, or a leak. It then verifies that routing actually holds: proxy enforcement with no client or library bypass, fail-closed on every error and retry path, DNS resolved through the proxy with SOCKS5h or remote DNS rather than the system resolver, stream and connection isolation, onion-service hygiene, and leak vectors such as WebRTC and STUN, IPv6 when the proxy is IPv4-only, NTP, captive-portal checks, `Referer`, and redirect chains. Any clearnet or DNS leak is reported critical. WebRTC is in scope as a leak vector but is not named in the skill's critical-severity declaration ([`tor-egress-audit/SKILL.md`](../../plugins/privacy-opsec-suite/skills/tor-egress-audit/SKILL.md)).
 - **Control coverage is multi-boundary.** For any anonymity control, meaning proxy enforcement, fail-closed, isolation, redaction, or a feature gate, the audits enumerate every entry point and runtime that can reach the protected action and verify the control at each. A control enforced at one boundary but not enumerated at the others is a leak, not a pass ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §9).
-- **`traffic-analysis-resistance` is honest about limits.** Full protection against a global passive adversary is generally out of scope. The skill reduces correlatability rather than eliminating it, and it says so in its summary ([`traffic-analysis-resistance/SKILL.md`](../../plugins/privacy-opsec-suite/skills/traffic-analysis-resistance/SKILL.md)).
+- **`fingerprint-resistance` is honest about traffic-shape limits.** Full protection against a global passive adversary is generally out of scope. The skill reduces correlatability rather than eliminating it, and it says so in its summary ([`fingerprint-resistance/SKILL.md`](../../plugins/privacy-opsec-suite/skills/fingerprint-resistance/SKILL.md)).
 - **`supply-chain-trust` treats telemetry as an anonymity finding** rather than bloat. A dependency that phones home opens an egress path and is registered as one ([`supply-chain-trust/SKILL.md`](../../plugins/privacy-opsec-suite/skills/supply-chain-trust/SKILL.md)).
 
 Enumerating every outbound path is the most context-expensive move in this phase. Read a large
@@ -164,7 +163,7 @@ output the same way under `CODE_OPS_DIGEST`. See
 
 ### A synthetic `LEAK_REGISTER.md` snippet
 
-All six audits write into one register. It is a live backlog and single source of truth with stable
+All five audits write into one register. It is a live backlog and single source of truth with stable
 IDs that persist across the whole lifecycle, from `EGRESS-003` to the register to the commit
 ([`CONVENTIONS.md`](../../plugins/privacy-opsec-suite/CONVENTIONS.md) §6 and §11). The full schema
 is §6. Here is a synthetic snippet for the tip-line audit, with evidence redacted as the safety
@@ -252,7 +251,7 @@ rails require (§4):
 - Tier:           SPECULATIVE
 - Lens:           Observability & traffic analysis
 - Note:           honest limit: padding reduces, does not eliminate, vs a global
-                  passive adversary; candidate for traffic-analysis-resistance mitigation
+                  passive adversary; candidate for fingerprint-resistance traffic mitigation
 ```
 
 ### How to read it
@@ -276,7 +275,7 @@ See
 and
 [`code-ops-docs/40 Engineering/Techniques/reading-a-findings-register.md`](../40 Engineering/Techniques/reading-a-findings-register.md).
 
-> **Checkpoint, decide what to fix.** `everything plugins: privacy` presents the ranked leaks led by any clearnet, DNS, or identifier exposure ([`everything/SKILL.md`](../../plugins/code-ops-suite/skills/everything/SKILL.md) Phase 2). You bless `EGRESS-003`, `DNS-001`, `LINK-005`, and `META-002` for hardening. `FP-009` stays PROBABLE until reproduced, and `TA-004` routes to a `traffic-analysis-resistance` mitigation rather than a fix.
+> **Checkpoint, decide what to fix.** `everything plugins: privacy` presents the ranked leaks led by any clearnet, DNS, or identifier exposure ([`everything/SKILL.md`](../../plugins/code-ops-suite/skills/everything/SKILL.md) Phase 2). You bless `EGRESS-003`, `DNS-001`, `LINK-005`, and `META-002` for hardening. `FP-009` stays PROBABLE until reproduced, and `TA-004` routes to a `fingerprint-resistance` traffic mitigation rather than a fix.
 
 ---
 

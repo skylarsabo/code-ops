@@ -1,11 +1,12 @@
 ---
+name: provider-parity-audit
 description: "Use to audit the suite on Claude, Codex, Grok, and OpenCode for host-specific assumptions in hooks, agents, skills, scripts, settings, manifests, and docs."
 ---
 
 # Provider parity audit: one outcome across supported hosts
 
-**Invoked as `/code-ops-suite:provider-parity-audit`.** First read §6, §7, and §14 of the
-`${CLAUDE_PLUGIN_ROOT}/CONVENTIONS.md` bundled with this plugin, especially the finding and fix
+**Invoked as `/provider-parity-audit`.** This skill is local to the code-ops repository, and no
+plugin ships it. First read §6, §7, and §14 of `plugins/code-ops-suite/CONVENTIONS.md`, especially the finding and fix
 tracks (`§6`) and finding schema (`§7`). Leave the rest of that file unread.
 **Mode:** ASSESS · **Runs in:** the code-ops repository · **Consumes:** canonical plugins, both
 generated host distributions, repository and global contracts, host settings, evals, and installed-host evidence ·
@@ -39,7 +40,7 @@ Add `--since <sha>` to scope a follow-up audit to what changed, instead of re-in
 everything:
 
 ```
-/code-ops-suite:provider-parity-audit --since <sha>
+/provider-parity-audit --since <sha>
 ```
 
 When `<sha>` is not an ancestor of HEAD, or the prior `FINDINGS_REGISTER.md` is missing, run the
@@ -51,7 +52,7 @@ full audit instead. Record why. Otherwise:
 - A host's prior capability profile carries forward only when its installed version and its
   renderer are unchanged since `<sha>`. Otherwise, re-profile that host.
 - The prior register's accepted gaps and fallbacks carry forward. Re-verify its open items with
-  `node ${CLAUDE_PLUGIN_ROOT}/scripts/revalidate-register.mjs FINDINGS_REGISTER.md --root .`.
+  `node scripts/revalidate-register.mjs FINDINGS_REGISTER.md --root .`.
 - Phase 1's mechanical checks still run in full, because they are cheap and deterministic ground
   truth.
 - The register records the scope mode, the base sha, and every carried-forward profile.
@@ -149,5 +150,5 @@ against the host contract, wrapper, generated output, and focused eval before ac
 - Exact-output probes and live external-turn evidence are labeled separately.
 - Every concrete finding survived an independent challenge.
 - `FINDINGS_REGISTER.md` passes
-  `node ${CLAUDE_PLUGIN_ROOT}/scripts/revalidate-register.mjs FINDINGS_REGISTER.md --root .`.
+  `node scripts/revalidate-register.mjs FINDINGS_REGISTER.md --root .`.
 - Needs-rewording and broken-parity items appear before accepted gaps and fallbacks.

@@ -116,8 +116,7 @@ model identifiers. `--mode register` compiles one unit per declared tier arm aga
 same skill and answer key. All three modes are local measurements, never hosted merge
 checks.
 
-`researcher:ecosystem-watch`, `code-ops-suite:dependency-upgrade`, and
-`code-ops-suite:security-privacy-audit` can also run on a local cadence. Their ordinary
+`code-ops-suite:dependency-upgrade` and `code-ops-suite:security-privacy-audit` can also run on a local cadence. Their ordinary
 safety, egress, and approval rules remain in force.
 
 ## Related

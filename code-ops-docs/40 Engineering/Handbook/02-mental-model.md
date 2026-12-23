@@ -32,18 +32,16 @@ If you read nothing else, read the diagram below and the [glossary](#glossary).
 
 ### The spine: `code-ops-suite`
 
-`code-ops-suite` ([README](../../../plugins/code-ops-suite/README.md)) is the broad-breadth engineering layer for any codebase. It is the spine because two other things hang off it: the **reference-doc generators** and the **orchestrators** that drive cross-plugin workflows. It carries **30 skills**, grouped by intent:
+`code-ops-suite` ([README](../../../plugins/code-ops-suite/README.md)) is the broad-breadth engineering layer for any codebase. It is the spine because two other things hang off it: the **reference-doc generators** and the **orchestrators** that drive cross-plugin workflows. It carries **28 skills**, grouped by intent:
 
 - **Assess**: `codebase-audit` (broad multi-lens review, writing `FINDINGS_REGISTER.md`) and `security-privacy-audit` (STRIDE and LINDDUN threat assessment, writing `THREAT_MODEL.md`).
 - **Build**: `remediation` (implements the findings backlog), `feature-discovery` (finds and specs grounded features), `feature-implementation` (builds the smallest valuable slice behind flags).
 - **Deep-dives**: `performance` (measure, optimize the proven-hot, prove with before-and-after numbers), `test-hardening` (meaningful, deterministic coverage), `dependency-upgrade` (safe, staged upgrades and CVE remediation).
 - **Gate and consistency**: `normalize` (one consistent professional style repo-wide, behavior-preserving), `pr-split` (carve a big branch into a clean stack of small green PRs, composing `privacy-opsec-suite:authorship-hygiene`, fail-closed), `local-review-gate` (the opt-in local deep-review and opsec gate with exact-SHA receipts).
 - **Docs and knowledge**: `doc-alignment` (reconcile doc drift), `repo-docs` (refresh the manifest-owned hub), `onboarding` (verified orientation), `current-docs` (version-accurate dependency docs), `handoff` (capture or resume verifiable run state), `atlas` (durable judgment cache), `vault` (create, migrate, or check the documentation vault), and `conform` (assess and repair the complete standard, including the repo contract, with a `global` scope for the user contracts).
-- **Documentation generators** (Mode: DOCUMENT): `architecture`, `api-docs`, `data-model`, `adr`, `ops-docs`.
+- **Documentation generators** (Mode: DOCUMENT): `architecture` (system, `api`, and `data` modes), `adr`, `ops-docs`.
 - **Meta and suite self-audit**: `calibration-run` (standardized real-scale calibration,
-  one-way sanitized channel), `run-cost-audit` (audits a completed run's cost discipline), and
-  `provider-parity-audit` (audits hooks, agents, skills, scripts, settings, renderers, generated
-  distributions, documentation, and installed-host evidence across all four supported hosts).
+  one-way sanitized channel) and `run-cost-audit` (audits a completed run's cost discipline).
 - **Orchestrators**: `everything` (one plugin's pipeline with `plugins: suite`, `rigor`, or `privacy`, up to the cross-plugin superset across all three engineering and anonymity plugins), `ship` (one change at full rigor), `debug` (symptom to proven root-cause fix).
 
 It fans work out to two bundled subagents: `explorer` (read-only, parallel investigation) and `reviewer` (strong-tier, parallel review). Neither ever edits.
@@ -66,15 +64,15 @@ The pairing is direct. `rigor:bug-hunt` is the proven-bug counterpart to `code-o
 
 `privacy-opsec-suite` ([README](../../../plugins/privacy-opsec-suite/README.md)) is the specialization for systems with **anonymity and opsec needs**. Not every project has them, which is exactly why it is a separate install. Its stance is defensive privacy engineering: protect your system's *own users'* anonymity, anonymous by default, and **fail closed**. Every skill treats the anonymity and opsec model ([`CONVENTIONS.md` §A](../../../plugins/privacy-opsec-suite/CONVENTIONS.md)) as the central, non-negotiable constraint.
 
-The track has a clear shape: a keystone model, six parallel leak audits, a single backlog, the hardening pass, and the gates.
+The track has a clear shape: a keystone model, five parallel leak audits, a single backlog, the hardening pass, and the gates.
 
 - **Keystone**: `anonymity-threat-model` maps how a user could be deanonymized (adversaries, assets, deanonymization paths, residual risk).
-- **Six parallel leak audits**: `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`, `fingerprint-resistance`, `traffic-analysis-resistance`, `supply-chain-trust`.
+- **Five parallel leak audits**: `anon-session-audit`, `tor-egress-audit`, `metadata-leak-audit`, `fingerprint-resistance`, `supply-chain-trust`.
 - **Backlog**: all of the above feed `LEAK_REGISTER.md`, with stable IDs such as `EGRESS-003`.
 - **Harden**: `opsec-hardening` implements the fixes fail-closed, and each leak gets a regression test that fails if it returns.
 - **Gates**: `opsec-pr-gate` blocks any change adding egress, logging, identifiers, fingerprint surface, correlation, or weakened defaults. `authorship-hygiene` removes AI and tooling trace before publish (bundled `scan-ai-tells.mjs`, fail-closed).
 
-It carries **13 skills** in total, the above plus `privacy-feature-design`, `leak-incident-response`, and `privacy-doc-alignment`. `code-ops-suite:everything plugins: privacy` runs them end to end. Its subagents are `explorer` and `privacy-reviewer`, which flags anonymity regressions as blocking. It pairs with `code-ops-suite` for the broad work and supplies the anonymity specialization on top.
+It carries **11 skills** in total, the above plus `leak-incident-response` and `privacy-doc-alignment`. `code-ops-suite:everything plugins: privacy` runs them end to end. Its subagents are `explorer` and `privacy-reviewer`, which flags anonymity regressions as blocking. It pairs with `code-ops-suite` for the broad work and supplies the anonymity specialization on top.
 
 ### The proposal layer: `researcher`
 
@@ -82,7 +80,7 @@ It carries **13 skills** in total, the above plus `privacy-feature-design`, `lea
 
 It is local-first and honest about egress ([`CONVENTIONS.md` §A](../../../plugins/researcher/CONVENTIONS.md)). Default sources are local: the codebase, VCS history, installed-dependency docs, and materials you hand it. **Web retrieval is explicit opt-in per run**, with a checkpoint before any request. Every external request is recorded in `EGRESS_MANIFEST.md` via `research-manifest.mjs record`. The manifest is a **fail-closed gate**, because `research-manifest.mjs validate <artifact>` fails the build if a published artifact cites a web source not in the manifest, or an egress lacks a manifest entry. Every claim is cited and tiered.
 
-It carries **7 skills**: `research-spike` (cited design brief), `research-improve` (writing `RESEARCH_FINDINGS.md`), `research-ideate` (writing `IDEAS_REGISTER.md`), `ecosystem-watch` (schedulable dependency, CVE, and deprecation watch), `research-verify` (adversarial claim-check that gates the others), `library-eval` (deciding whether to adopt something), and the `research-sweep` orchestrator. Its hand-offs go to the other three plugins, because it never builds.
+It carries **6 skills**: `research-spike` (cited design brief), `research-improve` (writing `RESEARCH_FINDINGS.md`), `research-ideate` (writing `IDEAS_REGISTER.md`), `research-verify` (adversarial claim-check that gates the others), `library-eval` (deciding whether to adopt something), and the `research-sweep` orchestrator. Its hand-offs go to the other three plugins, because it never builds.
 
 ---
 
@@ -91,7 +89,7 @@ It carries **7 skills**: `research-spike` (cited design brief), `research-improv
 ```mermaid
 flowchart TB
     subgraph propose["researcher: PROPOSE (never edits)"]
-        R["research-spike / research-improve / research-ideate<br/>library-eval / ecosystem-watch / research-verify<br/>→ design briefs + RESEARCH_FINDINGS / IDEAS_REGISTER"]
+        R["research-spike / research-improve / research-ideate<br/>library-eval / research-verify<br/>→ design briefs + RESEARCH_FINDINGS / IDEAS_REGISTER"]
     end
 
     subgraph spine["code-ops-suite: THE SPINE (broad engineering + docs + orchestrators)"]
@@ -99,7 +97,7 @@ flowchart TB
         AUDIT["assess: codebase-audit / security-privacy-audit"]
         BUILD["build: remediation / feature-discovery / feature-implementation"]
         NORM["consistency: normalize / pr-split"]
-        DOCS["document: architecture / api-docs / data-model / adr / ops-docs / onboarding"]
+        DOCS["document: architecture (system, api, data) / adr / ops-docs / onboarding"]
     end
 
     subgraph verify["rigor: VERIFY (prove it or do not report it)"]
@@ -149,7 +147,7 @@ sequenceDiagram
     Pr->>Pr: harden leaks fail-closed → regression tests
     Ri->>CO: fix-verified (failing→passing test, regression guard)
     CO->>CO: normalize (behavior-preserving, one style)
-    CO->>CO: document (architecture / api-docs / ...) + doc-alignment SSOT
+    CO->>CO: document (architecture / ops-docs / ...) + doc-alignment SSOT
 ```
 
 Read as words: **research or audit, then prove, then harden, then fix, then normalize, then document.** Proposal feeds the spine. The spine assesses. `rigor` proves, so only CONFIRMED items drive fixes. `privacy-opsec-suite` hardens anonymity fail-closed. The fix lands with a regression guard. `normalize` makes one consistent style without changing behavior. The doc generators plus `doc-alignment` leave a true single source of truth.

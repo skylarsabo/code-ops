@@ -12,10 +12,10 @@ Code-ops is one marketplace (`code-ops`) that publishes four plugins. You instal
 
 | Plugin | What it is | Install it when |
 | --- | --- | --- |
-| `code-ops-suite` | The spine: general engineering for any repo, covering audit, remediation, feature discovery and build, performance, tests, dependencies, PR review, normalization, doc generators, the orchestrators, and suite self-audit. (30 skills) | Always. This is the baseline for any project. |
+| `code-ops-suite` | The spine: general engineering for any repo, covering audit, remediation, feature discovery and build, performance, tests, dependencies, PR review, normalization, doc generators, the orchestrators, and suite self-audit. (28 skills) | Always. This is the baseline for any project. |
 | `rigor` | The verification layer: prove it or do not report it. Find real bugs (with runnable repros), validate the test suite, lock behavior with safety nets, fix at root cause with a regression guard. (9 skills) | When you want **proven** defects and enforced consistency rather than a long list. It is the highest-signal option. |
-| `privacy-opsec-suite` | The anonymity track: anonymity threat model, Tor and proxy egress and leak audits, metadata minimization, fingerprinting resistance, opsec hardening, authorship hygiene. (13 skills) | Only on projects with anonymity or opsec requirements (anonymous sessions, Tor or onion routing, strong metadata minimization). |
-| `researcher` | The proposal layer: code-grounded research, local-first with disclosed, fail-closed egress. It proposes registers and design briefs and hands implementation to the other three. It never edits code. (7 skills) | When you want grounded improvement proposals, design spikes, or library evaluations before building. |
+| `privacy-opsec-suite` | The anonymity track: anonymity threat model, Tor and proxy egress and leak audits, metadata minimization, fingerprinting resistance, opsec hardening, authorship hygiene. (11 skills) | Only on projects with anonymity or opsec requirements (anonymous sessions, Tor or onion routing, strong metadata minimization). |
+| `researcher` | The proposal layer: code-grounded research, local-first with disclosed, fail-closed egress. It proposes registers and design briefs and hands implementation to the other three. It never edits code. (6 skills) | When you want grounded improvement proposals, design spikes, or library evaluations before building. |
 
 Rule of thumb (from the top-level [`README.md`](../../../README.md)): **`code-ops-suite` for breadth, `rigor` for proof, `privacy-opsec-suite` for the anonymity specialization.** The plugins compose. See [Recommended order](#4--recommended-order-composing-the-plugins).
 
@@ -85,8 +85,8 @@ The four plugins install independently, so most people run a subset. This sectio
 | `code-ops-suite` + `rigor` | The above plus `ship`, `debug`, the whole verification layer, and `everything plugins: rigor`. `ship` and `debug` fall back to the bundled `scan-ai-tells.mjs` for the traceless gate. | The privacy phases of `everything`, and every anonymity route. |
 | `code-ops-suite` + `rigor` + `privacy-opsec-suite` | Every phase of `everything`, the anonymity track, and the anonymity PR gate. | The research routes. |
 | `rigor` alone | The proof journey end to end: `ground-truth`, `test-suite-audit`, `bug-hunt`, `quality-scan`, `safety-net`, `fix-verified`, and `deep-review`. | `everything`, which lives in code-ops-suite, and the build and doc routes it hands off to. |
-| `privacy-opsec-suite` alone | The whole anonymity track: the threat model, the six leak audits, `opsec-hardening`, `opsec-pr-gate`, and `authorship-hygiene`. | `everything plugins: privacy`, which lives in code-ops-suite, and the build hand-offs (`feature-implementation`, `normalize`). |
-| `researcher` alone | Every research route: `research-spike`, `research-improve`, `research-ideate`, `library-eval`, `research-verify`, `ecosystem-watch`, `research-sweep`. It requires nothing beyond itself. | The implementation hand-offs. The proposals are written, and nothing picks them up. |
+| `privacy-opsec-suite` alone | The whole anonymity track: the threat model, the five leak audits, `opsec-hardening`, `opsec-pr-gate`, and `authorship-hygiene`. | `everything plugins: privacy`, which lives in code-ops-suite, and the build hand-offs (`feature-implementation`, `normalize`). |
+| `researcher` alone | Every research route: `research-spike`, `research-improve`, `research-ideate`, `library-eval`, `research-verify`, `research-sweep`. It requires nothing beyond itself. | The implementation hand-offs. The proposals are written, and nothing picks them up. |
 
 Two behaviors govern a missing plugin, and neither is silent:
 

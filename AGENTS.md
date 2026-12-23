@@ -45,6 +45,9 @@ the comment on check 20 in `scripts/lint-plugins.mjs`.
 Skill ids here use the colon form, such as `code-ops-suite:repo-docs`. OpenCode calls the
 same skills by hyphenated names, such as `code-ops-suite-repo-docs`.
 
+`.claude/skills/provider-parity-audit/SKILL.md` is a skill local to this repository. No plugin
+ships it. On a host that does not load `.claude/skills/`, read the file and follow it.
+
 ## Standards
 
 Every artifact follows the house writing standard,
