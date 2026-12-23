@@ -9,6 +9,11 @@
 // `node "<plugin>/scripts/digest.mjs" [--cwd "<dir>"] -- <original tokens verbatim>` plus one
 // line of `additionalContext`. Everything else passes through untouched.
 //
+// ONE NOTICE PER THREAD. With the store on, that line is sent once per session and subagent, marked by
+// an empty file under `~/.codex/code-ops/digest/notice/`, because each digest already prints its own
+// recovery hints. With the store off it is sent every time, since the hook then writes nothing and the
+// output names no recovery path. No usable session id, or a failed write, sends the line.
+//
 //   node hooks/digest-rewrite.mjs   (reads the PreToolUse JSON payload on stdin)
 //
 // ON BY DEFAULT, OFF PER REPOSITORY OR USER. The hook does nothing when `CODE_OPS_DIGEST` is
@@ -50,7 +55,8 @@
 // because it sits in front of every Bash call and owns a latency budget in the tens of
 // milliseconds; only a `Write` with the Read switch on imports the library.
 
-import { readFileSync, writeSync, existsSync } from 'node:fs';
+import { readFileSync, writeSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -175,11 +181,25 @@ function rewrite(command, scriptPath) {
 }
 
 const STORE_OFF = /^(off|0|false)$/i.test(process.env.CODE_OPS_DIGEST_STORE ?? '');
-const CONTEXT = 'Output runs through the code-ops digest: a short output arrives raw, and a long one '
+const INTRO = 'This session received the following from the code-ops plugin while you were working. ';
+const CONTEXT = `${INTRO}Output runs through the code-ops digest: a short output arrives raw, and a long one `
   + 'arrives compressed, with a sed hint per elided region into the raw file named in the trailer. '
   + 'Run the original command only if you need the whole output.';
-const CONTEXT_NO_STORE = 'Output digested by code-ops with the raw store off: elided regions are not '
+const CONTEXT_NO_STORE = `${INTRO}Output digested by code-ops with the raw store off: elided regions are not `
   + 'recoverable. Run the original command if you need the whole output.';
+
+// True the first time this session and subagent get a rewrite, or when that cannot be recorded.
+const THREAD_ID = /^[A-Za-z0-9_-]{1,100}$/;
+function firstNotice(payload) {
+  const ids = [payload.session_id ?? payload.sessionId, payload.agent_id].filter((id) => id !== undefined && id !== null);
+  if (!ids.length || !ids.every((id) => typeof id === 'string' && THREAD_ID.test(id))) return true;
+  const dir = join(homedir(), '.codex', 'code-ops', 'digest', 'notice');
+  try { mkdirSync(dir, { recursive: true }); } catch { return true; } // a file there throws EEXIST too
+  try {
+    writeFileSync(join(dir, ids.join('.')), '', { flag: 'wx' });
+    return true;
+  } catch (error) { return error?.code !== 'EEXIST'; }
+}
 
 // Prints a deny for a full Write over a digested Read. The library import is dynamic so a Bash call
 // never pays for it.
@@ -231,7 +251,7 @@ async function main() {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       updatedInput: { ...toolInput, [commandKey]: rewritten },
-      additionalContext: STORE_OFF ? CONTEXT_NO_STORE : CONTEXT,
+      ...(STORE_OFF ? { additionalContext: CONTEXT_NO_STORE } : firstNotice(payload) ? { additionalContext: CONTEXT } : {}),
     },
   })}\n`);
 }

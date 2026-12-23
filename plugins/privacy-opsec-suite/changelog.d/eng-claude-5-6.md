@@ -1,0 +1,1 @@
+- The `privacy-reviewer` agent pins `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.

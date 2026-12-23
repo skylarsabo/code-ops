@@ -182,7 +182,14 @@ function parseOut(r) {
   try { return JSON.parse(r.stdout); } catch { return 'unparsable'; }
 }
 
-const contextOf = (out) => (out && out !== 'unparsable' ? out.hookSpecificOutput?.additionalContext : undefined);
+// Every added context opens with this sentence; contextOf strips it, and leaves a context without it
+// marked so the comparisons below fail.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
+const contextOf = (out) => {
+  const text = out && out !== 'unparsable' ? out.hookSpecificOutput?.additionalContext : undefined;
+  if (typeof text !== 'string') return text;
+  return text.startsWith(INTRO) ? text.slice(INTRO.length) : `MISSING INTRO: ${text}`;
+};
 const reasonOf = (out) => (out && out !== 'unparsable' ? out.hookSpecificOutput?.permissionDecisionReason : undefined);
 
 // ---------------------------------------------------------------- main thread, ordinary tool call
@@ -1669,7 +1676,7 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   const brief = (o = {}) => {
     const v = { scope: 'src/app.js only.', unit: 'u1', tier: 'strong', effort: 'high', basis: 'judgment; surface=none; ambiguity=low; reversible=yes', ...o };
     return [`Scope: ${v.scope}`, 'Objective: x', 'Round budget: 25', 'Report cap: 200 words.', 'Report path: r.md', 'Expected return: a line.',
-      `Unit: ${v.unit}`, `Tier: ${v.tier}`, `Effort: ${v.effort}`, `Route basis: ${v.basis}`, ...(v.override ? [`Route override: ${v.override}`] : [])].join('\n');
+      `Unit: ${v.unit}`, `Tier: ${v.tier}`, `Effort: ${v.effort}`, `Route basis: ${v.basis}`, ...(v.override ? [`Route override: ${v.override}`] : []), ...(v.extra ?? [])].join('\n');
   };
   const agents = join(home, '.claude', 'code-ops', 'agents');
   const seed = (rows, session = 'sess-1') => {
@@ -1715,6 +1722,25 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   denied(send(IMP, { tier: 'light' }, { model: 'haiku' }), /"haiku" runs code-ops-suite:implementer at light, below its strong floor/, 'haiku on implementer');
   expect(!/Tier: mid but/.test(reasonOf(send(REV, { tier: 'mid' }, { model: 'sonnet' })) ?? ''), 'a below-floor override is reported once, not again as a Tier mismatch');
 
+  // A bounded implementer unit may run on Sonnet. Each case after the first two drops one condition.
+  const bounded = { tier: 'mid', effort: 'medium', basis: 'execution; surface=none; ambiguity=low; reversible=yes', extra: ['Size: S', 'Tests: add cases to test/app.test.js', 'Anchors: src/app.js:1'] };
+  const onSonnet = { model: 'sonnet', effort: 'medium' };
+  const sonnetDenied = (over, label, input = onSonnet) => denied(send(IMP, { ...bounded, ...over }, input), /runs code-ops-suite:implementer at mid, below its strong floor/, label);
+  quiet(send(IMP, { ...bounded, unit: 'bounded-1' }, onSonnet), 'a bounded unit on sonnet');
+  quiet(send(IMP, { ...bounded, unit: 'bounded-2' }, { ...onSonnet, model: 'claude-sonnet-5-6' }), 'a bounded unit on the full Sonnet id');
+  sonnetDenied({ extra: ['Size: S', 'Anchors: src/app.js:1'] }, 'sonnet with no Tests line');
+  sonnetDenied({ extra: ['Size: S', 'Tests: none', 'Anchors: src/app.js:1'] }, 'sonnet with Tests: none');
+  sonnetDenied({ extra: ['Size: M', 'Tests: add cases', 'Anchors: src/app.js:1'] }, 'sonnet on a medium unit');
+  sonnetDenied({ extra: ['Tests: add cases', 'Anchors: src/app.js:1'] }, 'sonnet with no Size line');
+  sonnetDenied({ basis: 'execution; surface=none; ambiguity=medium; reversible=yes' }, 'sonnet at medium ambiguity');
+  sonnetDenied({ basis: 'execution; surface=none; ambiguity=low; reversible=no' }, 'sonnet on an irreversible unit');
+  sonnetDenied({ basis: 'judgment; surface=none; ambiguity=low; reversible=yes' }, 'sonnet on a judgment unit');
+  sonnetDenied({ scope: 'src/auth/login.ts only.' }, 'sonnet on a derived surface');
+  sonnetDenied({ basis: 'execution; surface=egress; ambiguity=low; reversible=yes' }, 'sonnet on a declared surface');
+  sonnetDenied({ basis: 'execution; surface=none; ambiguity=medium; reversible=yes', override: 'cheaper' }, 'a Route override does not lower the floor');
+  denied(send(IMP, { ...bounded, effort: 'low' }, { ...onSonnet, effort: 'low' }), /below mid at medium effort \(rule 3a/, 'a bounded unit at low effort');
+  denied(send(IMP, { ...bounded, tier: 'light' }, { model: 'haiku', effort: 'medium' }), /at light, below its strong floor/, 'a bounded unit on haiku');
+  denied(send(REV, bounded, onSonnet), /runs code-ops-suite:reviewer at mid, below its strong floor/, 'a bounded brief does not lower the reviewer');
   // Surface is derived from Scope. A declared surface that contradicts it is denied, with or without an override.
   const gate = { scope: 'plugins/code-ops-suite/hooks/dispatch-guard.mjs and evals/dispatch-guard/.', basis: 'judgment; surface=none; ambiguity=low; reversible=yes' };
   denied(send(IMP, gate), /says surface=none but the Scope paths derive surface=gate-script/, 'a gate-script Scope with surface=none');
@@ -2004,8 +2030,8 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   }
 
   // (f) The strong floor ranks by the full id: a full Sonnet id is mid and fails it, the full Opus id passes.
-  denied(send(IMP, { tier: 'mid' }, { model: 'claude-sonnet-5-5' }), /"claude-sonnet-5-5" runs code-ops-suite:implementer at mid, below its strong floor/, '(f) a full Sonnet id fails a strong floor');
-  quiet(send(IMP, {}, { model: 'claude-opus-5-5' }), '(f) a full Opus id passes a strong floor');
+  denied(send(IMP, { tier: 'mid' }, { model: 'claude-sonnet-5-6' }), /"claude-sonnet-5-6" runs code-ops-suite:implementer at mid, below its strong floor/, '(f) a full Sonnet id fails a strong floor');
+  quiet(send(IMP, {}, { model: 'claude-opus-5-6' }), '(f) a full Opus id passes a strong floor');
   seed([]);
 
   // Mutants for the premium rules: each removal must change the outcome of the case that guards it.
@@ -2656,7 +2682,7 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
     hook_event_name: 'PreToolUse', session_id: 'sess-lead', cwd: 'C:/fixture-project', transcript_path: transcript,
     tool_name: tool, tool_input: { command: 'SECRET-LEAD-COMMAND' }, tool_use_id: 'tu-l', ...extra,
   });
-  const streakOf = (r) => /Lead inline streak: (\d+) hands-on/.exec(contextOf(parseOut(r)) ?? '')?.[1];
+  const streakOf = (r) => /Lead inline streak: (\d+) hands-on/.exec(contextOf(parseOut(r)) ?? parseOut(r)?.hookSpecificOutput?.permissionDecisionReason ?? '')?.[1];
   // Runs `n` calls and returns the streak number each reported, or '-' for a silent call.
   const run = (n, call = lead(), opts = {}) => Array.from({ length: n }, () => streakOf(runHook(call, { home, ...opts })) ?? '-');
   writeFileSync(transcript, `${userLine('u-1', 'first prompt')}\n`);
@@ -2667,12 +2693,16 @@ function legacyRepo({ manifest, forwarding = true, noManifest = false, generator
   expect(ninth.stdout === '' && !/SECRET-LEAD-COMMAND/.test(readFileSync(rowsFile, 'utf8')), 'call 9 is silent and no row carries command text');
   console.log('ok   the lead warns at the eighth hands-on call and logs no command text');
 
-  const opts = { env: { CODE_OPS_LEAD_STREAK: '3' } };
+  expect(run(24, lead(), { env: { CODE_OPS_LEAD_STREAK: '' } }).every((v) => v === '-'), 'the advisory must be sent once per session');
+  console.log('ok   the advisory is sent once per session');
+
+  // Deny mode speaks at every multiple, so it exposes the streak count for the cases below.
+  const opts = { env: { CODE_OPS_LEAD_STREAK: '3', CODE_OPS_LEAD_GUARD: 'deny' } };
   seen = run(3, lead('Grep', { session_id: 'sess-rep' }), opts);
   expect(seen.join() === '-,-,3', `CODE_OPS_LEAD_STREAK=3 must warn at call 3, got ${seen}`);
   seen = run(3, lead('Read', { session_id: 'sess-rep' }), opts);
-  expect(seen.join() === '-,-,6', `the warning must repeat at 6, got ${seen}`);
-  console.log('ok   the threshold is configurable and the warning repeats every multiple');
+  expect(seen.join() === '-,-,6', `the denial must repeat at 6, got ${seen}`);
+  console.log('ok   the threshold is configurable and the denial repeats every multiple');
 
   const sub = run(6, { ...lead('Bash', { session_id: 'sess-agent' }), agent_id: 'agent-L', agent_type: 'implementer' }, { ...opts, budget: 99 });
   expect(sub.every((v) => v === '-'), `a subagent must never see the lead guard, got ${sub}`);

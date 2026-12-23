@@ -503,8 +503,10 @@ async function main() {
   try { raw = readFileSync(0, 'utf8').replace(/^\uFEFF/, ''); } catch { /* no stdin */ }
   let payload = {};
   try { payload = JSON.parse(raw || '{}'); } catch { /* ordinary start */ }
+  // On Claude, hooks/lead-doctrine.mjs prints these delegation rules at the same event.
+  const doctrineShown = process.env.CLAUDECODE === '1' && raw.trim() !== '';
   const lines = [
-    'code-ops standard operating mode',
+    'code-ops standard operating mode (from the code-ops plugin at session start; the routes are suggestions, not requirements)',
     'debug a bug -> code-ops-suite:debug',
     'ship a feature/change -> code-ops-suite:ship',
     'audit/quality sweep -> code-ops-suite:everything plugins: suite or plugins: rigor',
@@ -512,9 +514,11 @@ async function main() {
     'library/dependency decision -> researcher:library-eval',
     'claim verification -> researcher:research-verify',
     'everything (broad/multi-domain) -> code-ops-suite:everything',
-    'substantive work -> session lead, task-based tiers, disjoint units in parallel when the graph allows; strong is the judgment floor',
-    'a dispatch costs context times turns: code-ops-suite:implementer for build work, a round budget, breadth agents at their declared tier',
-    'one frontier peer only for a bounded architecture, refutation, mathematics, or synthesis decision; the lead keeps the verdict',
+    ...(doctrineShown ? [] : [
+      'substantive work -> session lead, task-based tiers, disjoint units in parallel when the graph allows; strong is the judgment floor',
+      'a dispatch costs context times turns: code-ops-suite:implementer for build work, a round budget, breadth agents at their declared tier',
+      'one frontier peer only for a bounded architecture, refutation, mathematics, or synthesis decision; the lead keeps the verdict',
+    ]),
     'say what you are about to do, then close with a recap that stands on its own',
     'only you see a command\'s output; put what the user needs to read in your reply',
     'context economy: read the named convention sections only, skim before a whole file, and query the symbol index before a map',

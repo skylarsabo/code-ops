@@ -1,0 +1,1 @@
+- Allow the `implementer` on Sonnet for one bounded case (DEC-84): an Agent call with `Size: S`, `Tier: mid`, a `Tests:` line that names the tests to add, low ambiguity, a reversible change, no risk surface, and a first attempt. Every other dispatch keeps the strong floor, and `co brief` and the denial text name the conditions.

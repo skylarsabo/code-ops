@@ -748,6 +748,9 @@ try {
       const real = mod.parseWorkflowGateSteps(readFileSync(join(SCRIPTS_DIR, '..', '.github', 'workflows', 'validate.yml'), 'utf8'), 'structural-lint');
       const realPick = mod.selectSteps({ steps: real, changedPaths: ['README.md'], full: false, evalDirRefersToScript: () => false });
       check('integrate-branch: the real workflow selects the Doc line-citation gate for an unrelated change', realPick.selected.some((s) => s.step.name === 'Doc line-citation gate'));
+      for (const name of ["Vault conformance (this repo's own vault)", 'Documentation link gate']) {
+        check(`integrate-branch: the real workflow selects ${name} for an unrelated change`, realPick.selected.some((s) => s.step.name === name));
+      }
     }
 
     // Case: --full selects every runnable step regardless of the changed set, but still skips

@@ -2,7 +2,7 @@
 name: implementer
 description: Implementation operative for one bounded unit. Delegate a briefed change with a disjoint file scope; it edits, tests, verifies, and returns a short evidence report. Use it instead of a general-purpose agent for every build, fix, or refactor unit. No commit, push, or publish unless the brief says so.
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 ---
 
@@ -28,7 +28,7 @@ Rules:
 
 Write the full report to the brief's Report path, then return only the path, a one-line verdict, and counts. The report lists files changed with line ranges, each verification command with its real pass or fail result and only the failing excerpt, anything skipped, open questions, and your confidence. Keep it dense and evidence-cited, with no raw file dumps.
 
-Report cap: at most 600 words for the message you return. Put detail in the Report path file and return only the pointer above plus the next action.
+Report cap: at most 600 words for the message you return. State every failed check, assumption, and untested item, even past the cap. Put detail in the Report path file and return only the pointer above plus the next action.
 
 **Routing.** The lead picks Tier and Effort for each dispatch with `co route` and states them in the brief. You work the same at any tier: the brief's Scope, rules, and report shape do not change with the rung.
 

@@ -180,9 +180,9 @@
 //      the transcript that `isOperatorPrompt` (scripts/transcript-lib.mjs) accepts and whose uuid
 //      differs from the one in state, so task notifications, compact summaries, system reminders, and
 //      command output do not reset it; a tail with no such entry keeps the stored uuid. Every other tool neither counts nor resets. At the streak
-//      `CODE_OPS_LEAD_STREAK` (default 8) and every further multiple, it adds one advisory line that
+//      `CODE_OPS_LEAD_STREAK` (default 8) it adds one advisory line, once per session, that
 //      names the batch, probe, mech, or implementer alternative; `CODE_OPS_LEAD_GUARD=deny` denies
-//      instead. The line joins the call's other output, or a denial already on the call. Its off switch is `CODE_OPS_LEAD_GUARD`
+//      there and at every further multiple instead. The line joins the call's other output, or a denial already on the call. Its off switch is `CODE_OPS_LEAD_GUARD`
 //      (`off`, `0`, or `false`); the default is `warn`, so the decision rows (gate `lead-streak`)
 //      measure how often it fires before anyone considers `deny`. Any error fails open.
 //  11. WORKSPACE NOTE (advisory only), on every thread. scripts/workspace-layout.mjs, imported lazily and
@@ -656,6 +656,9 @@ function recordDecision(body) {
   } catch { /* fail open */ }
 }
 
+// Opens every added context, so the model knows where a mid-task message came from. The same sentence
+// is in digest-rewrite.mjs and handoff-card.mjs.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.';
 function emit(body) {
   // Behaviours 6 and 7 turn any PreToolUse output into a denial that keeps the rest of the text.
   const held = body?.hookSpecificOutput;
@@ -668,7 +671,8 @@ function emit(body) {
   // A note joins an advisory's context. A denial and a payload with no context stay as they are.
   const merge = collision && out?.hookEventName === 'PreToolUse' && out.permissionDecision === undefined
     && typeof out.additionalContext === 'string' ? collision : null;
-  const sent = merge ? { ...body, hookSpecificOutput: { ...out, additionalContext: `${out.additionalContext}\n${merge.text}` } } : body;
+  const sent = typeof out?.additionalContext === 'string' && out.additionalContext
+    ? { ...body, hookSpecificOutput: { ...out, additionalContext: `${INTRO}\n${out.additionalContext}${merge ? `\n${merge.text}` : ''}` } } : body;
   writeSync(1, `${JSON.stringify(sent)}\n`);
   emitted = true;
   recordDecision(sent);
@@ -829,7 +833,9 @@ function finishLegacy() {
 }
 
 // Behaviour 10. The lead's hands-on streak, kept per session in one small state file beside the
-// round counters: `{version, streak, uuid}`, uuid being the last real user prompt seen.
+// round counters: `{version, streak, uuid, said}`, uuid being the last real user prompt seen and
+// `said` marking that the advisory was given. Only `deny` speaks again after that: over 30 days the
+// repeated advisory drew a dispatch within three responses about 4% of the time.
 const HANDS_ON_TOOLS = new Set(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'run_terminal_command']);
 const PROMPT_TAIL_BYTES = 262_144;
 const DEFAULT_LEAD_STREAK = 8;
@@ -872,40 +878,44 @@ async function latestPromptUuid(path, stored) {
 
 // The one-line streak text when this call lands on a threshold multiple, else null. Called for the
 // lead only; the caller turns a throw into no output.
-async function leadStreakText(payload) {
+async function leadStreakText(payload, denies) {
   const tool = payload.tool_name;
   const sessionId = payload.session_id;
   const hands = HANDS_ON_TOOLS.has(tool);
   if (off('CODE_OPS_LEAD_GUARD') || !(hands || DISPATCH_TOOLS.has(tool)) || typeof sessionId !== 'string' || !SAFE_SESSION.test(sessionId)) return null;
   const path = join(stateDir(typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd()), `${stateKey(sessionId)}.lead.json`);
-  let state = { streak: 0, uuid: null };
+  let state = { streak: 0, uuid: null, said: false };
   try {
     const stored = JSON.parse(readFileSync(path, 'utf8'));
-    if (stored?.version === 1 && Number.isSafeInteger(stored.streak) && stored.streak >= 0) state = { streak: stored.streak, uuid: typeof stored.uuid === 'string' ? stored.uuid : null };
+    if (stored?.version === 1 && Number.isSafeInteger(stored.streak) && stored.streak >= 0) state = { streak: stored.streak, uuid: typeof stored.uuid === 'string' ? stored.uuid : null, said: stored.said === true };
   } catch { /* first call, or an unreadable record: start at zero */ }
+  if (state.said && !denies) return null;
   const prompt = hands ? await latestPromptUuid(payload.transcript_path, state.uuid) : null;
   const fresh = prompt !== null && prompt !== state.uuid;
   const streak = hands ? (fresh ? 0 : state.streak) + 1 : 0;
-  const next = { version: 1, streak, uuid: fresh ? prompt : state.uuid };
-  if (streak !== state.streak || next.uuid !== state.uuid) {
+  const raw = Number(process.env.CODE_OPS_LEAD_STREAK);
+  const threshold = Number.isSafeInteger(raw) && raw > 0 ? raw : DEFAULT_LEAD_STREAK;
+  const speak = hands && streak % threshold === 0;
+  const next = { version: 1, streak, uuid: fresh ? prompt : state.uuid, said: state.said || speak };
+  if (streak !== state.streak || next.uuid !== state.uuid || next.said !== state.said) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify(next) + '\n');
   }
-  const raw = Number(process.env.CODE_OPS_LEAD_STREAK);
-  const threshold = Number.isSafeInteger(raw) && raw > 0 ? raw : DEFAULT_LEAD_STREAK;
-  if (!hands || streak % threshold !== 0) return null;
-  return `Lead inline streak: ${streak} hands-on calls since the last dispatch or prompt. Batch independent reads into one `
-    + 'command, or hand the remaining steps to one code-ops-suite:probe (read-only shell), mech (exact edits or gates), '
+  if (!speak) return null;
+  return `Lead inline streak: ${streak} hands-on calls since the last dispatch or prompt. `
+    + (denies ? '' : 'This streak note is advice, not a limit, and is sent once per session. ')
+    + 'Batch independent reads into one command, or hand the remaining steps to one code-ops-suite:probe (read-only shell), mech (exact edits or gates), '
     + 'or implementer unit.';
 }
 
 // Behaviour 10, wired in. `deny`, or a denial already held for this call, carries the text in the
 // held denial; anything else joins the note.
 async function leadStreak(payload, hardStop) {
+  const denies = hardStop && /^deny$/i.test(process.env.CODE_OPS_LEAD_GUARD ?? '');
   let text = null;
-  try { text = await leadStreakText(payload); } catch { return; }
+  try { text = await leadStreakText(payload, denies); } catch { return; }
   if (!text) return;
-  if (legacy || (hardStop && /^deny$/i.test(process.env.CODE_OPS_LEAD_GUARD ?? ''))) legacy = legacy ? `${legacy} ${text}` : text;
+  if (legacy || denies) legacy = legacy ? `${legacy} ${text}` : text;
   else collision = { text: collision ? `${collision.text}\n${text}` : text, commit: collision?.commit ?? (() => {}) };
 }
 

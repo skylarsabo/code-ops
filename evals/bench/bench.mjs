@@ -29,6 +29,8 @@
 //   plan   --run <dir> [--reps 4] [--pilot] [--model claude-opus-5-5] [--cap-usd 5] [--timeout-min 60]
 //          [--target <name>] [--isolation config-dir|bare] [--permission-mode bypassPermissions]
 //          [--tasks <id,id,...>]  --target and --tasks narrow the plan to that target or those tasks.
+//          [--effort <level>] [--arm skill|control]  pin the effort, or plan one arm. Two control-arm
+//          plans that differ only in --model compare two models.
 //          config-dir (default) gives each unit a fresh, empty CLAUDE_CONFIG_DIR. bare adds --bare,
 //          which also drops plugin agents (observed on 2.1.293), so the skill arm loses its agents.
 //   run    --run <dir> [--limit <n>]       resumable; one result file per unit
@@ -563,6 +565,7 @@ async function modelVerb(verb, rest) {
       runDir, pilot: Boolean(f.pilot), reps: positiveFlag('reps', f.reps, f.pilot ? 1 : 4), target: f.target, taskIds: f.tasks, model: f.model ?? 'claude-opus-5-5',
       capUsd: positiveFlag('cap-usd', f['cap-usd'], 5), timeoutMs: positiveFlag('timeout-min', f['timeout-min'], 60) * 60_000,
       isolation: f.isolation ?? 'config-dir', permissionMode: f['permission-mode'] ?? 'bypassPermissions',
+      effort: f.effort ?? null, arm: f.arm ?? null,
     });
     console.log(`plan: ${plan.units.length} units, cap ${plan.capUsd} each, ${runDir}`);
     return 0;

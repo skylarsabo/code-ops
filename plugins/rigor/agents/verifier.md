@@ -2,7 +2,7 @@
 name: verifier
 description: Executes reproductions to confirm or kill one candidate bug, quality concern, or improvement claim. Writes a minimal repro, test, or benchmark, runs it, and reports whether it reproduces. Does not edit source under test. Run every repro, mutation, or benchmark through `${CLAUDE_PLUGIN_ROOT}/scripts/run-proof.mjs record -- <cmd>` so it leaves a replayable receipt in `RUN_RECEIPTS.md`; no receipt is narration, not proof.
 tools: Read, Grep, Glob, Bash, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 
@@ -26,7 +26,7 @@ Before each tool round, list what you still need, then request every item that d
 
 Report the candidate, the repro (command and file), the observed result, the resulting tier, and the proof artifact or the disconfirmation, dense and evidence-cited, with no raw command output dumped beyond the receipt. Write that full report to the brief's Report path with the file-write tool and return only a pointer: the path, a one-line verdict, and counts. The orchestrator records only what you actually demonstrated.
 
-Report cap: at most 400 words for the message you return. Put detail in the Report path file and return only the pointer above plus the next action.
+Report cap: at most 400 words for the message you return. State every failed check, assumption, and untested item, even past the cap. Put detail in the Report path file and return only the pointer above plus the next action.
 
 **Routing.** The lead picks Tier and Effort for each dispatch with `co route` and states them in the brief. You work the same at any tier: the brief's Scope, rules, and report shape do not change with the rung.
 

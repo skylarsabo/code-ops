@@ -72,7 +72,9 @@ const run = (file, input, extra, cwd = base) => spawnSync(process.execPath, [fil
 const hook = (payload, extra, file = guard) => run(file, payload, extra);
 const out = (r) => { try { return JSON.parse(r.stdout)?.hookSpecificOutput ?? null; } catch { return null; } };
 const silent = (r) => r.status === 0 && r.stdout === '';
-const note = (r) => { const o = out(r); return r.status === 0 && o && o.permissionDecision === undefined && o.updatedInput === undefined && /Workspace note:/.test(o.additionalContext ?? '') ? o.additionalContext : null; };
+// Every added context opens with the source line; one without it is no note.
+const INTRO = 'This session received the following from the code-ops plugin while you were working.\n';
+const note = (r) => { const o = out(r); return r.status === 0 && o && o.permissionDecision === undefined && o.updatedInput === undefined && /Workspace note:/.test(o.additionalContext ?? '') && o.additionalContext.startsWith(INTRO) ? o.additionalContext.slice(INTRO.length) : null; };
 const advisories = [];
 const speaks = (r) => { const text = note(r); if (text) advisories.push(r.stdout); return text; };
 

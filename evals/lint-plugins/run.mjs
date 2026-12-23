@@ -989,9 +989,10 @@ No completion heading here on purpose (case 3 mutation).
   check('15e. a non-haiku agent with no effort exits 1', r15eN.status === 1 && r15eN.all.includes('declares no effort'));
   const r15eH = verifierWith('case15e-haiku-effort-missing', 'haiku', null);
   check('15e. a haiku agent with no effort exits 1', r15eH.status === 1 && r15eH.all.includes('declares no effort'));
+  check('15e. claude-opus-5-6 meets a strong floor at effort high', verifierWith('case15e-opus-5-6-strong', 'claude-opus-5-6', 'high').status === 0);
   check('15e. claude-opus-5-5 meets a strong floor at effort high', verifierWith('case15e-opus-strong', 'claude-opus-5-5', 'high').status === 0);
-  const r15eS = verifierWith('case15e-sonnet-strong', 'claude-sonnet-5-5', 'high');
-  check('15e. claude-sonnet-5-5 fails a strong floor: it is the mid binding, not a tier alias', r15eS.status === 1 && r15eS.all.includes('model "claude-sonnet-5-5" is not a known tier alias'));
+  const r15eS = verifierWith('case15e-sonnet-strong', 'claude-sonnet-5-6', 'high');
+  check('15e. claude-sonnet-5-6 fails a strong floor: it is the mid binding, not a tier alias', r15eS.status === 1 && r15eS.all.includes('model "claude-sonnet-5-6" is not a known tier alias'));
 
   const r15a = mechWith('case15a-no-contract', '');
   check('15a. an agent with no Contract section exits 1', r15a.status === 1 && r15a.all.includes('plugins/code-ops-suite/agents/mech.md: agent has no "## Contract" section'));

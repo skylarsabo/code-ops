@@ -1,9 +1,7 @@
 # Changelog — rigor
 
-## 3.8.1
-- Share import resolution between source parsing and cached edge updates.
-- Stream command output during receipt verification so verbose commands retain their actual exit status.
-- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
+## 3.9.2
+- The `tracer` and `verifier` agents pin `claude-opus-5-6`. Opus 5.6 needs host CLI 2.1.354 or later and 30-day data retention. The vendored `scripts/model-tiers.mjs` binds the Anthropic `mid` rung to `claude-sonnet-5-6` and `strong` to `claude-opus-5-6`. The 5.5 ids stay accepted at their rungs.
 **Changed**
 - Refresh the vendored artifact-grammars reference with the not-dispatched marker section.
 - The `tracer` and `verifier` agents pin `claude-opus-5-5`, matching the rebound Anthropic strong rung. The vendored `scripts/model-tiers.mjs` carries the new tier table.
@@ -12,9 +10,11 @@
 - The verifier agent body adds shell guidance: scripts from a file under the host .tmp, an explicit timeout for long commands, no background process left running. Vendored scripts refreshed.
 - The `tracer` agent checks four false-positive classes before it keeps a finding, and cites the line that shows the one that applies: a defect that predates the change under review, a security finding that crosses no privilege or trust boundary, throwaway code, and a case handled elsewhere or intentional. The `verifier` agent is unchanged, because an executed repro outranks a class.
 - `deep-review` refutes each concern with three refuters, one per lens (reachability, impact, defenses). The vendored `scripts/refutation-tally.mjs` counts their votes. A concern below PROBABLE is not Blocking, and each drop or downgrade cites the refuting guard.
+- Agent report caps no longer allow a report to drop a failed check, an assumption, or an untested item. Each is stated even past the cap.
 - The vendored `route-unit.mjs` now routes a review unit to medium effort below high ambiguity. A refutation unit still routes to high effort.
 - Vendored `route-unit.mjs` adds `AGENT_ROUND_BUDGET` and `defaultRoundBudget`, the per-agent default Round budgets that `co brief` prefills.
 The vendored `co.mjs` routes `co run retention` and `co run retention-check`.
+- Refresh the vendored `route-unit.mjs`, which adds route rule 3a for bounded execution units. This plugin's agents route as before.
 - `reference/artifact-grammars.md` states that a documentation manifest domain stores no digest. Documentation digests are retired (ADR 0008).
 The vendored `co.mjs` gains the `recall` command.
 - `co.mjs` lists `co build-graph`, which runs only in the code-ops repository and prints "not bundled here" from an installed plugin.
@@ -24,6 +24,11 @@ The vendored `co.mjs` gains the `recall` command.
 - The `verifier` agent body now carries the run-proof receipt rule for every repro, mutation, or benchmark.
 - Use Astra 6.3 for premium OpenAI work and support it as an explicit frontier signer. Keep Sol 6.2 as the default lead and preserve historical model records.
 - OpenAI routing now uses Sol 6.2 for mid, strong, and the default frontier lead. Astra 6.2 serves premium dispatches and bounded frontier work. Existing Sol 6.1 and Astra records keep their tier eligibility.
+
+## 3.8.1
+- Share import resolution between source parsing and cached edge updates.
+- Stream command output during receipt verification so verbose commands retain their actual exit status.
+- Recognize citations to files whose names start with a hyphen. Use the full path when checking proof and enforcement fields.
 
 ## 3.8.0
 - Match a recorded execution receipt against an expected command, revision and exit status without running the command.

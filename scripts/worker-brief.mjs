@@ -206,7 +206,7 @@ function compilePrepared(root, inputs, view, request, facts) {
     ...(unit.decision ? [`Decision: ${oneLine(unit.decision)}`] : []),
     ...(unit.size ? [`Size: ${unit.size}`] : []),
     `Round budget: ${rounds} max; checkpoint by that round.`,
-    `Report cap: ${request.reportCap} words for the returned message.`,
+    `Report cap: ${request.reportCap} words for the returned message. State every failed check, assumption, and untested item, even past the cap.`,
     'Expected return: Verdict, report pointer, failed assumptions, coverage gaps and next decision.',
     ...(unit.reportSections ? ['Use these Markdown headings, each followed by its findings:',
       ...unit.reportSections.map((section) => `## ${section}`)] : []),
