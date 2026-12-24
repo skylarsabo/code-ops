@@ -1,7 +1,7 @@
 ---
 type: design
-status: draft
-updated: 2026-10-15
+status: accepted
+updated: 2026-12-24
 tags:
   - design
   - review
@@ -10,6 +10,8 @@ tags:
 ---
 
 # Anthropic plugin lessons
+
+Implementation status, 2026-12-24: P1 to P7 shipped in https://github.com/skylarsabo/code-ops/pull/303 on 2026-10-16. The P6 trigger harness has a tracked query set for one skill, `researcher:research-verify`.
 
 This plan carries four techniques from Anthropic's official plugins into the suite. The source comparison and the grounding facts are in the run folder `code-ops-docs/80 Runs/2026-10-15-anthropic-compare/` (`SYNTHESIS.md`, `GROUNDING.md`). A judge panel produced three independent plans (risk-first, value-first, parity-first), and a claim-checker refuted the claims of each one. This plan merges the plans that survived and drops the claims that were refuted. The refuter of the value-first plan returned no structured output, so that plan was checked only by the lead.
 
