@@ -1,7 +1,7 @@
 ---
 type: design
-status: draft
-updated: 2026-10-14
+status: accepted
+updated: 2026-12-24
 tags:
   - design
   - evals
@@ -9,6 +9,8 @@ tags:
 ---
 
 # Beat the bare model benchmark
+
+Implementation status, 2026-12-24: build steps 1 to 5 are done. The runner, scorer, and report shipped in https://github.com/skylarsabo/code-ops/pull/308 and https://github.com/skylarsabo/code-ops/pull/309. Step 6 stays open: the first snapshot stopped before every skill had its planned reps, so `evals/BENCH_TABLE.md` does not exist and no skill has a published verdict.
 
 This design defines a repeatable benchmark that answers one question per skill: does running the skill beat the bare model on the same task? The first snapshot covers the five highest-traffic skills: `rigor:bug-hunt`, `rigor:deep-review`, `code-ops-suite:debug`, `code-ops-suite:codebase-audit`, and `code-ops-suite:ship`. The benchmark result is the north-star metric for the suite. Each skill gets a KEEP, FIX, or RETIRE verdict from a rule fixed before the first scored run.
 

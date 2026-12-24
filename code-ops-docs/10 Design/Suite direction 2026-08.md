@@ -1,7 +1,7 @@
 ---
 type: design
-status: draft
-updated: 2026-10-07
+status: current
+updated: 2026-12-24
 tags:
   - design
   - roadmap

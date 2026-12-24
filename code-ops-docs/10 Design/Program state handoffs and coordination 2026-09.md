@@ -1,7 +1,7 @@
 ---
 type: design
-status: draft
-updated: 2026-09-27
+status: accepted
+updated: 2026-12-24
 tags:
   - design
   - vault
@@ -12,6 +12,8 @@ tags:
 ---
 
 # Program state, handoffs, and coordination 2026-09
+
+Implementation status, 2026-12-24: delivery phases A to D shipped. Run retention came last, in https://github.com/skylarsabo/code-ops/pull/291. Phase E stays open: no adoption run has applied changes. DSN-1, DSN-2, and DSN-7 also stay open, because no pass measured the collision join and no live Grok payload was captured. [[Agent state machine and host parity 2026-09]] builds on this design.
 
 This design merges and supersedes two drafts:
 
